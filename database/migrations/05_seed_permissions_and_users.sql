@@ -1,130 +1,97 @@
--- ==========================================
--- 1. IDEMPOTENT SCHEMA SETUP (Safe for repeated runs)
--- ==========================================
+INSERT INTO public.role (role_name, description)
+VALUES
+    ('Superadmin', 'Full system access'),
+    ('Admin', 'Administrative user management'),
+    ('User', 'Standard application access')
+ON CONFLICT (role_name) DO UPDATE
+SET description = EXCLUDED.description;
 
+INSERT INTO public.module (module_name, description)
+VALUES
+    ('Customer', 'Customer relationship and data management'),
+    ('Product', 'Product inventory and catalogue management'),
+    ('Human Resources', 'Employee records and personnel management'),
+    ('Sales', 'Transactions and sales management'),
+    ('Reports', 'System-wide analytics and reports')
+ON CONFLICT (module_name) DO UPDATE
+SET description = EXCLUDED.description;
 
+DO $seed_superadmins$
+DECLARE
+    v_users JSONB := COALESCE(
+        NULLIF(current_setting('app.superadmin_seed_users', true), '')::JSONB,
+        '[]'::JSONB
+    );
+    v_role_id INTEGER;
+BEGIN
+    IF jsonb_typeof(v_users) <> 'array' OR jsonb_array_length(v_users) = 0 THEN
+        RAISE EXCEPTION 'SUPERADMIN_SEED_USERS must include every team member before running migrations';
+    END IF;
 
+    SELECT role_id INTO STRICT v_role_id
+    FROM public.role
+    WHERE role_name = 'Superadmin';
 
+    INSERT INTO public.app_user
+        (username, email, password_hash, role_id, is_blocked, is_password_set)
+    SELECT entry.username, entry.email, NULL, v_role_id, FALSE, FALSE
+    FROM jsonb_to_recordset(v_users) AS entry(username TEXT, email TEXT)
+    ON CONFLICT (username) DO UPDATE
+    SET
+        email = EXCLUDED.email,
+        role_id = EXCLUDED.role_id,
+        updated_at = now();
+END;
+$seed_superadmins$;
 
+INSERT INTO public.rights_catalogue (module_id, module_name, right_code, description)
+SELECT m.module_id, m.module_name, v.right_code, v.description
+FROM (
+    VALUES
+        ('Customer', 'CUST_VIEW', 'View customer records'),
+        ('Customer', 'CUST_CREATE', 'Create customer records'),
+        ('Customer', 'CUST_EDIT', 'Edit customer records'),
 
--- ==========================================
--- 2. CREATE TABLES (SCHEMA)
--- ==========================================
+        ('Product', 'PROD_VIEW', 'View products'),
+        ('Product', 'PROD_CREATE', 'Create products'),
+        ('Product', 'PROD_EDIT', 'Edit products'),
+        ('Product', 'PROD_DELETE', 'Delete products'),
+        ('Product', 'PROD_PRICE_UPDATE', 'Update product prices'),
+        ('Product', 'PROD_STOCK_ADJUST', 'Adjust product stock'),
 
-CREATE TABLE IF NOT EXISTS roles (
-    role_id SERIAL PRIMARY KEY,
-    role_name VARCHAR(50) NOT NULL UNIQUE,
-    description TEXT,
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
-);
+        ('Human Resources', 'HR_EMPLOYEE_VIEW', 'View employees'),
+        ('Human Resources', 'HR_EMPLOYEE_CREATE', 'Create employees'),
+        ('Human Resources', 'HR_EMPLOYEE_EDIT', 'Edit employees'),
+        ('Human Resources', 'HR_EMPLOYEE_DELETE', 'Delete employees'),
+        ('Human Resources', 'HR_JOB_VIEW', 'View jobs'),
+        ('Human Resources', 'HR_JOB_CREATE', 'Create jobs'),
+        ('Human Resources', 'HR_JOB_EDIT', 'Edit jobs'),
+        ('Human Resources', 'HR_DEPARTMENT_VIEW', 'View departments'),
+        ('Human Resources', 'HR_DEPARTMENT_CREATE', 'Create departments'),
+        ('Human Resources', 'HR_DEPARTMENT_EDIT', 'Edit departments'),
+        ('Human Resources', 'HR_JOBHISTORY_VIEW', 'View job history'),
+        ('Human Resources', 'HR_JOBHISTORY_EDIT', 'Edit job history'),
+        ('Human Resources', 'HR_EXPORT', 'Export HR records'),
 
-CREATE TABLE IF NOT EXISTS app_user (
-    user_id SERIAL PRIMARY KEY,
-    username VARCHAR(50) NOT NULL UNIQUE,
-    email VARCHAR(100) NOT NULL UNIQUE,
-    password_hash TEXT DEFAULT NULL,
-    role_id INT REFERENCES roles(role_id) ON DELETE SET NULL,
-    is_blocked BOOLEAN DEFAULT FALSE,
-    is_password_set BOOLEAN DEFAULT FALSE,
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
-);
+        ('Sales', 'SALE_VIEW', 'View sales'),
+        ('Sales', 'SALE_CREATE', 'Create sales'),
+        ('Sales', 'SALE_EDIT', 'Edit sales'),
+        ('Sales', 'SALE_VOID', 'Void sales'),
+        ('Sales', 'SALE_REFUND', 'Process refunds'),
+        ('Sales', 'SALE_APPROVE', 'Approve sales'),
+        ('Sales', 'SALE_EXPORT', 'Export sales'),
 
-CREATE TABLE IF NOT EXISTS module (
-    module_id SERIAL PRIMARY KEY,
-    module_name VARCHAR(100) NOT NULL UNIQUE,
-    description TEXT,
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE TABLE IF NOT EXISTS rights_catalogue (
-    right_id SERIAL PRIMARY KEY,
-    module_id INT REFERENCES module(module_id) ON DELETE CASCADE,
-    right_code VARCHAR(50) NOT NULL UNIQUE,
-    description TEXT,
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE TABLE IF NOT EXISTS user_permission (
-    permission_id SERIAL PRIMARY KEY,
-    user_id INT REFERENCES app_user(user_id) ON DELETE CASCADE,
-    right_id INT REFERENCES rights_catalogue(right_id) ON DELETE CASCADE,
-    granted_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    deleted_at TIMESTAMP WITH TIME ZONE DEFAULT NULL
-);
-
--- ==========================================
--- 3. SEED DATA (INSERTS)
--- ==========================================
-
--- Seed Default Roles
-INSERT INTO roles (role_name, description) VALUES 
-('Super Admin', 'Full system access for team members'),
-('Admin', 'Standard administrative rights'),
-('Staff', 'Regular operational user')
-ON CONFLICT (role_name) DO NOTHING;
-
--- Seed Team Member Superadmin Accounts
-INSERT INTO app_user (username, email, password_hash, role_id, is_password_set) VALUES 
-('admin_member1', 'member1@hope.system', NULL, (SELECT role_id FROM roles WHERE role_name = 'Super Admin'), FALSE),
-('admin_member2', 'member2@hope.system', NULL, (SELECT role_id FROM roles WHERE role_name = 'Super Admin'), FALSE),
-('admin_member3', 'member3@hope.system', NULL, (SELECT role_id FROM roles WHERE role_name = 'Super Admin'), FALSE)
-ON CONFLICT (username) DO NOTHING;
-
--- Seed the 5 Required Modules
-INSERT INTO module (module_name, description) VALUES 
-('Customer', 'Customer relationship and data management'),
-('Product', 'Product inventory and catalogue management'),
-('Human Resources', 'Employee records and personnel management'),
-('Sales', 'Transactions, orders, and sales reporting'),
-('Reports', 'System-wide analytics and data reports')
-ON CONFLICT (module_name) DO NOTHING;
-
--- Seed Rights Catalogue (36 Rights Total across the 5 modules)
-INSERT INTO rights_catalogue (module_id, right_code, description) VALUES 
--- Customer Module Rights (7 rights)
-((SELECT module_id FROM module WHERE module_name = 'Customer'), 'CUST_VIEW', 'View customer list'),
-((SELECT module_id FROM module WHERE module_name = 'Customer'), 'CUST_CREATE', 'Create customer record'),
-((SELECT module_id FROM module WHERE module_name = 'Customer'), 'CUST_EDIT', 'Edit customer record'),
-((SELECT module_id FROM module WHERE module_name = 'Customer'), 'CUST_DELETE', 'Delete customer record'),
-((SELECT module_id FROM module WHERE module_name = 'Customer'), 'CUST_EXPORT', 'Export customer data'),
-((SELECT module_id FROM module WHERE module_name = 'Customer'), 'CUST_ARCHIVE', 'Archive customer account'),
-((SELECT module_id FROM module WHERE module_name = 'Customer'), 'CUST_RESTORE', 'Restore archived customer'),
-
--- Product Module Rights (7 rights)
-((SELECT module_id FROM module WHERE module_name = 'Product'), 'PROD_VIEW', 'View product inventory'),
-((SELECT module_id FROM module WHERE module_name = 'Product'), 'PROD_CREATE', 'Add new product'),
-((SELECT module_id FROM module WHERE module_name = 'Product'), 'PROD_EDIT', 'Update product details'),
-((SELECT module_id FROM module WHERE module_name = 'Product'), 'PROD_DELETE', 'Remove product'),
-((SELECT module_id FROM module WHERE module_name = 'Product'), 'PROD_PRICE_UPDATE', 'Modify product pricing'),
-((SELECT module_id FROM module WHERE module_name = 'Product'), 'PROD_STOCK_ADJUST', 'Adjust inventory stock'),
-((SELECT module_id FROM module WHERE module_name = 'Product'), 'PROD_EXPORT', 'Export product catalogue'),
-
--- Human Resources Module Rights (7 rights)
-((SELECT module_id FROM module WHERE module_name = 'Human Resources'), 'HR_VIEW', 'View employee directory'),
-((SELECT module_id FROM module WHERE module_name = 'Human Resources'), 'HR_CREATE', 'Onboard new employee'),
-((SELECT module_id FROM module WHERE module_name = 'Human Resources'), 'HR_EDIT', 'Update employee details'),
-((SELECT module_id FROM module WHERE module_name = 'Human Resources'), 'HR_DELETE', 'Terminate employee record'),
-((SELECT module_id FROM module WHERE module_name = 'Human Resources'), 'HR_SALARY_VIEW', 'View salary information'),
-((SELECT module_id FROM module WHERE module_name = 'Human Resources'), 'HR_SALARY_EDIT', 'Modify salary structure'),
-((SELECT module_id FROM module WHERE module_name = 'Human Resources'), 'HR_EXPORT', 'Export HR records'),
-
--- Sales Module Rights (8 rights)
-((SELECT module_id FROM module WHERE module_name = 'Sales'), 'SALE_VIEW', 'View sales transactions'),
-((SELECT module_id FROM module WHERE module_name = 'Sales'), 'SALE_CREATE', 'Process new sale'),
-((SELECT module_id FROM module WHERE module_name = 'Sales'), 'SALE_VOID', 'Void transaction'),
-((SELECT module_id FROM module WHERE module_name = 'Sales'), 'SALE_REFUND', 'Process customer refund'),
-((SELECT module_id FROM module WHERE module_name = 'Sales'), 'SALE_DISCOUNT', 'Apply custom discount'),
-((SELECT module_id FROM module WHERE module_name = 'Sales'), 'SALE_APPROVE', 'Approve high-value sale'),
-((SELECT module_id FROM module WHERE module_name = 'Sales'), 'SALE_PRINT_RECEIPT', 'Print receipt copy'),
-((SELECT module_id FROM module WHERE module_name = 'Sales'), 'SALE_EXPORT', 'Export sales report'),
-
--- Reports Module Rights (7 rights)
-((SELECT module_id FROM module WHERE module_name = 'Reports'), 'REP_VIEW_SUMMARY', 'View dashboard summary'),
-((SELECT module_id FROM module WHERE module_name = 'Reports'), 'REP_VIEW_FINANCIAL', 'View financial reports'),
-((SELECT module_id FROM module WHERE module_name = 'Reports'), 'REP_VIEW_AUDIT', 'View system audit logs'),
-((SELECT module_id FROM module WHERE module_name = 'Reports'), 'REP_GENERATE', 'Generate custom report'),
-((SELECT module_id FROM module WHERE module_name = 'Reports'), 'REP_EXPORT_PDF', 'Export report as PDF'),
-((SELECT module_id FROM module WHERE module_name = 'Reports'), 'REP_EXPORT_EXCEL', 'Export report as Excel'),
-((SELECT module_id FROM module WHERE module_name = 'Reports'), 'REP_SCHEDULE', 'Schedule automated reports')
-ON CONFLICT (right_code) DO NOTHING;
+        ('Reports', 'REP_VIEW_SUMMARY', 'View summary reports'),
+        ('Reports', 'REP_VIEW_FINANCIAL', 'View financial reports'),
+        ('Reports', 'REP_VIEW_AUDIT', 'View audit reports'),
+        ('Reports', 'REP_GENERATE', 'Generate reports'),
+        ('Reports', 'REP_EXPORT_PDF', 'Export reports as PDF'),
+        ('Reports', 'REP_EXPORT_EXCEL', 'Export reports as Excel'),
+        ('Reports', 'REP_SCHEDULE', 'Schedule reports')
+) AS v(module_name, right_code, description)
+JOIN public.module m ON m.module_name = v.module_name
+ON CONFLICT (right_code) DO UPDATE
+SET
+    module_id = EXCLUDED.module_id,
+    module_name = EXCLUDED.module_name,
+    description = EXCLUDED.description;
