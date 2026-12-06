@@ -10,6 +10,7 @@ ALTER TABLE public.module
     ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT now();
 
 ALTER TABLE public.rights_catalogue
+    ADD COLUMN IF NOT EXISTS module_name VARCHAR(100),
     ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT now();
 
 ALTER TABLE public.user_permission
