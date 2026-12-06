@@ -1,0 +1,26 @@
+{
+  "name": "group---boltes-5---2bsit---2",
+  "version": "1.0.0",
+  "description": "Database setup, configuration, and migration runner for the Hope, Inc. ERP project (Supabase/PostgreSQL).",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "db:migrate": "node database/migrate.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Boltes-make/GROUP---BOLTES-5---2BSIT---2.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/Boltes-make/GROUP---BOLTES-5---2BSIT---2/issues"
+  },
+  "homepage": "https://github.com/Boltes-make/GROUP---BOLTES-5---2BSIT---2#readme",
+  "dependencies": {
+    "dotenv": "^18.0.10",
+    "pg": "^8.13.1"
+  }
+}
