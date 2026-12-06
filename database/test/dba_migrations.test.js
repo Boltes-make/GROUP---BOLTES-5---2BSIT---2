@@ -2,7 +2,11 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { getSuperadminSeedUsers } = require('../migrate');
+const {
+  getSuperadminSeedUsers,
+  assertCoreMigrationCanRun,
+  CORE_MIGRATION_FILE
+} = require('../migrate');
 
 const migrationsDir = path.join(__dirname, '..', 'migrations');
 
@@ -119,6 +123,30 @@ test('migrations and their history records are committed together', () => {
   assert.match(runner, /INSERT INTO public\.schema_migrations/);
   assert.match(runner, /await client\.query\('COMMIT'\)/);
   assert.match(runner, /pg_advisory_lock/);
+});
+
+test('migration runner refuses an existing untracked core schema', async () => {
+  let queried = false;
+  const existingSchemaClient = {
+    async query(sql) {
+      queried = true;
+      assert.match(sql, /information_schema\.tables/);
+      return {
+        rows: [{ table_name: 'audit_log' }, { table_name: 'employee' }],
+        rowCount: 2
+      };
+    }
+  };
+
+  await assert.rejects(
+    assertCoreMigrationCanRun(existingSchemaClient, new Set()),
+    /Existing HOPE tables found without 01_hope_core_schema_and_audit\.sql/
+  );
+  assert.equal(queried, true);
+
+  await assert.doesNotReject(
+    assertCoreMigrationCanRun({ query: () => assert.fail('should not query') }, new Set([CORE_MIGRATION_FILE]))
+  );
 });
 
 test('S1-DBA-06 reads app.username and writes action_by', () => {

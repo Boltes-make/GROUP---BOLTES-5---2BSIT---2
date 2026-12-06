@@ -25,10 +25,10 @@ This is the official guide for setting up, configuring, and running the PostgreS
 5. Run the migrations with `npm run db:migrate`. Applied migration filenames are recorded in `public.schema_migrations`; each migration and its tracking entry commit atomically.
 6. Run the local DBA checks with `npm test`.
 
-The migration runner loads `.env.local` and `.env`, uses TLS by default, and serializes concurrent runs. For an existing shared database, back it up and validate the changes in a non-production project before applying them.
+The migration runner loads `.env.local` and `.env`, uses TLS by default, and serializes concurrent runs. The first migration is a baseline for an empty database. If HOPE application tables already exist without the baseline recorded in `public.schema_migrations`, the runner refuses to proceed. Do not mark an existing schema as migrated without reviewing its tables, constraints, sample data, and audit triggers; prepare a separate baseline/adoption migration and validate it against a backup or non-production project first.
 
-To run the database-backed audit test after migrations, use `psql` with the same database URL:
+Optional database-backed audit test after migrations (requires `psql` on `PATH`):
 
 ```text
-psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --file database/test/audit_user.test.sql
+psql "$env:DATABASE_URL" --set ON_ERROR_STOP=1 --file database/test/audit_user.test.sql
 ```
