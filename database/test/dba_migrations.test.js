@@ -157,3 +157,12 @@ test('S1-DBA-06 reads app.username and writes action_by', () => {
   assert.match(audit, /public\.audit_user\(\)/i);
 });
 
+test('application audit records use a separate table', () => {
+  const migration = fs.readFileSync(
+    path.join(__dirname, '..', '..', 'Backend', 'supabase', 'migrations', '202611060001_create_audit_log.sql'),
+    'utf8'
+  );
+  assert.match(migration, /application_audit_log/i);
+  assert.doesNotMatch(migration, /create table if not exists public\.audit_log/i);
+});
+

@@ -130,7 +130,7 @@ const requireAdmin = requireRole('Admin');
 const requireSuperAdmin = requireRole('Superadmin');
 
 async function writeAuditEntry(adminClient, actor, target, eventType, beforeState, afterState) {
-    const { data, error } = await adminClient.from('audit_log').insert({
+    const { data, error } = await adminClient.from('application_audit_log').insert({
         actor_user_id: actor.id,
         actor_email: actor.email || '',
         target_user_id: target.id,
@@ -148,7 +148,7 @@ async function writeAuditEntry(adminClient, actor, target, eventType, beforeStat
 }
 
 async function updateAuditStatus(adminClient, auditId, status) {
-    const { error } = await adminClient.from('audit_log').update({ status }).eq('id', auditId);
+    const { error } = await adminClient.from('application_audit_log').update({ status }).eq('id', auditId);
     return error;
 }
 

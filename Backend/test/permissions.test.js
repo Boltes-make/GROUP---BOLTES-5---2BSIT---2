@@ -82,7 +82,7 @@ require.cache[require.resolve('../src/config/supabaseAdmin')] = {
             }
         },
         from: (table) => {
-            assert.equal(table, 'audit_log');
+            assert.equal(table, 'application_audit_log');
             return {
                 insert: (entry) => {
                     return {
