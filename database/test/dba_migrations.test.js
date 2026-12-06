@@ -24,6 +24,16 @@ test('S1-DBA-01 keeps the core migration non-destructive', () => {
   assert.match(sql, /r\.tbl, 'Active', 'Active', 'Inactive'/i);
 });
 
+test('legacy core upgrade restores soft-delete and audit triggers safely', () => {
+  const sql = read('02_upgrade_legacy_core.sql');
+  assert.match(sql, /ADD COLUMN IF NOT EXISTS status VARCHAR\(8\)/i);
+  assert.match(sql, /DISABLE TRIGGER USER/i);
+  assert.match(sql, /ALTER COLUMN is_deleted SET NOT NULL/i);
+  assert.match(sql, /_bt_block/i);
+  assert.match(sql, /audit_log_protect_truncate/i);
+  assert.doesNotMatch(sql, /DROP\s+TABLE/i);
+});
+
 test('S1-DBA-03 uses one canonical role and app_user schema', () => {
   const sql = read('03_user_permissions.sql');
   assert.match(sql, /CREATE TABLE IF NOT EXISTS public\.role/i);
@@ -146,6 +156,113 @@ test('migration runner refuses an existing untracked core schema', async () => {
 
   await assert.doesNotReject(
     assertCoreMigrationCanRun({ query: () => assert.fail('should not query') }, new Set([CORE_MIGRATION_FILE]))
+  );
+});
+
+test('migration runner adopts an existing schema only after core validation', async () => {
+  const coreColumns = {
+    employee: ['empno', 'lastname', 'firstname', 'gender', 'birthdate', 'hiredate', 'sepdate'],
+    department: ['deptcode', 'deptname'],
+    job: ['jobcode', 'jobdesc'],
+    jobhistory: ['empno', 'jobcode', 'effdate', 'salary', 'deptcode'],
+    customer: ['custno', 'custname', 'address', 'payterm'],
+    sales: ['transno', 'salesdate', 'custno', 'empno'],
+    salesdetail: ['transno', 'prodcode', 'quantity'],
+    product: ['prodcode', 'description', 'unit'],
+    payment: ['orno', 'paydate', 'amount', 'transno'],
+    pricehist: ['effdate', 'prodcode', 'unitprice'],
+    audit_log: [
+      'audit_id', 'table_name', 'action', 'record_key',
+      'old_values', 'new_values', 'action_by', 'action_at'
+    ]
+  };
+  const tableNames = Object.keys(coreColumns);
+  const triggers = tableNames
+    .filter(table => table !== 'audit_log')
+    .flatMap(table => [
+      `${table}_biu_stamp`,
+      `${table}_aiu_audit`,
+      `${table}_bd_block`,
+      `${table}_bt_block`,
+      `${table}_bu_check`
+    ])
+    .concat(['audit_log_protect_row', 'audit_log_protect_truncate']);
+  const primaryKeys = [
+    ['employee', ['empno']],
+    ['department', ['deptcode']],
+    ['job', ['jobcode']],
+    ['jobhistory', ['empno', 'jobcode', 'effdate']],
+    ['customer', ['custno']],
+    ['sales', ['transno']],
+    ['salesdetail', ['transno', 'prodcode']],
+    ['product', ['prodcode']],
+    ['payment', ['orno']],
+    ['pricehist', ['effdate', 'prodcode']],
+    ['audit_log', ['audit_id']]
+  ];
+  const foreignKeys = [
+    ['jobhistory', ['empno'], 'employee', ['empno']],
+    ['jobhistory', ['jobcode'], 'job', ['jobcode']],
+    ['jobhistory', ['deptcode'], 'department', ['deptcode']],
+    ['sales', ['custno'], 'customer', ['custno']],
+    ['sales', ['empno'], 'employee', ['empno']],
+    ['salesdetail', ['transno'], 'sales', ['transno']],
+    ['salesdetail', ['prodcode'], 'product', ['prodcode']],
+    ['payment', ['transno'], 'sales', ['transno']],
+    ['pricehist', ['prodcode'], 'product', ['prodcode']]
+  ];
+  const constraintRows = [
+    ...primaryKeys.map(([table_name, columns]) => ({
+      table_name,
+      constraint_type: 'p',
+      columns,
+      referenced_table: null,
+      referenced_columns: null
+    })),
+    ...foreignKeys.map(([table_name, columns, referenced_table, referenced_columns]) => ({
+      table_name,
+      constraint_type: 'f',
+      columns,
+      referenced_table,
+      referenced_columns
+    }))
+  ];
+  const adoptionClient = {
+    async query(sql) {
+      if (/information_schema\.tables/.test(sql)) {
+        return { rows: tableNames.map(table_name => ({ table_name })), rowCount: tableNames.length };
+      }
+      if (/information_schema\.columns/.test(sql)) {
+        return {
+          rows: Object.entries(coreColumns).flatMap(([table_name, columns]) =>
+            columns.map(column_name => ({ table_name, column_name }))
+          )
+        };
+      }
+      if (/FROM pg_constraint/.test(sql)) {
+        return { rows: constraintRows };
+      }
+      if (/information_schema\.triggers/.test(sql)) {
+        return { rows: triggers.map(trigger_name => ({ trigger_name })) };
+      }
+      assert.fail(`Unexpected adoption validation query: ${sql}`);
+    }
+  };
+
+  assert.equal(
+    await assertCoreMigrationCanRun(adoptionClient, new Set(), { adoptExistingCore: true }),
+    true
+  );
+  await assert.rejects(
+    assertCoreMigrationCanRun({
+      query: async sql => {
+        if (/information_schema\.tables/.test(sql)) {
+          return { rows: [{ table_name: 'audit_log' }], rowCount: 1 };
+        }
+        assert.fail(`Incomplete schemas must be rejected before query: ${sql}`);
+      }
+    }, new Set(), { adoptExistingCore: true }),
+    /missing baseline tables/
   );
 });
 
