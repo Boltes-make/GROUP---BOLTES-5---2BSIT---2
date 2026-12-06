@@ -1,24 +1,24 @@
 -- ==========================================
--- 1. DROP EXISTING TABLES (Para malinis ang slate)
+-- 1. IDEMPOTENT SCHEMA SETUP (Safe for repeated runs)
 -- ==========================================
-DROP TABLE IF EXISTS user_permission CASCADE;
-DROP TABLE IF EXISTS rights_catalogue CASCADE;
-DROP TABLE IF EXISTS module CASCADE;
-DROP TABLE IF EXISTS app_user CASCADE;
-DROP TABLE IF EXISTS roles CASCADE;
+
+
+
+
+
 
 -- ==========================================
 -- 2. CREATE TABLES (SCHEMA)
 -- ==========================================
 
-CREATE TABLE roles (
+CREATE TABLE IF NOT EXISTS roles (
     role_id SERIAL PRIMARY KEY,
     role_name VARCHAR(50) NOT NULL UNIQUE,
     description TEXT,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE TABLE app_user (
+CREATE TABLE IF NOT EXISTS app_user (
     user_id SERIAL PRIMARY KEY,
     username VARCHAR(50) NOT NULL UNIQUE,
     email VARCHAR(100) NOT NULL UNIQUE,
@@ -30,14 +30,14 @@ CREATE TABLE app_user (
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE TABLE module (
+CREATE TABLE IF NOT EXISTS module (
     module_id SERIAL PRIMARY KEY,
     module_name VARCHAR(100) NOT NULL UNIQUE,
     description TEXT,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE TABLE rights_catalogue (
+CREATE TABLE IF NOT EXISTS rights_catalogue (
     right_id SERIAL PRIMARY KEY,
     module_id INT REFERENCES module(module_id) ON DELETE CASCADE,
     right_code VARCHAR(50) NOT NULL UNIQUE,
@@ -45,7 +45,7 @@ CREATE TABLE rights_catalogue (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE TABLE user_permission (
+CREATE TABLE IF NOT EXISTS user_permission (
     permission_id SERIAL PRIMARY KEY,
     user_id INT REFERENCES app_user(user_id) ON DELETE CASCADE,
     right_id INT REFERENCES rights_catalogue(right_id) ON DELETE CASCADE,
