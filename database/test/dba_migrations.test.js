@@ -44,20 +44,51 @@ test('S1-DBA-05 seeds the five modules and exact rights counts', () => {
     assert.match(sql, new RegExp(`\\('${moduleName}'`, 'i'));
   }
 
-  const countFor = (moduleName) => {
-    const rightsSection = sql.slice(sql.indexOf('SELECT m.module_id'), sql.indexOf(') AS v(module_name'));
-    const escapedModule = moduleName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const matches = rightsSection.match(
-      new RegExp(`\\('${escapedModule}',\\s*'[^']+'`, 'g')
-    );
-    return matches ? matches.length : 0;
-  };
+  const rightsSection = sql.match(/VALUES([\s\S]*?)\)\s*AS v\(module_name/i)?.[1] || '';
+  const actualRights = Array.from(
+    rightsSection.matchAll(/\('([^']+)', '([^']+)', '([^']+)'\)/g),
+    match => match.slice(1)
+  );
+  const expectedRights = [
+    ['Customer', 'CUST_ADD', 'Add Customer'],
+    ['Customer', 'CUST_EDIT', 'Edit Customer'],
+    ['Customer', 'CUST_DELETE', 'Delete Customer'],
+    ['Product', 'PROD_ADD', 'Add Product'],
+    ['Product', 'PROD_EDIT', 'Edit Product'],
+    ['Product', 'PROD_DELETE', 'Delete Product'],
+    ['Product', 'PRICE_ADD', 'Add Price'],
+    ['Product', 'PRICE_EDIT', 'Edit Price'],
+    ['Product', 'PRICE_DELETE', 'Delete Price'],
+    ['Human Resources', 'HR_JOB_ADD', 'Add Job'],
+    ['Human Resources', 'HR_JOB_EDIT', 'Edit Job'],
+    ['Human Resources', 'HR_JOB_DELETE', 'Delete Job'],
+    ['Human Resources', 'HR_DEPARTMENT_ADD', 'Add Department'],
+    ['Human Resources', 'HR_DEPARTMENT_EDIT', 'Edit Department'],
+    ['Human Resources', 'HR_DEPARTMENT_DELETE', 'Delete Department'],
+    ['Human Resources', 'HR_EMPLOYEE_ADD', 'Add Employee'],
+    ['Human Resources', 'HR_EMPLOYEE_EDIT', 'Edit Employee'],
+    ['Human Resources', 'HR_EMPLOYEE_DELETE', 'Delete Employee'],
+    ['Human Resources', 'HR_JOBHISTORY_VIEW', 'View Job History'],
+    ['Human Resources', 'HR_JOBHISTORY_ADD', 'Add Job History'],
+    ['Human Resources', 'HR_JOBHISTORY_EDIT', 'Edit Job History'],
+    ['Human Resources', 'HR_JOBHISTORY_DELETE', 'Delete Job History'],
+    ['Sales', 'SALE_ADD', 'Add Sale'],
+    ['Sales', 'SALE_EDIT', 'Edit Sale'],
+    ['Sales', 'SALE_DELETE', 'Delete Sale'],
+    ['Sales', 'SALE_DETAIL_VIEW', 'View Sale Detail'],
+    ['Sales', 'SALE_DETAIL_ADD', 'Add Sale Detail'],
+    ['Sales', 'SALE_DETAIL_EDIT', 'Edit Sale Detail'],
+    ['Sales', 'SALE_DETAIL_DELETE', 'Delete Sale Detail'],
+    ['Reports', 'REP_TOP_CUSTOMERS', 'Top Customers'],
+    ['Reports', 'REP_PRODUCT_MASTER_LIST', 'Product Master List'],
+    ['Reports', 'REP_TOP_PRODUCTS', 'Top Products'],
+    ['Reports', 'REP_ACTIVE_EMPLOYEES', 'Active Employees'],
+    ['Reports', 'REP_ALL_EMPLOYEES', 'All Employees'],
+    ['Reports', 'REP_EMPLOYEE_JOB_HISTORY', 'Employee Job History'],
+    ['Reports', 'REP_TOP_SALES', 'Top Sales']
+  ];
 
-  assert.equal(countFor('Customer'), 3);
-  assert.equal(countFor('Product'), 6);
-  assert.equal(countFor('Human Resources'), 13);
-  assert.equal(countFor('Sales'), 7);
-  assert.equal(countFor('Reports'), 7);
+  assert.deepEqual(actualRights, expectedRights);
 
   assert.match(sql, /password_hash, role_id, is_blocked, is_password_set/i);
   assert.match(sql, /app\.superadmin_seed_users/i);
