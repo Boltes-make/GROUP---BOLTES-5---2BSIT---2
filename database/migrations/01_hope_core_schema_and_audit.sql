@@ -3,18 +3,6 @@
 -- Conceptualized by JEREMIAS C. ESPERANZA - NEU CCS
 -- Information Management Course
 
-DROP TABLE IF EXISTS employee CASCADE;
-DROP TABLE IF EXISTS department CASCADE;
-DROP TABLE IF EXISTS job CASCADE;
-DROP TABLE IF EXISTS jobHistory CASCADE;
-DROP TABLE IF EXISTS customer CASCADE;
-DROP TABLE IF EXISTS sales CASCADE;
-DROP TABLE IF EXISTS salesDetail CASCADE;
-DROP TABLE IF EXISTS product CASCADE;
-DROP TABLE IF EXISTS payment CASCADE;
-DROP TABLE IF EXISTS priceHist CASCADE;
-DROP TABLE IF EXISTS audit_log CASCADE;
-
 -- Create customer table 
 CREATE TABLE employee (empno VARCHAR(5) NOT NULL PRIMARY KEY, 
 												lastname VARCHAR(15),  
@@ -1065,8 +1053,6 @@ CREATE TABLE audit_log (
 -- Who is acting? If the application sets  SET app.username = 'user1'
 -- (e.g. because everyone shares one DB login) that name is used; otherwise
 -- the database login name is used.
-DROP FUNCTION IF EXISTS audit_user() CASCADE;
-DROP FUNCTION IF EXISTS audit_stamp(TEXT) CASCADE;
 CREATE OR REPLACE FUNCTION audit_user() RETURNS TEXT
 LANGUAGE sql STABLE AS $$
     SELECT COALESCE(NULLIF(current_setting('app.username', true), ''),
@@ -1087,6 +1073,14 @@ $$;
 CREATE OR REPLACE FUNCTION trg_set_stamp() RETURNS TRIGGER
 LANGUAGE plpgsql AS $$
 BEGIN
+    IF TG_OP = 'UPDATE' THEN
+        IF NOT OLD.is_deleted AND NEW.is_deleted THEN
+            NEW.status := 'Inactive';
+        ELSIF OLD.is_deleted AND NOT NEW.is_deleted THEN
+            NEW.status := 'Active';
+        END IF;
+    END IF;
+
     IF TG_OP = 'INSERT' THEN
         NEW.stamp := audit_stamp('ADD');
     ELSIF (to_jsonb(OLD) - 'stamp') = (to_jsonb(NEW) - 'stamp') THEN
@@ -1215,8 +1209,12 @@ BEGIN
         ) AS t(tbl, keycols)
     LOOP
         -- new columns
-        EXECUTE format('ALTER TABLE %I ADD COLUMN is_deleted BOOLEAN NOT NULL DEFAULT FALSE,
-                                      ADD COLUMN stamp VARCHAR(60)', r.tbl);
+        EXECUTE format('ALTER TABLE %I
+                                      ADD COLUMN IF NOT EXISTS status VARCHAR(8) NOT NULL DEFAULT %L
+                                          CHECK (status IN (%L, %L)),
+                                      ADD COLUMN IF NOT EXISTS is_deleted BOOLEAN NOT NULL DEFAULT FALSE,
+                                      ADD COLUMN stamp VARCHAR(60)',
+                       r.tbl, 'Active', 'Active', 'Inactive');
 
         -- label the rows loaded by this script
         EXECUTE format('UPDATE %I SET stamp = %L', r.tbl,
@@ -1243,8 +1241,8 @@ BEGIN
                        r.tbl || '_aiu_audit', r.tbl, v_args);
 
         -- view of active (not deleted) rows
-        EXECUTE format('CREATE VIEW %I AS SELECT * FROM %I WHERE NOT is_deleted',
-                       r.tbl || '_active', r.tbl);
+        EXECUTE format('CREATE VIEW %I AS SELECT * FROM %I WHERE status = %L AND NOT is_deleted',
+                       r.tbl || '_active', r.tbl, 'Active');
     END LOOP;
 END;
 $$;
