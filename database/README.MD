@@ -27,35 +27,6 @@ This is the official guide for setting up, configuring, and running the PostgreS
 
 The migration runner loads `.env.local` and `.env`, uses TLS by default, and serializes concurrent runs. The first migration is a baseline for an empty database. If HOPE application tables already exist without the baseline recorded in `public.schema_migrations`, the runner refuses to proceed.
 
-Sprint 2 DBA migration (`09_sprint2_dba.sql`) adds active customer/product search indexes and the `get_current_price_as_of(prodcode, date)` lookup. Customer names and product descriptions can use the partial indexes for case-insensitive prefix searches, for example:
-
-```sql
-SELECT custno, custname
-FROM public.customer_active
-WHERE lower(custname) LIKE lower('gl') || '%';
-```
-
-Optional Sprint 2 demo rows can be loaded after migrations:
-
-```powershell
-psql "$env:DATABASE_URL" --set ON_ERROR_STOP=1 --file database/seeds/sprint_2_dba_demo.sql
-```
-
-The seed inserts one demo customer, product, and two effective-dated prices without overwriting existing records. To check the query plan after loading a representative dataset, run `EXPLAIN (ANALYZE, BUFFERS)` on a prefix search through `customer_active` / `product_active` and on the corresponding price-history query:
-
-```sql
-EXPLAIN (ANALYZE, BUFFERS)
-SELECT prodcode, effdate, unitprice
-FROM public.pricehist
-WHERE prodcode = 'S2P001'
-  AND effdate <= DATE '2025-03-01'
-  AND NOT is_deleted
-ORDER BY effdate DESC
-LIMIT 1;
-```
-
-PostgreSQL may choose a sequential scan for very small tables.
-
 For a reviewed legacy database only, first take a backup and inspect the target, then run:
 
 ```powershell
