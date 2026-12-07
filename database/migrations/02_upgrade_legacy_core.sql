@@ -1,4 +1,4 @@
-DO $upgrade_core_columns$
+    DO $upgrade_core_columns$
 DECLARE
     r RECORD;
 BEGIN
