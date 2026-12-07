@@ -22,12 +22,29 @@ const users = new Map([
         id: 'user', email: 'user@example.test', user_metadata: { full_name: 'User' },
         app_metadata: { role: 'User', status: 'approved', permissions: {} }
     }],
+    ['pending', {
+        id: 'pending', email: 'pending@example.test', user_metadata: { full_name: 'Pending' },
+        app_metadata: { role: 'User', status: 'pending', permissions: { customer: { view: true } } }
+    }],
     ['other-admin', {
         id: 'other-admin', email: 'other-admin@example.test', user_metadata: { full_name: 'Other Admin' },
         app_metadata: { role: 'Admin', status: 'approved', permissions: {} }
     }]
 ]);
 const auditLog = [];
+const customerRecords = [
+    { id: 'customer-1', full_name: 'Ada Lovelace', email: 'ada@example.test', phone: '555-0101', status: 'active', created_at: '2026-01-03T00:00:00.000Z' },
+    { id: 'customer-2', full_name: 'Grace Hopper', email: 'grace@example.test', phone: '555-0102', status: 'inactive', created_at: '2026-01-02T00:00:00.000Z' },
+    { id: 'customer-3', full_name: 'Alan Turing', email: 'alan@example.test', phone: '555-0103', status: 'active', created_at: '2026-01-01T00:00:00.000Z' },
+    ...Array.from({ length: 24 }, (_, index) => ({
+        id: `customer-${index + 4}`,
+        full_name: `Test Customer ${index + 4}`,
+        email: `customer-${index + 4}@example.test`,
+        phone: `555-${String(index + 4).padStart(4, '0')}`,
+        status: 'active',
+        created_at: '2025-12-31T00:00:00.000Z'
+    }))
+];
 let auditUnavailable = false;
 
 require.cache[require.resolve('../src/config/supabase')] = {
@@ -80,6 +97,21 @@ require.cache[require.resolve('../src/config/supabaseAdmin')] = {
                     return { data: { users: allUsers.slice((page - 1) * perPage, page * perPage) }, error: null };
                 }
             }
+        },
+        rpc: async (name, args) => {
+            if (name === 'search_customers') {
+                const search = args.p_search.toLowerCase();
+                const matches = customerRecords.filter((customer) =>
+                    (!args.p_status || customer.status === args.p_status) &&
+                    [customer.full_name, customer.email, customer.phone]
+                        .some((value) => value.toLowerCase().includes(search))
+                );
+                const rows = matches
+                    .slice(args.p_offset, args.p_offset + args.p_limit)
+                    .map((customer) => ({ ...customer, total_count: matches.length }));
+                return { data: rows, error: null };
+            }
+            return { data: null, error: new Error('Unknown RPC') };
         },
         from: (table) => {
             assert.equal(table, 'audit_log');
@@ -156,6 +188,27 @@ test('module and action checks enforce assigned rights server-side', async () =>
     assert.equal((await request('/api/modules/customer', 'user')).status, 200);
     assert.equal((await request('/api/modules/customer/authorize/create', 'user', { method: 'POST' })).status, 200);
     assert.equal((await request('/api/modules/customer/authorize/delete', 'user', { method: 'POST' })).status, 403);
+    assert.equal((await request('/api/modules/customer', 'admin')).status, 200);
+});
+
+test('customer list requires view permission and supports search, status filters, and pagination', async () => {
+    users.get('user').app_metadata.permissions = rights();
+    assert.equal((await request('/api/customers', 'user')).status, 403);
+    assert.equal((await request('/api/customers', 'pending')).status, 403);
+
+    users.get('user').app_metadata.permissions = rights({ customer: ['view'] });
+    const searchResult = await request('/api/customers?search=grace&status=inactive', 'user');
+    assert.equal(searchResult.status, 200);
+    assert.equal(searchResult.body.total, 1);
+    assert.equal(searchResult.body.customers[0].fullName, 'Grace Hopper');
+
+    const pageResult = await request('/api/customers?page=2', 'user');
+    assert.equal(pageResult.status, 200);
+    assert.equal(pageResult.body.page, 2);
+    assert.equal(pageResult.body.customers.length, 2);
+    assert.equal(pageResult.body.total, 27);
+
+    assert.equal((await request('/api/customers?status=unknown', 'user')).status, 400);
 });
 
 test('rights changes require a successful persistent audit entry', async () => {

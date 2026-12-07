@@ -385,13 +385,93 @@ app.get('/api/modules/:module', async (req, res) => {
             return res.status(403).json({ success: false, message: 'Administrator access is required.' });
         }
         if (permissionModules.includes(module) &&
-            !normalizePermissions(data.user.app_metadata?.permissions)[module].view) {
+            !normalizePermissions(data.user.app_metadata?.permissions)[module].view &&
+            !isAdmin(data.user)) {
             return res.status(403).json({ success: false, message: 'You do not have permission to view this module.' });
         }
         return res.json({ success: true, module });
     } catch (error) {
         console.error('MODULE ACCESS ERROR:', error.message);
         return res.status(503).json({ success: false, message: 'Could not verify module access. Please try again.' });
+    }
+});
+
+app.get('/api/customers', async (req, res) => {
+    const accessToken = getBearerToken(req);
+    if (!accessToken) {
+        return res.status(401).json({ success: false, message: 'Please sign in to continue.' });
+    }
+
+    const searchParam = req.query.search;
+    const statusParam = req.query.status;
+    const pageParam = req.query.page;
+    if ((searchParam !== undefined && typeof searchParam !== 'string') ||
+        (statusParam !== undefined && typeof statusParam !== 'string') ||
+        (pageParam !== undefined && typeof pageParam !== 'string')) {
+        return res.status(400).json({ success: false, message: 'Provide a valid customer search, status, and page.' });
+    }
+
+    const search = (searchParam || '').trim();
+    const status = statusParam || 'all';
+    const page = pageParam === undefined ? 1 : Number(pageParam);
+    if (search.length > 100 || !['all', 'active', 'inactive'].includes(status) ||
+        !Number.isSafeInteger(page) || page < 1 || page > 1000000) {
+        return res.status(400).json({ success: false, message: 'Provide a valid customer search, status, and page.' });
+    }
+
+    try {
+        const client = createSupabaseClient();
+        const { data: userData, error: userError } = await client.auth.getUser(accessToken);
+        if (userError || !userData.user) {
+            return res.status(401).json({ success: false, message: 'Your session has expired. Please sign in again.' });
+        }
+        if (isBlocked(userData.user) || isPending(userData.user)) {
+            return res.status(403).json({
+                success: false,
+                message: isBlocked(userData.user)
+                    ? 'Your account has been blocked. Contact an administrator.'
+                    : 'Your account is pending approval.'
+            });
+        }
+        if (!normalizePermissions(userData.user.app_metadata?.permissions).customer.view &&
+            !isAdmin(userData.user)) {
+            return res.status(403).json({ success: false, message: 'You do not have permission to view customers.' });
+        }
+
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient.rpc('search_customers', {
+            p_search: search,
+            p_status: status === 'all' ? null : status,
+            p_limit: 25,
+            p_offset: (page - 1) * 25
+        });
+        if (error) {
+            console.error('CUSTOMER LIST ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not load customers. Please try again.' });
+        }
+        if (!Array.isArray(data)) {
+            console.error('CUSTOMER LIST ERROR: Search function returned an invalid response.');
+            return res.status(503).json({ success: false, message: 'Could not load customers. Please try again.' });
+        }
+
+        const rows = data;
+        return res.json({
+            success: true,
+            customers: rows.map((customer) => ({
+                id: customer.id,
+                fullName: customer.full_name,
+                email: customer.email,
+                phone: customer.phone,
+                status: customer.status,
+                createdAt: customer.created_at
+            })),
+            total: Number(rows[0]?.total_count || 0),
+            page,
+            pageSize: 25
+        });
+    } catch (error) {
+        console.error('CUSTOMER LIST ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not load customers. Please try again.' });
     }
 });
 

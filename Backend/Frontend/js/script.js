@@ -35,6 +35,7 @@ const sessionMessage = document.querySelector('#session-message');
 const usersMessage = document.querySelector('#users-message');
 const userFormMessage = document.querySelector('#user-form-message');
 const rightsMessage = document.querySelector('#rights-message');
+const customersMessage = document.querySelector('#customers-message');
 const loginButton = document.querySelector('#login-button');
 const registerButton = document.querySelector('#submit-button');
 const resetRequestButton = document.querySelector('#reset-request-button');
@@ -65,6 +66,11 @@ const isLocalPreview = window.location.protocol === 'file:' ||
 const apiBaseUrl = isLocalPreview ? 'http://localhost:3000' : window.location.origin;
 let currentUser = null;
 let users = [];
+let customers = [];
+let customerPage = 1;
+const customerPageSize = 25;
+let customerSearchTimer = null;
+let customerRequestId = 0;
 let sessionRefreshPromise = null;
 
 document.querySelector('#demo-login-button').addEventListener('click', () => {
@@ -196,6 +202,27 @@ document.querySelector('#user-search').addEventListener('input', renderUsers);
 
 document.querySelector('#cancel-rights-button').addEventListener('click', () => rightsDialog.close());
 document.querySelector('#user-search').addEventListener('input', renderUsers);
+document.querySelector('#customer-search').addEventListener('input', () => {
+  clearTimeout(customerSearchTimer);
+  customerSearchTimer = setTimeout(() => {
+    customerPage = 1;
+    loadCustomers();
+  }, 250);
+});
+document.querySelector('#customer-status-filter').addEventListener('change', () => {
+  customerPage = 1;
+  loadCustomers();
+});
+document.querySelector('#customer-previous-page').addEventListener('click', () => {
+  if (customerPage > 1) {
+    customerPage -= 1;
+    loadCustomers();
+  }
+});
+document.querySelector('#customer-next-page').addEventListener('click', () => {
+  customerPage += 1;
+  loadCustomers();
+});
 
 buildRightsMatrix();
 document.querySelector('#rights-all-button').addEventListener('click', () => setAllRights(true));
@@ -871,6 +898,12 @@ function saveSession(session) {
   currentUser = null;
   users = [];
   document.querySelector('#demo-banner').hidden = true;
+  clearTimeout(customerSearchTimer);
+  customers = [];
+  customerPage = 1;
+  customerRequestId += 1;
+  document.querySelector('#customers-table-body').replaceChildren();
+  document.querySelector('#customer-count').textContent = '';
   closeUserEditor();
 }
 
@@ -880,7 +913,6 @@ function endSession(message) {
   showMessage(loginMessage, 'error', message);
 }
 
-function setAppView(viewName) {
 async function setAppView(viewName) {
   if (isDemoSession()) {
     if (!canOpenDemoModule(viewName)) {
@@ -912,6 +944,10 @@ async function setAppView(viewName) {
 
   if (viewName === 'users') {
     loadUsers();
+  }
+  if (viewName === 'customer') {
+    customerPage = 1;
+    loadCustomers();
   }
 }
 
@@ -980,6 +1016,65 @@ async function loadUsers() {
     document.querySelector('#user-count').textContent = '';
     showMessage(usersMessage, 'error', error.message);
   }
+}
+
+async function loadCustomers() {
+  const requestId = ++customerRequestId;
+  clearMessage(customersMessage);
+  document.querySelector('#customer-count').textContent = 'Loading...';
+
+  const params = new URLSearchParams({
+    page: String(customerPage),
+    search: document.querySelector('#customer-search').value.trim(),
+    status: document.querySelector('#customer-status-filter').value
+  });
+
+  try {
+    const result = await apiRequest(`/api/customers?${params}`, {
+      accessToken: readSession()?.accessToken
+    });
+    if (requestId !== customerRequestId) {
+      return;
+    }
+    customers = result.customers;
+    renderCustomers(result.total);
+  } catch (error) {
+    if (requestId !== customerRequestId) {
+      return;
+    }
+    customers = [];
+    renderCustomers(0);
+    showMessage(customersMessage, 'error', error.message);
+  }
+}
+
+function renderCustomers(total) {
+  const tableBody = document.querySelector('#customers-table-body');
+  tableBody.replaceChildren();
+
+  customers.forEach((customer) => {
+    const row = document.createElement('tr');
+    appendTextCell(row, customer.fullName || '—');
+    appendTextCell(row, customer.email || '—');
+    appendTextCell(row, customer.phone || '—');
+
+    const statusCell = document.createElement('td');
+    const status = document.createElement('span');
+    status.className = `user-status ${customer.status}`;
+    status.textContent = customer.status;
+    statusCell.append(status);
+    row.append(statusCell);
+    tableBody.append(row);
+  });
+
+  const pageCount = Math.max(1, Math.ceil(total / customerPageSize));
+  document.querySelector('#customer-count').textContent =
+    `${total} ${total === 1 ? 'customer' : 'customers'}`;
+  document.querySelector('#empty-customers').hidden = customers.length !== 0;
+  document.querySelector('#customer-pagination').hidden = total <= customerPageSize;
+  document.querySelector('#customer-previous-page').disabled = customerPage <= 1;
+  document.querySelector('#customer-next-page').disabled = customerPage >= pageCount;
+  document.querySelector('#customer-page-label').textContent = `Page ${customerPage} of ${pageCount}`;
 }
 
 function renderUsers() {
