@@ -1,11 +1,13 @@
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
+const { createHmac, randomInt } = require('crypto');
 const { createSupabaseClient } = require('./config/supabase');
 const createSupabaseAdminClient = require('./config/supabaseAdmin');
+const { sendAuthEmail } = require('./services/email');
 
 const app = express();
-const PORT = Number(process.env.APP_PORT) || 3000;
+const PORT = Number(process.env.PORT || process.env.APP_PORT) || 3000;
 const frontendPath = path.resolve(__dirname, '../Frontend');
 const permissionModules = ['customer', 'product', 'hr', 'sales', 'reports'];
 const permissionActions = ['view', 'create', 'edit', 'delete'];
@@ -67,6 +69,25 @@ function configuredEmails(name) {
         .filter(Boolean);
 }
 
+function hashPasswordResetOtp(userId, otp) {
+    const secret = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+    if (!secret) throw new Error('SUPABASE_SERVICE_ROLE_KEY is required to hash password reset OTPs.');
+    return createHmac('sha256', secret).update(`${userId}:${otp}`).digest('hex');
+}
+
+async function findUserByEmail(adminClient, email) {
+    let page = 1;
+    const perPage = 1000;
+    while (true) {
+        const { data, error } = await adminClient.auth.admin.listUsers({ page, perPage });
+        if (error) throw error;
+        const user = data.users.find((candidate) => (candidate.email || '').toLowerCase() === email);
+        if (user) return user;
+        if (data.users.length < perPage) return null;
+        page += 1;
+    }
+}
+
 function isSuperAdmin(user) {
     const configured = configuredEmails('SUPERADMIN_EMAILS');
     const bootstrapSuperAdmin = configured.length ? configured : configuredEmails('ADMIN_EMAILS').slice(0, 1);
@@ -107,7 +128,8 @@ function isBlocked(user) {
 }
 
 function isPending(user) {
-    return user.app_metadata?.status !== 'approved' && !isSuperAdmin(user);
+    return user.app_metadata?.status === 'pending' ||
+        user.user_metadata?.registration_request_status === 'pending';
 }
 
 function requireRole(requiredRole) {
@@ -125,12 +147,10 @@ function requireRole(requiredRole) {
                 return res.status(401).json({ success: false, message: 'Your session has expired. Please sign in again.' });
             }
 
-            if (isBlocked(data.user) || isPending(data.user)) {
+            if (isBlocked(data.user)) {
                 return res.status(403).json({
                     success: false,
-                    message: isBlocked(data.user)
-                        ? 'Your account has been blocked. Contact an administrator.'
-                        : 'Your account is pending approval.'
+                    message: 'Your account has been blocked. Contact an administrator.'
                 });
             }
 
@@ -231,18 +251,17 @@ app.post('/api/register', async (req, res) => {
         });
     }
 
+    let createdUser;
+    let adminClient;
     try {
-        const adminClient = createSupabaseAdminClient();
-        const { error } = await adminClient.auth.admin.createUser({
+        adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient.auth.admin.createUser({
             email,
             password,
-            email_confirm: true,
+            email_confirm: false,
             user_metadata: {
-                full_name: fullName
-            },
-            app_metadata: {
-                status: 'pending',
-                role: 'User'
+                full_name: fullName,
+                registration_request_status: 'pending'
             }
         });
 
@@ -252,22 +271,44 @@ app.post('/api/register', async (req, res) => {
                 status: error.status,
                 code: error.code
             });
-            return res.status(error.status && error.status >= 400 && error.status < 500 ? error.status : 400).json({
+            const upstreamStatus = error.status && error.status >= 400 && error.status < 500
+                ? error.status
+                : 503;
+            return res.status(upstreamStatus).json({
                 success: false,
-                message: error.message
+                message: upstreamStatus === 503
+                    ? 'Could not connect to Supabase Auth. Check the server internet connection and Supabase configuration, then try again.'
+                    : error.message || 'Could not create your account. Please try again.'
             });
         }
 
+        if (!data.user) {
+            console.error('REGISTRATION ERROR: Supabase did not return a user after signup.');
+            return res.status(503).json({
+                success: false,
+                message: 'Could not confirm account creation. Please try again later.'
+            });
+        }
+
+        createdUser = data.user;
         return res.status(201).json({
             success: true,
             status: 'pending',
-            message: 'Your account request was received and is pending Superadmin approval.'
+            message: 'Registration successful. Your account is waiting for Superadmin approval. We will email you after it is approved.'
         });
     } catch (error) {
         console.error('REGISTRATION SERVER ERROR:', error.message);
+        if (createdUser && adminClient) {
+            try {
+                const { error: deleteError } = await adminClient.auth.admin.deleteUser(createdUser.id);
+                if (deleteError) console.error('REGISTRATION CLEANUP ERROR:', deleteError.message);
+            } catch (cleanupError) {
+                console.error('REGISTRATION CLEANUP ERROR:', cleanupError.message);
+            }
+        }
         return res.status(503).json({
             success: false,
-            message: 'Registration is unavailable. Check the Supabase server configuration.'
+            message: 'Registration is unavailable. Check the Supabase connection and try again.'
         });
     }
 });
@@ -322,12 +363,10 @@ app.get('/api/modules/:module', async (req, res) => {
         if (error || !data.user) {
             return res.status(401).json({ success: false, message: 'Your session has expired. Please sign in again.' });
         }
-        if (isBlocked(data.user) || isPending(data.user)) {
+        if (isBlocked(data.user)) {
             return res.status(403).json({
                 success: false,
-                message: isBlocked(data.user)
-                    ? 'Your account has been blocked. Contact an administrator.'
-                    : 'Your account is pending approval.'
+                message: 'Your account has been blocked. Contact an administrator.'
             });
         }
         if (module === 'users' && !isAdmin(data.user)) {
@@ -360,12 +399,10 @@ app.post('/api/modules/:module/authorize/:action', async (req, res) => {
         if (error || !data.user) {
             return res.status(401).json({ success: false, message: 'Your session has expired. Please sign in again.' });
         }
-        if (isBlocked(data.user) || isPending(data.user)) {
+        if (isBlocked(data.user)) {
             return res.status(403).json({
                 success: false,
-                message: isBlocked(data.user)
-                    ? 'Your account has been blocked. Contact an administrator.'
-                    : 'Your account is pending approval.'
+                message: 'Your account has been blocked. Contact an administrator.'
             });
         }
         if (!normalizePermissions(data.user.app_metadata?.permissions)[module][action]) {
@@ -389,15 +426,43 @@ app.patch('/api/admin/users/:id/approve', requireSuperAdmin, async (req, res) =>
             return res.status(400).json({ success: false, message: 'Unblock this account before approving it.' });
         }
 
+        if (publicUser(existing.user).status !== 'pending') {
+            return res.status(409).json({ success: false, message: 'This account is not awaiting approval.' });
+        }
+
         const { data, error } = await adminClient.auth.admin.updateUserById(req.params.id, {
-            app_metadata: { ...existing.user.app_metadata, status: 'approved' }
+            email_confirm: true,
+            app_metadata: { ...existing.user.app_metadata, status: 'approved' },
+            user_metadata: {
+                ...existing.user.user_metadata,
+                registration_request_status: 'approved'
+            }
         });
         if (error) {
             console.error('APPROVE USER ERROR:', { message: error.message, status: error.status, code: error.code });
             return res.status(400).json({ success: false, message: error.message || 'Could not approve this user.' });
         }
 
-        return res.json({ success: true, user: publicUser(data.user) });
+        let emailNotificationSent = false;
+        try {
+            await sendAuthEmail({
+                to: data.user.email,
+                type: 'account_approved',
+                name: data.user.user_metadata?.full_name || ''
+            });
+            emailNotificationSent = true;
+        } catch (emailError) {
+            console.error('APPROVAL EMAIL ERROR:', emailError.message);
+        }
+
+        return res.json({
+            success: true,
+            user: publicUser(data.user),
+            emailNotificationSent,
+            message: emailNotificationSent
+                ? 'Account approved. An approval email was sent to the user.'
+                : 'Account approved, but the notification email could not be sent. Check Gmail SMTP settings.'
+        });
     } catch (error) {
         console.error('APPROVE USER SERVER ERROR:', error.message);
         return res.status(503).json({
@@ -728,30 +793,43 @@ app.post('/api/auth/password-reset/request', async (req, res) => {
     }
 
     try {
-        const client = createSupabaseClient();
-        const redirectTo = process.env.AUTH_REDIRECT_URL?.trim() || `http://localhost:${PORT}/`;
-        const { error } = await client.auth.resetPasswordForEmail(email, {
-            redirectTo
-        });
-
-        if (error) {
-            console.error('PASSWORD RESET REQUEST ERROR:', {
-                message: error.message,
-                status: error.status,
-                code: error.code
-            });
-            const status = error.status === 429 ? 429 : 400;
-            return res.status(status).json({
+        const adminClient = createSupabaseAdminClient();
+        const user = await findUserByEmail(adminClient, email);
+        if (!user || isBlocked(user) || publicUser(user).status !== 'active' || !user.email_confirmed_at) {
+            return res.status(404).json({
                 success: false,
-                message: status === 429
-                    ? 'Password reset email limit reached. Please wait before requesting another link.'
-                    : 'Could not request a password reset. Check the email and try again.'
+                message: 'No active account was found for that email address.'
             });
         }
 
+        const otp = randomInt(0, 1000000).toString().padStart(6, '0');
+        const { data, error } = await adminClient.rpc('request_password_reset_otp', {
+            p_user_id: user.id,
+            p_token_hash: hashPasswordResetOtp(user.id, otp),
+            p_expires_at: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+            p_now: new Date().toISOString()
+        });
+        if (error) throw error;
+
+        const issuance = Array.isArray(data) ? data[0] : data;
+        if (!issuance?.issued) {
+            return res.status(429).json({
+                success: false,
+                retryAfterSeconds: issuance?.retry_after_seconds || 60,
+                message: `Please wait ${issuance?.retry_after_seconds || 60} seconds before requesting another code.`
+            });
+        }
+
+        await sendAuthEmail({
+            to: user.email,
+            type: 'password_reset_otp',
+            otp
+        });
+
         return res.json({
             success: true,
-            message: 'If an account exists for that email, a password reset link has been sent.'
+            resendAfterSeconds: 60,
+            message: 'A 6-digit password reset code has been sent to your email. It expires in 10 minutes.'
         });
     } catch (error) {
         console.error('PASSWORD RESET SERVER ERROR:', error.message);
@@ -762,15 +840,16 @@ app.post('/api/auth/password-reset/request', async (req, res) => {
     }
 });
 
-app.post('/api/auth/password-reset/confirm', async (req, res) => {
-    const accessToken = typeof req.body?.accessToken === 'string' ? req.body.accessToken : '';
-    const refreshToken = typeof req.body?.refreshToken === 'string' ? req.body.refreshToken : '';
+app.post('/api/auth/password-reset/verify', async (req, res) => {
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const otp = typeof req.body?.otp === 'string' ? req.body.otp.trim() : '';
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    const confirmPassword = typeof req.body?.confirmPassword === 'string' ? req.body.confirmPassword : '';
 
-    if (!accessToken || !refreshToken) {
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !/^\d{6}$/.test(otp)) {
         return res.status(400).json({
             success: false,
-            message: 'The reset link is invalid or expired. Request a new reset link.'
+            message: 'Enter the registered email address and its 6-digit OTP code.'
         });
     }
 
@@ -780,39 +859,66 @@ app.post('/api/auth/password-reset/confirm', async (req, res) => {
             message: 'Your password must be between 8 and 128 characters.'
         });
     }
+    if (password !== confirmPassword) {
+        return res.status(400).json({ success: false, message: 'Your passwords do not match.' });
+    }
 
     try {
-        const client = createSupabaseClient();
-        const { data: sessionData, error: sessionError } = await client.auth.setSession({
-            access_token: accessToken,
-            refresh_token: refreshToken
-        });
-
-        if (sessionError || !sessionData.user) {
-            return res.status(401).json({
+        const adminClient = createSupabaseAdminClient();
+        const user = await findUserByEmail(adminClient, email);
+        if (!user || isBlocked(user) || publicUser(user).status !== 'active' || !user.email_confirmed_at) {
+            return res.status(400).json({
                 success: false,
-                message: 'The reset link is invalid or expired. Request a new reset link.'
+                message: 'The OTP is invalid, expired, or has already been used. Request a new code.'
             });
         }
 
-        const { error } = await client.auth.updateUser({ password });
-        if (error) {
-            console.error('PASSWORD RESET CONFIRM ERROR:', {
-                message: error.message,
-                status: error.status,
-                code: error.code
+        const { data: claimed, error: claimError } = await adminClient.rpc('claim_password_reset_token', {
+            p_user_id: user.id,
+            p_token_hash: hashPasswordResetOtp(user.id, otp),
+            p_now: new Date().toISOString()
+        });
+        if (claimError) throw claimError;
+        if (claimed !== true) {
+            return res.status(400).json({
+                success: false,
+                message: 'The OTP is invalid, expired, or has already been used. Request a new code.'
             });
+        }
+
+        const audit = await writeAuditEntry(
+            adminClient,
+            user,
+            user,
+            'password_reset',
+            { password_updated: false },
+            { password_updated: true }
+        );
+        if (audit.error) {
+            return res.status(503).json({
+                success: false,
+                message: 'Could not write the password reset audit entry. Request a new OTP and try again.'
+            });
+        }
+
+        const { error } = await adminClient.auth.admin.updateUserById(user.id, { password });
+        if (error) {
+            await updateAuditStatus(adminClient, audit.id, 'failed');
+            console.error('PASSWORD RESET UPDATE ERROR:', { status: error.status, code: error.code, message: error.message });
             return res.status(error.status === 429 ? 429 : 400).json({
                 success: false,
                 message: error.status === 429
-                    ? 'Too many password changes. Please wait and try again.'
-                    : 'Could not update the password. Request a new reset link and try again.'
+                    ? 'Too many password changes. Please wait and request a new code.'
+                    : 'Could not update the password. Request a new code and try again.'
             });
         }
 
-        const { error: signOutError } = await client.auth.signOut({ scope: 'local' });
-        if (signOutError) {
-            console.error('PASSWORD RESET SIGN-OUT ERROR:', signOutError.message);
+        const auditStatusError = await updateAuditStatus(adminClient, audit.id, 'succeeded');
+        if (auditStatusError) {
+            return res.status(503).json({
+                success: false,
+                message: 'Your password was changed, but the audit status could not be updated. Contact support.'
+            });
         }
 
         return res.json({
@@ -845,22 +951,39 @@ app.post('/api/auth/login', async (req, res) => {
         const { data, error } = await client.auth.signInWithPassword({ email, password });
 
         if (error || !data.user || !data.session) {
+            if (error?.code === 'email_not_confirmed') {
+                return res.status(403).json({
+                    success: false,
+                    message: 'Your account is waiting for Superadmin approval. We will email you after it is approved.'
+                });
+            }
+            console.warn('LOGIN REJECTED:', {
+                status: error?.status,
+                code: error?.code,
+                message: error?.message || 'Supabase did not return a user session.'
+            });
             return res.status(401).json({
                 success: false,
                 message: 'Email or password is incorrect.'
             });
         }
 
-        if (isBlocked(data.user) || isPending(data.user)) {
+        if (isPending(data.user)) {
+            await client.auth.signOut({ scope: 'local' });
+            return res.status(403).json({
+                success: false,
+                message: 'Your email is confirmed, but your account is still waiting for Superadmin approval.'
+            });
+        }
+
+        if (isBlocked(data.user)) {
             const { error: signOutError } = await client.auth.signOut({ scope: 'local' });
             if (signOutError) {
-                console.error('PENDING USER SIGN-OUT ERROR:', signOutError.message);
+                console.error('BLOCKED USER SIGN-OUT ERROR:', signOutError.message);
             }
             return res.status(403).json({
                 success: false,
-                message: isBlocked(data.user)
-                    ? 'Your account has been blocked. Contact an administrator.'
-                    : 'Your account is pending approval.'
+                message: 'Your account has been blocked. Contact an administrator.'
             });
         }
 
@@ -895,12 +1018,10 @@ app.get('/api/auth/session', async (req, res) => {
             });
         }
 
-        if (isBlocked(data.user) || isPending(data.user)) {
+        if (isBlocked(data.user)) {
             return res.status(403).json({
                 success: false,
-                message: isBlocked(data.user)
-                    ? 'Your account has been blocked. Contact an administrator.'
-                    : 'Your account is pending approval.'
+                message: 'Your account has been blocked. Contact an administrator.'
             });
         }
 
@@ -931,16 +1052,14 @@ app.post('/api/auth/refresh', async (req, res) => {
             });
         }
 
-        if (isBlocked(data.user) || isPending(data.user)) {
+        if (isBlocked(data.user)) {
             const { error: signOutError } = await client.auth.signOut({ scope: 'local' });
             if (signOutError) {
-                console.error('PENDING SESSION SIGN-OUT ERROR:', signOutError.message);
+                console.error('BLOCKED SESSION SIGN-OUT ERROR:', signOutError.message);
             }
             return res.status(403).json({
                 success: false,
-                message: isBlocked(data.user)
-                    ? 'Your account has been blocked. Contact an administrator.'
-                    : 'Your account is pending approval.'
+                message: 'Your account has been blocked. Contact an administrator.'
             });
         }
 

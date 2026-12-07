@@ -2,6 +2,8 @@ const authGrid = document.querySelector('#auth-grid');
 const appPanel = document.querySelector('#app-panel');
 const loginForm = document.querySelector('#login-form');
 const registerForm = document.querySelector('#register-form');
+const loginCard = document.querySelector('#login-card');
+const registerCard = document.querySelector('#register-card');
 const resetCard = document.querySelector('#password-reset');
 const resetRequestForm = document.querySelector('#reset-request-form');
 const resetPasswordForm = document.querySelector('#reset-password-form');
@@ -20,12 +22,10 @@ const loginButton = document.querySelector('#login-button');
 const registerButton = document.querySelector('#submit-button');
 const resetRequestButton = document.querySelector('#reset-request-button');
 const resetPasswordButton = document.querySelector('#reset-password-button');
+const resendOtpButton = document.querySelector('#resend-otp-button');
 const logoutButton = document.querySelector('#logout-button');
 const saveUserButton = document.querySelector('#save-user-button');
 const storageKey = 'hope-community-session';
-const demoRoleKey = 'hope-community-demo-role';
-const demoUsersKey = 'hope-community-demo-users';
-const demoAuditKey = 'hope-community-demo-audit-log';
 const moduleDefinitions = [
   { id: 'customer', title: 'Customer', description: 'Customer workspace.' },
   { id: 'product', title: 'Product', description: 'Product workspace.' },
@@ -34,53 +34,18 @@ const moduleDefinitions = [
   { id: 'reports', title: 'Reports', description: 'Reports workspace.' }
 ];
 const permissionActions = ['view', 'create', 'edit', 'delete'];
-const demoUserTemplates = [
-  { id: 'demo-superadmin', fullName: 'Demo Superadmin', email: 'superadmin@example.test', role: 'Superadmin', permissions: createEmptyPermissions(), status: 'active' },
-  { id: 'demo-admin', fullName: 'Demo Admin', email: 'admin@example.test', role: 'Admin', permissions: createAllPermissions(), status: 'active' },
-  { id: 'demo-user-reports', fullName: 'Demo User With Reports', email: 'reports-user@example.test', role: 'User', permissions: createModulePermissions({ reports: ['view'] }), status: 'active' },
-  { id: 'demo-user', fullName: 'Demo User', email: 'user@example.test', role: 'User', permissions: createEmptyPermissions(), status: 'active' },
-  { id: 'demo-pending-user', fullName: 'Demo Pending User', email: 'pending-user@example.test', role: 'User', permissions: createEmptyPermissions(), status: 'pending' }
-];
 const isLocalPreview = window.location.protocol === 'file:' ||
   ['localhost', '127.0.0.1'].includes(window.location.hostname);
 const apiBaseUrl = isLocalPreview ? 'http://localhost:3000' : window.location.origin;
 let currentUser = null;
 let users = [];
 let sessionRefreshPromise = null;
+let pendingResetEmail = '';
+let otpResendTimer = null;
 
-document.querySelector('#demo-login-button').addEventListener('click', () => {
-  try {
-    const role = document.querySelector('#demo-role').value;
-    const demoUser = getDemoSessionUser(role);
-    if (!demoUser) {
-      showMessage(loginMessage, 'error', 'Choose a valid demo role.');
-      return;
-    }
-
-    clearSession();
-    sessionStorage.setItem(demoRoleKey, role);
-    showSignedIn(demoUser);
-  } catch (error) {
-    showMessage(loginMessage, 'error', error.message);
-  }
-});
-
-document.querySelector('#reset-demo-button').addEventListener('click', () => {
-  if (!isDemoSession()) {
-    return;
-  }
-  try {
-    resetDemoUsers();
-    showMessage(sessionMessage, 'success', 'Demo sample data has been reset.');
-    if (!document.querySelector('#users-view').hidden) {
-      loadUsers();
-    } else {
-      renderModuleTiles(currentUser);
-    }
-  } catch (error) {
-    showMessage(sessionMessage, 'error', error.message);
-  }
-});
+sessionStorage.removeItem('hope-community-demo-role');
+localStorage.removeItem('hope-community-demo-users');
+localStorage.removeItem('hope-community-demo-audit-log');
 
 document.querySelectorAll('[data-password-toggle]').forEach((button) => {
   button.addEventListener('click', () => {
@@ -130,6 +95,17 @@ document.querySelector('#forgot-password-link').addEventListener('click', (event
   }
   showResetPanel();
   document.querySelector('#reset-email').focus();
+});
+
+document.querySelector('#show-register-link').addEventListener('click', (event) => {
+  event.preventDefault();
+  clearMessage(registerMessage);
+  loginCard.hidden = true;
+  registerCard.hidden = false;
+  resetCard.hidden = true;
+  authGrid.classList.remove('reset-mode');
+  authGrid.classList.add('single-mode');
+  registerForm.elements.fullName.focus();
 });
 
 document.querySelectorAll('[data-return-login]').forEach((link) => {
@@ -199,17 +175,13 @@ document.querySelector('#users-table-body').addEventListener('click', async (eve
     button.disabled = true;
     clearMessage(usersMessage);
     try {
-      if (isDemoSession()) {
-        updateDemoUser(user.id, { status: 'active' });
-      } else {
-        await apiRequest(`/api/admin/users/${encodeURIComponent(user.id)}/approve`, {
-          method: 'PATCH',
-          accessToken: readSession()?.accessToken,
-          body: {}
-        });
-      }
+      const result = await apiRequest(`/api/admin/users/${encodeURIComponent(user.id)}/approve`, {
+        method: 'PATCH',
+        accessToken: readSession()?.accessToken,
+        body: {}
+      });
       await loadUsers();
-      showMessage(usersMessage, 'success', `${user.fullName || user.email} was approved.`);
+      showMessage(usersMessage, result.emailNotificationSent ? 'success' : 'error', result.message);
     } catch (error) {
       showMessage(usersMessage, 'error', error.message);
       button.disabled = false;
@@ -226,15 +198,11 @@ document.querySelector('#users-table-body').addEventListener('click', async (eve
   button.disabled = true;
   clearMessage(usersMessage);
   try {
-    if (isDemoSession()) {
-      updateDemoUser(user.id, { status: shouldBlock ? 'blocked' : 'active' });
-    } else {
-      await apiRequest(`/api/admin/users/${encodeURIComponent(user.id)}/block`, {
-        method: 'PATCH',
-        accessToken: readSession()?.accessToken,
-        body: { blocked: shouldBlock }
-      });
-    }
+    await apiRequest(`/api/admin/users/${encodeURIComponent(user.id)}/block`, {
+      method: 'PATCH',
+      accessToken: readSession()?.accessToken,
+      body: { blocked: shouldBlock }
+    });
     await loadUsers();
     showMessage(usersMessage, 'success', `User ${shouldBlock ? 'blocked' : 'unblocked'} successfully.`);
   } catch (error) {
@@ -256,15 +224,11 @@ rightsForm.addEventListener('submit', async (event) => {
   const saveButton = document.querySelector('#save-rights-button');
   setButtonBusy(saveButton, true, 'Saving rights...');
   try {
-    if (isDemoSession()) {
-      updateDemoRights(target, permissions);
-    } else {
-      await apiRequest(`/api/admin/users/${encodeURIComponent(target.id)}/rights`, {
-        method: 'PATCH',
-        accessToken: readSession()?.accessToken,
-        body: { permissions }
-      });
-    }
+    await apiRequest(`/api/admin/users/${encodeURIComponent(target.id)}/rights`, {
+      method: 'PATCH',
+      accessToken: readSession()?.accessToken,
+      body: { permissions }
+    });
     rightsDialog.close();
     await loadUsers();
     showMessage(usersMessage, 'success', `Module rights for ${target.fullName || target.email} were saved.`);
@@ -294,19 +258,14 @@ userForm.addEventListener('submit', async (event) => {
   }
 
   try {
-    let result;
-    if (isDemoSession()) {
-      result = saveDemoUser(userId, body);
-    } else {
-      result = await apiRequest(
-        userId ? `/api/admin/users/${encodeURIComponent(userId)}` : '/api/admin/users',
-        {
-          method: userId ? 'PATCH' : 'POST',
-          accessToken: readSession()?.accessToken,
-          body
-        }
-      );
-    }
+    const result = await apiRequest(
+      userId ? `/api/admin/users/${encodeURIComponent(userId)}` : '/api/admin/users',
+      {
+        method: userId ? 'PATCH' : 'POST',
+        accessToken: readSession()?.accessToken,
+        body
+      }
+    );
     closeUserEditor();
     await loadUsers();
     showMessage(usersMessage, 'success', userId
@@ -322,18 +281,52 @@ userForm.addEventListener('submit', async (event) => {
 resetRequestForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   clearMessage(resetRequestMessage);
-  setButtonBusy(resetRequestButton, true, 'Sending reset link...');
+  setButtonBusy(resetRequestButton, true, 'Sending OTP...');
 
   try {
     const result = await apiRequest('/api/auth/password-reset/request', {
       method: 'POST',
       body: { email: resetRequestForm.elements.email.value.trim() }
     });
-    showMessage(resetRequestMessage, 'success', result.message);
+    pendingResetEmail = resetRequestForm.elements.email.value.trim();
+    resetRequestForm.hidden = true;
+    resetPasswordForm.hidden = false;
+    resetPasswordForm.elements.otp.focus();
+    startOtpCooldown(result.resendAfterSeconds || 60);
+    showMessage(resetPasswordMessage, 'success', result.message);
   } catch (error) {
     showMessage(resetRequestMessage, 'error', error.message);
   } finally {
-    setButtonBusy(resetRequestButton, false, 'Send reset link');
+    setButtonBusy(resetRequestButton, false, 'Send OTP Code');
+  }
+});
+
+resendOtpButton.addEventListener('click', async () => {
+  if (!pendingResetEmail) {
+    showResetPanel();
+    resetRequestForm.hidden = false;
+    resetPasswordForm.hidden = true;
+    return;
+  }
+
+  resendOtpButton.disabled = true;
+  clearMessage(resetPasswordMessage);
+  try {
+    const result = await apiRequest('/api/auth/password-reset/request', {
+      method: 'POST',
+      body: { email: pendingResetEmail }
+    });
+    resetPasswordForm.elements.otp.value = '';
+    showMessage(resetPasswordMessage, 'success', result.message);
+    startOtpCooldown(result.resendAfterSeconds || 60);
+  } catch (error) {
+    showMessage(resetPasswordMessage, 'error', error.message);
+    if (error.status === 429) {
+      startOtpCooldown(error.retryAfterSeconds || 60);
+    } else {
+      resendOtpButton.disabled = false;
+      resendOtpButton.textContent = 'Resend OTP';
+    }
   }
 });
 
@@ -349,21 +342,24 @@ resetPasswordForm.addEventListener('submit', async (event) => {
     return;
   }
 
-  if (!recoveryTokens) {
-    showMessage(resetPasswordMessage, 'error', 'The reset link is invalid or expired. Request a new reset link.');
+  if (!pendingResetEmail) {
+    showMessage(resetPasswordMessage, 'error', 'Request a password reset code first.');
     return;
   }
 
   setButtonBusy(resetPasswordButton, true, 'Updating password...');
   try {
-    const result = await apiRequest('/api/auth/password-reset/confirm', {
+    const result = await apiRequest('/api/auth/password-reset/verify', {
       method: 'POST',
       body: {
-        ...recoveryTokens,
-        password
+        email: pendingResetEmail,
+        otp: resetPasswordForm.elements.otp.value.trim(),
+        password,
+        confirmPassword
       }
     });
-    recoveryTokens = null;
+    clearOtpCooldown();
+    pendingResetEmail = '';
     resetPasswordForm.reset();
     showLoginPanel();
     resetRequestForm.reset();
@@ -371,7 +367,7 @@ resetPasswordForm.addEventListener('submit', async (event) => {
   } catch (error) {
     showMessage(resetPasswordMessage, 'error', error.message);
   } finally {
-    setButtonBusy(resetPasswordButton, false, 'Update password');
+    setButtonBusy(resetPasswordButton, false, 'Verify & Update Password');
   }
 });
 
@@ -403,7 +399,11 @@ registerForm.addEventListener('submit', async (event) => {
 
     registerForm.reset();
     resetPasswordToggles(registerForm);
-    showMessage(registerMessage, 'success', result.message);
+    showMessage(
+      registerMessage,
+      'success',
+      result.message
+    );
   } catch (error) {
     showMessage(registerMessage, 'error', error.message);
   } finally {
@@ -443,22 +443,6 @@ logoutButton.addEventListener('click', async () => {
 });
 
 async function restoreSession() {
-  try {
-    const demoRole = sessionStorage.getItem(demoRoleKey);
-    if (demoRole) {
-      const demoUser = getDemoSessionUser(demoRole);
-      if (demoUser) {
-        showSignedIn(demoUser);
-        return;
-      }
-      sessionStorage.removeItem(demoRoleKey);
-    }
-  } catch (error) {
-    showAuthForms();
-    showMessage(loginMessage, 'error', error.message);
-    return;
-  }
-
   const session = readSession();
   if (!session?.accessToken) {
     clearSession();
@@ -499,43 +483,6 @@ async function restoreSession() {
       showMessage(loginMessage, 'error', error.message);
     }
   }
-}
-
-let recoveryTokens = null;
-
-function handleRecoveryLink() {
-  const hash = new URLSearchParams(window.location.hash.slice(1));
-  const recoveryError = hash.get('error_description') || hash.get('error');
-  const type = hash.get('type');
-  const accessToken = hash.get('access_token');
-  const refreshToken = hash.get('refresh_token');
-
-  if (recoveryError) {
-    showResetPanel();
-    resetRequestForm.hidden = false;
-    resetPasswordForm.hidden = true;
-    showMessage(resetRequestMessage, 'error', 'The reset link is invalid or expired. Request a new reset link.');
-    history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
-    return;
-  }
-
-  if (type !== 'recovery') {
-    return;
-  }
-
-  if (!accessToken || !refreshToken) {
-    showResetPanel();
-    showMessage(resetRequestMessage, 'error', 'The reset link is incomplete. Request a new reset link.');
-    return;
-  }
-
-  recoveryTokens = { accessToken, refreshToken };
-  showResetPanel();
-  resetRequestForm.hidden = true;
-  resetPasswordForm.hidden = false;
-  clearMessage(resetPasswordMessage);
-  history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
-  document.querySelector('#new-password').focus();
 }
 
 async function apiRequest(path, options = {}) {
@@ -652,14 +599,13 @@ function showSignedIn(user) {
   document.querySelector('#settings-role').textContent = user.role || 'User';
   document.querySelector('#sidebar-name').textContent = user.fullName || user.email || 'member';
   document.querySelector('#sidebar-role').textContent = user.role || 'User';
-  document.querySelector('#demo-banner').hidden = !user.isDemo;
   const isAdministrator = ['Admin', 'Superadmin'].includes(user.role);
   document.querySelector('#users-nav-button').hidden = !isAdministrator;
   document.querySelectorAll('.module-nav').forEach((button) => {
     button.hidden = !hasModuleRight(user, button.dataset.appView, 'view');
   });
   renderModuleTiles(user);
-  setAppView('dashboard');
+  showAppView('dashboard');
   clearMessage(sessionMessage);
 }
 
@@ -669,7 +615,6 @@ function showAuthForms() {
   document.querySelector('.page-shell').classList.remove('signed-in');
   currentUser = null;
   users = [];
-  document.querySelector('#demo-banner').hidden = true;
   closeUserEditor();
 }
 
@@ -680,18 +625,6 @@ function endSession(message) {
 }
 
 async function setAppView(viewName) {
-  if (isDemoSession()) {
-    if (!canOpenDemoModule(viewName)) {
-      showMessage(sessionMessage, 'error', 'You do not have permission to open this module in demo mode.');
-      return;
-    }
-    showAppView(viewName);
-    if (viewName === 'users') {
-      await loadUsers();
-    }
-    return;
-  }
-
   const session = readSession();
   if (!session?.accessToken) {
     endSession('Your session expired. Please sign in again.');
@@ -724,13 +657,6 @@ function showAppView(viewName) {
 
 }
 
-function canOpenDemoModule(viewName) {
-  return viewName === 'dashboard' ||
-    viewName === 'settings' ||
-    (moduleDefinitions.some((module) => module.id === viewName) && hasModuleRight(currentUser, viewName, 'view')) ||
-    (viewName === 'users' && ['Admin', 'Superadmin'].includes(currentUser.role));
-}
-
 function renderModuleTiles(user) {
   const modules = [
     { id: 'dashboard', title: 'Dashboard', description: 'Community overview and your workspace.' },
@@ -761,11 +687,6 @@ async function loadUsers() {
   clearMessage(usersMessage);
   document.querySelector('#user-count').textContent = 'Loading...';
   try {
-    if (isDemoSession()) {
-      users = readDemoUsers();
-      renderUsers();
-      return;
-    }
     const result = await apiRequest('/api/admin/users', {
       accessToken: readSession()?.accessToken
     });
@@ -846,13 +767,6 @@ function createEmptyPermissions() {
   return Object.fromEntries(moduleDefinitions.map(({ id }) => [
     id,
     Object.fromEntries(permissionActions.map((action) => [action, false]))
-  ]));
-}
-
-function createAllPermissions() {
-  return Object.fromEntries(moduleDefinitions.map(({ id }) => [
-    id,
-    Object.fromEntries(permissionActions.map((action) => [action, true]))
   ]));
 }
 
@@ -962,125 +876,6 @@ function openRightsDialog(user) {
   rightsDialog.showModal();
 }
 
-function updateDemoRights(user, permissions) {
-  const before = normalizePermissions(user.permissions);
-  const stored = localStorage.getItem(demoAuditKey);
-  const auditLog = stored ? JSON.parse(stored) : [];
-  if (!Array.isArray(auditLog)) {
-    throw new Error('Demo audit data has an invalid format. Reset demo data and try again.');
-  }
-  updateDemoUser(user.id, { permissions });
-  auditLog.push({
-    actor: currentUser.email,
-    target: user.email,
-    event: 'module_rights_changed',
-    before,
-    after: permissions,
-    timestamp: new Date().toISOString()
-  });
-  localStorage.setItem(demoAuditKey, JSON.stringify(auditLog));
-}
-
-function isDemoSession() {
-  return currentUser?.isDemo === true && sessionStorage.getItem(demoRoleKey) === currentUser.role;
-}
-
-function getDemoSessionUser(role) {
-  const template = demoUserTemplates.find((user) => user.role === role);
-  if (!template) {
-    return null;
-  }
-  const current = readDemoUsers().find((user) => user.id === template.id);
-  return { ...current, isDemo: true };
-}
-
-function readDemoUsers() {
-  const stored = localStorage.getItem(demoUsersKey);
-  if (!stored) {
-    return resetDemoUsers();
-  }
-
-  try {
-    const parsed = JSON.parse(stored);
-    if (!Array.isArray(parsed) || parsed.some((user) =>
-      !user || typeof user.id !== 'string' || typeof user.email !== 'string' ||
-      !['Superadmin', 'Admin', 'User'].includes(user.role) ||
-      !['active', 'pending', 'blocked'].includes(user.status) ||
-      !user.permissions || typeof user.permissions !== 'object'
-    )) {
-      throw new Error('Demo data has an invalid format.');
-    }
-    parsed.forEach((user) => {
-      user.permissions = normalizePermissions(user.permissions);
-    });
-    return parsed;
-  } catch (error) {
-    localStorage.removeItem(demoUsersKey);
-    throw new Error(`Could not load demo data: ${error.message}`);
-  }
-}
-
-function resetDemoUsers() {
-  const usersCopy = demoUserTemplates.map((user) => ({
-    ...user,
-    permissions: normalizePermissions(user.permissions)
-  }));
-  localStorage.removeItem(demoAuditKey);
-  localStorage.setItem(demoUsersKey, JSON.stringify(usersCopy));
-  return usersCopy;
-}
-
-function updateDemoUser(userId, changes) {
-  const demoUsers = readDemoUsers();
-  const index = demoUsers.findIndex((user) => user.id === userId);
-  if (index < 0) {
-    throw new Error('That demo account no longer exists. Reset demo data and try again.');
-  }
-  demoUsers[index] = { ...demoUsers[index], ...changes };
-  localStorage.setItem(demoUsersKey, JSON.stringify(demoUsers));
-}
-
-function saveDemoUser(userId, body) {
-  const demoUsers = readDemoUsers();
-  if (userId) {
-    const existing = demoUsers.find((user) => user.id === userId);
-    if (!existing) {
-      throw new Error('That demo account no longer exists. Reset demo data and try again.');
-    }
-    if (existing.role === 'Superadmin') {
-      throw new Error('Superadmin demo accounts cannot be changed.');
-    }
-    if (currentUser.role === 'Admin' && existing.role !== 'User') {
-      throw new Error('Admins can only change User demo accounts.');
-    }
-    const updatedUser = {
-      ...existing,
-      fullName: body.fullName,
-      email: body.email
-    };
-    if (currentUser.role === 'Superadmin' && body.role !== undefined) {
-      updatedUser.role = body.role;
-    }
-    const index = demoUsers.findIndex((user) => user.id === userId);
-    demoUsers[index] = updatedUser;
-    localStorage.setItem(demoUsersKey, JSON.stringify(demoUsers));
-    return { success: true, user: updatedUser };
-  }
-
-  const role = currentUser.role === 'Superadmin' ? body.role || 'User' : 'User';
-  const newUser = {
-    id: `demo-user-${crypto.randomUUID()}`,
-    fullName: body.fullName,
-    email: body.email,
-    role,
-    permissions: createEmptyPermissions(),
-    status: 'active'
-  };
-  demoUsers.push(newUser);
-  localStorage.setItem(demoUsersKey, JSON.stringify(demoUsers));
-  return { success: true, user: newUser };
-}
-
 function appendTextCell(row, value) {
   const cell = document.createElement('td');
   cell.textContent = value;
@@ -1140,11 +935,42 @@ function closeUserEditor() {
 
 function showResetPanel() {
   resetCard.hidden = false;
+  authGrid.classList.remove('single-mode');
   authGrid.classList.add('reset-mode');
 }
 
+function startOtpCooldown(seconds) {
+  clearOtpCooldown();
+  let remaining = Math.max(1, Number(seconds) || 60);
+  resendOtpButton.disabled = true;
+
+  const updateCountdown = () => {
+    resendOtpButton.textContent = `Resend OTP (${remaining}s)`;
+    if (remaining <= 0) {
+      clearOtpCooldown();
+      return;
+    }
+    remaining -= 1;
+  };
+
+  updateCountdown();
+  otpResendTimer = setInterval(updateCountdown, 1000);
+}
+
+function clearOtpCooldown() {
+  if (otpResendTimer) clearInterval(otpResendTimer);
+  otpResendTimer = null;
+  resendOtpButton.disabled = false;
+  resendOtpButton.textContent = 'Resend OTP';
+}
+
 function showLoginPanel() {
+  clearOtpCooldown();
+  pendingResetEmail = '';
   authGrid.classList.remove('reset-mode');
+  authGrid.classList.add('single-mode');
+  loginCard.hidden = false;
+  registerCard.hidden = true;
   resetCard.hidden = true;
   resetRequestForm.hidden = false;
   resetPasswordForm.hidden = true;
@@ -1153,7 +979,6 @@ function showLoginPanel() {
 }
 
 function saveSession(session) {
-  sessionStorage.removeItem(demoRoleKey);
   sessionStorage.setItem(storageKey, JSON.stringify(session));
 }
 
@@ -1168,7 +993,6 @@ function readSession() {
 
 function clearSession() {
   sessionStorage.removeItem(storageKey);
-  sessionStorage.removeItem(demoRoleKey);
 }
 
 function resetPasswordToggles(form) {
@@ -1199,5 +1023,4 @@ function clearMessage(element) {
   element.hidden = true;
 }
 
-handleRecoveryLink();
 restoreSession();

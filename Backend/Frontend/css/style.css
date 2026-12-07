@@ -94,6 +94,7 @@ input {
   gap: 20px;
 }
 
+.auth-grid.single-mode,
 .auth-grid.reset-mode {
   grid-template-columns: minmax(0, 440px);
   justify-content: center;
@@ -296,9 +297,14 @@ input {
   display: block;
   width: fit-content;
   margin: 14px auto 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
   color: var(--blue);
   text-align: center;
   font-size: 12px;
+  font-family: inherit;
+  cursor: pointer;
 }
 
 .text-link:hover {
@@ -310,28 +316,9 @@ input {
   outline-offset: 3px;
 }
 
-.demo-entry {
-  margin-top: 21px;
-  border-top: 1px solid var(--line);
-  padding-top: 16px;
-}
-
-.demo-divider {
-  display: block;
-  margin-bottom: 13px;
+.text-link:disabled {
   color: var(--caption);
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-align: center;
-}
-
-.demo-entry .secondary-button {
-  width: 100%;
-}
-
-.demo-entry .card-note {
-  margin-top: 9px;
+  cursor: not-allowed;
 }
 
 .app-panel {
@@ -436,43 +423,6 @@ input {
 
 .app-message {
   margin-bottom: 16px;
-}
-
-.demo-banner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  margin-bottom: 16px;
-  border: 1px solid #d5e0ff;
-  border-radius: 9px;
-  padding: 11px 14px;
-  background: var(--blue-soft);
-  color: #244b9e;
-}
-
-.demo-banner[hidden] {
-  display: none;
-}
-
-.demo-banner > div {
-  display: grid;
-  gap: 3px;
-}
-
-.demo-banner strong {
-  font-size: 12px;
-}
-
-.demo-banner span {
-  font-size: 10px;
-  line-height: 1.5;
-}
-
-.demo-banner .secondary-button {
-  min-height: 35px;
-  padding-inline: 12px;
-  font-size: 11px;
 }
 
 .app-view {
@@ -992,11 +942,6 @@ input {
 
   .app-view {
     padding: 20px 16px;
-  }
-
-  .demo-banner {
-    align-items: flex-start;
-    flex-direction: column;
   }
 
   .management-heading {

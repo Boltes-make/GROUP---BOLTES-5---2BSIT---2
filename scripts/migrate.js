@@ -1,7 +1,15 @@
 const fs = require('fs');
 const path = require('path');
-const { Client } = require('pg');
-require('dotenv').config();
+const projectRoot = path.resolve(__dirname, '..');
+const { Client } = require(path.join(projectRoot, 'Backend', 'node_modules', 'pg'));
+
+require('dotenv').config({ path: path.join(projectRoot, '.env.local') });
+require('dotenv').config({ path: path.join(projectRoot, '.env') });
+
+if (!process.env.SUPABASE_DB_URL) {
+    console.error('Missing SUPABASE_DB_URL in .env.local or .env.');
+    process.exit(1);
+}
 
 const client = new Client({
     connectionString: process.env.SUPABASE_DB_URL,
@@ -13,17 +21,9 @@ async function runMigrations() {
         await client.connect();
         console.log("Connected to Supabase database successfully!");
 
-        // 1. Patakbuhin ang base script
-        const basePath = path.join(__dirname, '../database/HopeDB_audit.sql');
-        if (fs.existsSync(basePath)) {
-            console.log("Running base script: HopeDB_audit.sql...");
-            const baseSql = fs.readFileSync(basePath, 'utf8');
-            await client.query(baseSql);
-            console.log("Base script executed successfully.");
-        }
-
-        // 2. Patakbuhin ang mga hiwalay na migrations sa loob ng migrations/ folder
-        const migrationsDir = path.join(__dirname, '../database/migrations');
+        // Only run versioned Supabase migrations. HopeDB_audit.sql is a legacy,
+        // destructive base script and must not be run against an existing project.
+        const migrationsDir = path.join(projectRoot, 'Backend', 'supabase', 'migrations');
         if (fs.existsSync(migrationsDir)) {
             const files = fs.readdirSync(migrationsDir).sort();
             for (const file of files) {

@@ -15,8 +15,8 @@
         <span>HOPE<span class="brand-light"> COMMUNITY</span></span>
       </a>
 
-      <div class="auth-grid" id="auth-grid">
-        <section class="auth-card login-card" aria-labelledby="login-title">
+      <div class="auth-grid single-mode" id="auth-grid">
+        <section class="auth-card login-card" id="login-card" aria-labelledby="login-title">
           <div class="card-heading">
             <span class="section-label">WELCOME BACK</span>
             <h1 id="login-title">Login</h1>
@@ -38,25 +38,13 @@
               <span>Sign in</span>
               <span class="button-arrow" aria-hidden="true">→</span>
             </button>
-            <p class="card-note">Register first. A Superadmin must approve your account before you can sign in.</p>
+            <p class="card-note">Your account must be approved by a Superadmin before you can sign in.</p>
             <a class="text-link" id="forgot-password-link" href="#password-reset">Forgot password?</a>
-            <div class="demo-entry">
-              <span class="demo-divider">OR TRY A SAFE DEMO</span>
-              <div class="field">
-                <label for="demo-role">Choose a demo role</label>
-                <select id="demo-role" name="demoRole">
-                  <option value="Superadmin">Superadmin</option>
-                  <option value="Admin">Admin</option>
-                  <option value="User">User</option>
-                </select>
-              </div>
-              <button class="secondary-button" id="demo-login-button" type="button">Enter demo mode</button>
-              <p class="card-note">Demo actions only change sample data in this browser. They do not affect real accounts.</p>
-            </div>
+            <p class="card-note">Need an account? <a class="text-link" id="show-register-link" href="#register">Create account</a></p>
           </form>
         </section>
 
-        <section class="auth-card register-card" aria-labelledby="register-title">
+        <section class="auth-card register-card" id="register-card" aria-labelledby="register-title" hidden>
           <div class="card-heading">
             <span class="section-label">REQUEST ACCESS</span>
             <h2 id="register-title">Register</h2>
@@ -89,7 +77,8 @@
               <span>Create account</span>
               <span class="button-arrow" aria-hidden="true">→</span>
             </button>
-            <p class="card-note">Your account will be available after Superadmin approval.</p>
+            <p class="card-note">After a Superadmin approves your registration, we’ll email you that your account is ready.</p>
+            <a class="text-link" href="#login" data-return-login>Back to Login</a>
           </form>
         </section>
 
@@ -99,21 +88,26 @@
             <h2 id="reset-title">Reset password</h2>
           </div>
           <form id="reset-request-form">
-            <p class="card-description">Enter your email and we’ll send you a secure password reset link.</p>
+            <p class="card-description">Enter your email and we’ll send a 6-digit password reset code.</p>
             <div class="field">
               <label for="reset-email">Email address</label>
               <input id="reset-email" name="email" type="email" placeholder="Enter your email" autocomplete="email" required maxlength="254">
             </div>
             <p class="form-message" id="reset-request-message" role="status" aria-live="polite" hidden></p>
             <button class="submit-button" id="reset-request-button" type="submit">
-              <span>Send reset link</span>
+              <span>Send OTP Code</span>
               <span class="button-arrow" aria-hidden="true">→</span>
             </button>
             <a class="text-link" href="#" data-return-login>Back to Login</a>
           </form>
 
           <form id="reset-password-form" hidden>
-            <p class="card-description">Choose a new password for your account.</p>
+            <p class="card-description">Enter the code we emailed you, then choose a new password.</p>
+            <div class="field">
+              <label for="reset-otp">6-digit OTP code</label>
+              <input id="reset-otp" name="otp" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="Enter 6-digit code" required pattern="[0-9]{6}" minlength="6" maxlength="6">
+              <button class="text-link" id="resend-otp-button" type="button" disabled>Resend OTP</button>
+            </div>
             <div class="field">
               <label for="new-password">New password</label>
               <div class="password-control">
@@ -130,7 +124,7 @@
             </div>
             <p class="form-message" id="reset-password-message" role="status" aria-live="polite" hidden></p>
             <button class="submit-button" id="reset-password-button" type="submit">
-              <span>Update password</span>
+              <span>Verify &amp; Update Password</span>
               <span class="button-arrow" aria-hidden="true">→</span>
             </button>
             <a class="text-link" href="#" data-return-login>Back to Login</a>
@@ -163,13 +157,6 @@
         </aside>
 
         <div class="app-content">
-          <div class="demo-banner" id="demo-banner" hidden>
-            <div>
-              <strong>Demo mode</strong>
-              <span>Only sample data is being changed. Real accounts are not affected.</span>
-            </div>
-            <button class="secondary-button" id="reset-demo-button" type="button">Reset demo data</button>
-          </div>
           <p class="form-message app-message" id="session-message" role="status" aria-live="polite" hidden></p>
 
           <section class="app-view" id="dashboard-view" aria-labelledby="dashboard-title">
