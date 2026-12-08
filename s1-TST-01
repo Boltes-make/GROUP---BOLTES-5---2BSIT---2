@@ -1,0 +1,56 @@
+Sprint 1 Test Plan & Acceptance Criteria
+
+1. Overview & Objective
+Project: GROUP---BOLTES-5---2BSIT---2
+Sprint: Sprint 1
+Objective: I-verify ang core functionality, authentication/UI flow, database connectivity, at baseline usability ng Sprint 1 deliverables bago i-merge o i-release.
+Related Artifacts: README.md, USABILITY_REVIEW.md, Backend/, database/, scripts/, auth.html, dashboard.html, index.html
+
+---
+
+2. Scope of Testing
+
+In Scope
+- User authentication flow (auth.html / auth.css / app.js)
+- Main landing & dashboard views (index.html, dashboard.html, styles.css, dashboard.css)
+- Backend API endpoints at database schema/seed scripts (Backend/, database/, scripts/)
+- Basic responsiveness at UI consistency batay sa USABILITY_REVIEW.md
+
+Out of Scope
+- Advanced features na nakalaan para sa susunod na sprints
+- High-volume load/stress testing maliban kung bahagi ng Sprint 1 target
+
+---
+
+3. Test Environment & Prerequisites
+Branch: main (o feature/test branch bago i-merge)
+Environment Setup: Kopyahin ang .env.example patungong .env at i-configure ang local/test database at environment variables.
+Test Data: Valid at invalid test accounts, sample records mula sa database/ at scripts/.
+
+---
+
+4. Test Cases (Sprint 1)
+
+| Test ID | Module / Feature | Scenario / Steps | Expected Result | Priority | Status |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| TC-01 | Authentication (auth.html) | Mag-login gamit ang valid credentials. | Matagumpay na ma-authenticate at ma-redirect sa dashboard.html (o target home view). | High | Pending |
+| TC-02 | Authentication (auth.html) | Mag-login gamit ang maling password o blangkong fields. | Hindi makakapasok at may malinaw na error message na lalabas. | High | Pending |
+| TC-03 | Navigation & Views (index.html, dashboard.html) | Mag-navigate sa pagitan ng mga pangunahing pahina at i-check ang app.js interactions. | Walang console errors; gumagana nang tama ang buttons, forms, at navigation links. | High | Pending |
+| TC-04 | Backend & Database (Backend/, database/) | Magpadala ng request / patakbuhin ang database scripts at i-verify ang CRUD operations. | Tama ang HTTP status codes/responses at nase-save/nababasa nang tama ang data sa DB. | High | Pending |
+| TC-05 | UI & Usability (styles.css, dashboard.css, USABILITY_REVIEW.md) | Suriin ang layout sa desktop at mobile/narrow viewports. | Walang broken layout, readable ang text, at tugma sa mga usability improvements. | Medium | Pending |
+
+---
+
+5. Acceptance Criteria (Definition of Done for Sprint 1)
+Ituturing na PASSED / ACCEPTED ang Sprint 1 kung matutugunan ang lahat ng sumusunod:
+1. Functional Completeness: 100% ng mga High-priority test cases (TC-01 hanggang TC-04) ay pumasa nang walang blocking defects.
+2. Zero Critical/Blocker Bugs: Walang unresolved critical o blocker issues na pumipigil sa core user flows.
+3. Clean Console & Logs: Walang unhandled runtime errors sa browser console o server logs habang ginagamit ang core features.
+4. Database & Config Integrity: Gumagana nang maayos ang database setup/scripts at malinaw ang configuration sa .env.example.
+5. Documentation & Review: Na-update ang kaugnay na documentation (README.md / USABILITY_REVIEW.md) at na-review ang changes bago i-commit/merge sa main.
+
+---
+
+6. Sign-Off
+QA / Tester: ______________________ | Date: ____________
+Developer / Lead: ___________________ | Date: ____________
