@@ -1,0 +1,25 @@
+Automated Smoke Test: Login and Main Page
+
+Scope
+- Verify that the login flow and main page load and respond cleanly during a quick smoke check.
+- Target areas: login screen or endpoint (auth.html / app.js) and main page or dashboard (index.html / dashboard.html / styles.css / dashboard.css / Backend).
+
+SM-01: Login Page Loads Cleanly
+- Action: Open the login page or route in the automated test runner.
+- Expected Result: Page loads with HTTP 200 or no load failure, login inputs and submit control are visible, and there are zero uncaught console or page errors.
+
+SM-02: Valid Login Reaches Main Page
+- Action: Submit valid test credentials through the login flow and wait for navigation or session response.
+- Expected Result: Authentication succeeds, redirects or transitions to the main page or dashboard, and displays core main-page elements without auth or server errors.
+
+SM-03: Invalid Login Is Rejected Cleanly
+- Action: Submit invalid credentials or blank login fields in the smoke suite.
+- Expected Result: Login is rejected without granting access to the main page, an error message is shown, and no unhandled runtime errors occur.
+
+SM-04: Main Page Core Render and Health Check
+- Action: Load or refresh the main page with an active session and check key visible sections, navigation controls, and backend health or data calls.
+- Expected Result: Main page renders without layout crash or blank screen, required UI elements are present, and no HTTP 5xx or uncaught console errors occur.
+
+Pass Criteria
+- All smoke checks (SM-01 to SM-04) pass without blocking errors.
+- Zero uncaught browser console errors, page errors, or failed critical network requests (HTTP 5xx).
