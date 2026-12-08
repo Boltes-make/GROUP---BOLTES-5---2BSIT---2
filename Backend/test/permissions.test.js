@@ -481,6 +481,37 @@ require.cache[require.resolve('../src/config/supabaseAdmin')] = {
             }
             if (table === 'employee') {
                 return {
+                    insert: (entry) => ({
+                        select: () => ({
+                            single: async () => {
+                                if (employeeRecords.some((employee) => employee.empno === entry.empno)) {
+                                    return {
+                                        data: null,
+                                        error: Object.assign(new Error('duplicate employee number'), { code: '23505' })
+                                    };
+                                }
+                                const employee = { ...structuredClone(entry), is_deleted: false };
+                                employeeRecords.push(employee);
+                                return { data: structuredClone(employee), error: null };
+                            }
+                        })
+                    }),
+                    update: (changes) => {
+                        const filters = {};
+                        const query = {
+                            eq: (field, value) => { filters[field] = value; return query; },
+                            select: () => query,
+                            maybeSingle: async () => {
+                                const employee = employeeRecords.find((item) =>
+                                    Object.entries(filters).every(([field, value]) => item[field] === value)
+                                );
+                                if (!employee) return { data: null, error: null };
+                                Object.assign(employee, structuredClone(changes));
+                                return { data: structuredClone(employee), error: null };
+                            }
+                        };
+                        return query;
+                    },
                     select: () => {
                         const filters = {};
                         const orders = [];
@@ -507,6 +538,12 @@ require.cache[require.resolve('../src/config/supabaseAdmin')] = {
                                     })
                                     .slice(start, end + 1);
                                 return { data: structuredClone(rows), error: null };
+                            },
+                            maybeSingle: async () => {
+                                const employee = employeeRecords.find((item) =>
+                                    Object.entries(filters).every(([field, value]) => item[field] === value)
+                                );
+                                return { data: employee ? structuredClone(employee) : null, error: null };
                             }
                         };
                         return query;
@@ -944,6 +981,86 @@ test('employee directory requires HR view permission and supports search, status
         const activeIds = active.body.employees.map((employee) => employee.employeeNo);
         assert.equal(activeIds.includes('00017'), false);
     } finally {
+        users.get('user').app_metadata.permissions = rights();
+    }
+});
+
+test('employee create and edit enforce HR rights, validate fields, and keep employee numbers immutable', async () => {
+    const originalEmployees = structuredClone(employeeRecords);
+    const employee = {
+        employeeNo: '00999',
+        firstName: 'Noah',
+        lastName: 'Sample',
+        gender: 'M',
+        birthDate: '1996-04-15',
+        hireDate: '2024-01-15',
+        separationDate: ''
+    };
+
+    try {
+        users.get('user').app_metadata.permissions = rights();
+        assert.equal((await request('/api/employees', 'user', { method: 'POST', body: employee })).status, 403);
+        assert.equal((await request('/api/employees/00001', 'user')).status, 403);
+        assert.equal((await request('/api/employees/00001', 'user', {
+            method: 'PATCH',
+            body: { firstName: 'Updated', lastName: 'Name', hireDate: '2024-01-15' }
+        })).status, 403);
+
+        users.get('user').app_metadata.permissions = rights({ hr: ['create'] });
+        assert.equal((await request('/api/employees', 'user', {
+            method: 'POST',
+            body: { ...employee, employeeNo: '999' }
+        })).status, 400);
+        assert.equal((await request('/api/employees', 'user', {
+            method: 'POST',
+            body: { ...employee, employeeNo: '00001' }
+        })).status, 409);
+        assert.equal((await request('/api/employees', 'user', {
+            method: 'POST',
+            body: { ...employee, birthDate: '2024-02-31' }
+        })).status, 400);
+        assert.equal((await request('/api/employees', 'user', {
+            method: 'POST',
+            body: { ...employee, birthDate: 19960415 }
+        })).status, 400);
+        assert.equal((await request('/api/employees', 'user', {
+            method: 'POST',
+            body: { ...employee, gender: 'X' }
+        })).status, 400);
+        assert.equal((await request('/api/employees', 'user', {
+            method: 'POST',
+            body: { ...employee, separationDate: '2023-12-31' }
+        })).status, 400);
+
+        const createResult = await request('/api/employees', 'user', { method: 'POST', body: employee });
+        assert.equal(createResult.status, 201);
+        assert.equal(createResult.body.employeeNo, '00999');
+        assert.equal((await request('/api/employees/00999', 'user')).status, 403);
+        assert.equal((await request('/api/employees/00999', 'user', {
+            method: 'PATCH',
+            body: { ...employee, firstName: 'Changed' }
+        })).status, 403);
+
+        users.get('user').app_metadata.permissions = rights({ hr: ['edit'] });
+        const detailResult = await request('/api/employees/00999', 'user');
+        assert.equal(detailResult.status, 200);
+        assert.equal(detailResult.body.employee.birthDate, '1996-04-15');
+
+        const updateResult = await request('/api/employees/00999', 'user', {
+            method: 'PATCH',
+            body: { ...employee, employeeNo: '88888', firstName: 'Updated' }
+        });
+        assert.equal(updateResult.status, 200);
+        const updatedEmployee = employeeRecords.find((item) => item.empno === '00999');
+        assert.equal(updatedEmployee.empno, '00999');
+        assert.equal(updatedEmployee.firstname, 'Updated');
+        assert.equal((await request('/api/employees/99998', 'user', {
+            method: 'PATCH',
+            body: { ...employee, firstName: 'Missing' }
+        })).status, 404);
+        assert.equal((await request('/api/employees/notvalid', 'user')).status, 400);
+    } finally {
+        employeeRecords.splice(0, employeeRecords.length, ...originalEmployees);
         users.get('user').app_metadata.permissions = rights();
     }
 });

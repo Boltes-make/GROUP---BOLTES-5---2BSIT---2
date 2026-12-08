@@ -23,6 +23,9 @@ const productsMessage = document.querySelector('#products-message');
 const departmentsMessage = document.querySelector('#departments-message');
 const jobsMessage = document.querySelector('#jobs-message');
 const employeesMessage = document.querySelector('#employees-message');
+const employeeDialog = document.querySelector('#employee-dialog');
+const employeeForm = document.querySelector('#employee-form');
+const employeeFormMessage = document.querySelector('#employee-form-message');
 const departmentViewFilter = document.querySelector('#department-view-filter');
 const jobViewFilter = document.querySelector('#job-view-filter');
 const employeeStatusFilter = document.querySelector('#employee-status-filter');
@@ -55,6 +58,7 @@ const saveCustomerButton = document.querySelector('#save-customer-button');
 const saveProductButton = document.querySelector('#save-product-button');
 const saveDepartmentButton = document.querySelector('#save-department-button');
 const saveJobButton = document.querySelector('#save-job-button');
+const saveEmployeeButton = document.querySelector('#save-employee-button');
 const savePriceButton = document.querySelector('#save-price-button');
 const storageKey = 'hope-community-session';
 const moduleDefinitions = [
@@ -357,6 +361,23 @@ document.querySelector('#employee-next-page').addEventListener('click', () => {
   employeePage += 1;
   loadEmployees();
 });
+document.querySelector('#add-employee-button').addEventListener('click', () => openEmployeeEditor());
+document.querySelector('#cancel-employee-button').addEventListener('click', closeEmployeeEditor);
+document.querySelector('#employees-table-body').addEventListener('click', async (event) => {
+  const button = event.target.closest('[data-employee-action="edit"]');
+  if (!button) {
+    return;
+  }
+
+  try {
+    const result = await apiRequest(`/api/employees/${encodeURIComponent(button.dataset.employeeNo)}`, {
+      accessToken: readSession()?.accessToken
+    });
+    openEmployeeEditor(result.employee);
+  } catch (error) {
+    showMessage(employeesMessage, 'error', error.message);
+  }
+});
 document.querySelector('#add-job-button').addEventListener('click', () => openJobEditor());
 document.querySelector('#cancel-job-button').addEventListener('click', closeJobEditor);
 document.querySelector('#jobs-table-body').addEventListener('click', async (event) => {
@@ -426,6 +447,46 @@ jobForm.addEventListener('submit', async (event) => {
     showMessage(jobFormMessage, 'error', error.message);
   } finally {
     setButtonBusy(saveJobButton, false, isEditing ? 'Save Changes' : 'Add Job');
+  }
+});
+employeeForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  clearMessage(employeeFormMessage);
+  const employeeNo = employeeForm.dataset.employeeNo;
+  const isEditing = Boolean(employeeNo);
+  const formData = new FormData(employeeForm);
+  const body = {
+    firstName: formData.get('firstName').trim(),
+    lastName: formData.get('lastName').trim(),
+    gender: formData.get('gender'),
+    birthDate: formData.get('birthDate'),
+    hireDate: formData.get('hireDate'),
+    separationDate: formData.get('separationDate')
+  };
+  if (!isEditing) {
+    body.employeeNo = formData.get('employeeNo').trim();
+  }
+  setButtonBusy(saveEmployeeButton, true, isEditing ? 'Saving changes...' : 'Adding employee...');
+
+  try {
+    await apiRequest(
+      isEditing ? `/api/employees/${encodeURIComponent(employeeNo)}` : '/api/employees',
+      {
+        method: isEditing ? 'PATCH' : 'POST',
+        accessToken: readSession()?.accessToken,
+        body
+      }
+    );
+    closeEmployeeEditor();
+    employeePage = 1;
+    await loadEmployees();
+    if (!employeesMessage.classList.contains('error')) {
+      showMessage(employeesMessage, 'success', isEditing ? 'Employee updated.' : 'Employee added.');
+    }
+  } catch (error) {
+    showMessage(employeeFormMessage, 'error', error.message);
+  } finally {
+    setButtonBusy(saveEmployeeButton, false, isEditing ? 'Save Changes' : 'Add Employee');
   }
 });
 document.querySelector('#add-product-button').addEventListener('click', () => openProductEditor());
@@ -1128,6 +1189,7 @@ function showAuthForms() {
   document.querySelector('#jobs-table-body').replaceChildren();
   document.querySelector('#job-count').textContent = '';
   closeJobEditor();
+  closeEmployeeEditor();
   clearTimeout(employeeSearchTimer);
   employees = [];
   employeePage = 1;
@@ -1634,9 +1696,28 @@ function renderEmployees(total) {
     status.textContent = employee.status;
     statusCell.append(status);
     row.append(statusCell);
+
+    const actionsCell = document.createElement('td');
+    const actionGroup = document.createElement('div');
+    actionGroup.className = 'row-actions';
+    if (canManageHR('edit')) {
+      const editButton = document.createElement('button');
+      editButton.type = 'button';
+      editButton.className = 'row-action';
+      editButton.dataset.employeeAction = 'edit';
+      editButton.dataset.employeeNo = employee.employeeNo;
+      editButton.textContent = 'Edit';
+      actionGroup.append(editButton);
+    }
+    if (!actionGroup.childElementCount) {
+      actionGroup.textContent = '—';
+    }
+    actionsCell.append(actionGroup);
+    row.append(actionsCell);
     tableBody.append(row);
   });
 
+  document.querySelector('#add-employee-button').hidden = !canManageHR('create');
   const pageCount = Math.max(1, Math.ceil(total / employeePageSize));
   document.querySelector('#employee-count').textContent =
     `${total} ${total === 1 ? 'employee' : 'employees'}`;
@@ -1989,6 +2070,41 @@ function closeJobEditor() {
   document.querySelector('#job-form-code').readOnly = false;
   clearMessage(jobFormMessage);
   setButtonBusy(saveJobButton, false, 'Add Job');
+}
+
+function openEmployeeEditor(employee = null) {
+  employeeForm.reset();
+  clearMessage(employeeFormMessage);
+  const isEditing = Boolean(employee);
+  employeeForm.dataset.employeeNo = employee?.employeeNo || '';
+  document.querySelector('#employee-dialog-title').textContent =
+    isEditing ? 'Edit Employee' : 'Add Employee';
+  document.querySelector('#employee-form-label').textContent =
+    isEditing ? 'UPDATE EMPLOYEE' : 'EMPLOYEE DETAILS';
+
+  const employeeNoInput = document.querySelector('#employee-form-number');
+  employeeNoInput.value = employee?.employeeNo || '';
+  employeeNoInput.readOnly = isEditing;
+  document.querySelector('#employee-form-first-name').value = employee?.firstName || '';
+  document.querySelector('#employee-form-last-name').value = employee?.lastName || '';
+  document.querySelector('#employee-form-gender').value = employee?.gender || '';
+  document.querySelector('#employee-form-birth-date').value = employee?.birthDate || '';
+  document.querySelector('#employee-form-hire-date').value = employee?.hireDate || '';
+  document.querySelector('#employee-form-separation-date').value = employee?.separationDate || '';
+  setButtonBusy(saveEmployeeButton, false, isEditing ? 'Save Changes' : 'Add Employee');
+  employeeDialog.showModal();
+  document.querySelector(isEditing ? '#employee-form-first-name' : '#employee-form-number').focus();
+}
+
+function closeEmployeeEditor() {
+  if (employeeDialog.open) {
+    employeeDialog.close();
+  }
+  employeeForm.reset();
+  employeeForm.dataset.employeeNo = '';
+  document.querySelector('#employee-form-number').readOnly = false;
+  clearMessage(employeeFormMessage);
+  setButtonBusy(saveEmployeeButton, false, 'Add Employee');
 }
 
 customerForm.addEventListener('submit', async (event) => {
