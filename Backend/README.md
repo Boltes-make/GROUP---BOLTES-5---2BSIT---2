@@ -65,7 +65,7 @@ The Price History action on each current product lists its effective-dated unit 
 
 ### Reports
 
-The Reports module provides Product Master List, Active Employees, All Employees, and Employee Job History reports. In User Management, assign the corresponding per-report right under Reports; archived products and employees are excluded. Employee Job History also requires the existing **View Job History** HR right because it contains salary information. Each generated report can be sent to the browser's print dialog with **Print / Save as PDF**. This uses the existing product, employee, job-history, job, department, and price-history tables; no additional migration is required.
+The Reports module provides Product Master List, Active Employees, All Employees, Employee Job History, Top Customers, Top Products, and Top Sales reports. In User Management, assign the corresponding per-report right under Reports; Employee Job History also requires the existing **View Job History** HR right because it contains salary information. Top Customers and Top Products are ranked by sales revenue; Top Sales lists individual transactions ranked by total sale amount. Choose an inclusive start and end date and a Top N from 1 to 100 (default 10) for each of these reports. Totals use active sale details and their captured quantity and unit price; soft-deleted sales and sale details are excluded. Historical customer and product names remain available even if those records have since been archived. Each generated report can be sent to the browser's print dialog with **Print / Save as PDF**. These reports use existing tables; no additional migration is required.
 
 ### Employee profile and job timeline
 

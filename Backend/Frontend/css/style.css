@@ -1311,6 +1311,35 @@ input {
   min-height: 36px;
 }
 
+.report-filter-form {
+  display: grid;
+  width: 100%;
+  gap: 10px;
+  margin-top: auto;
+}
+
+.report-filter-field {
+  display: grid;
+  gap: 5px;
+  color: var(--caption);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.report-filter-field input {
+  width: 100%;
+  min-height: 36px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 6px 9px;
+  color: var(--ink);
+  font: inherit;
+}
+
+.report-filter-form .secondary-button {
+  width: 100%;
+}
+
 .report-output {
   margin-top: 20px;
 }

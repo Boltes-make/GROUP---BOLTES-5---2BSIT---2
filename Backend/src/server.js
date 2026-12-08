@@ -16,7 +16,10 @@ const reportPermissionActions = [
     'view_product_master_list',
     'view_active_employees',
     'view_all_employees',
-    'view_employee_job_history'
+    'view_employee_job_history',
+    'view_top_customers',
+    'view_top_products',
+    'view_top_sales'
 ];
 const reportDefinitions = {
     product_master_list: {
@@ -34,6 +37,21 @@ const reportDefinitions = {
     employee_job_history: {
         permission: 'view_employee_job_history',
         title: 'Employee Job History'
+    },
+    top_customers: {
+        permission: 'view_top_customers',
+        title: 'Top Customers',
+        requiresFilters: true
+    },
+    top_products: {
+        permission: 'view_top_products',
+        title: 'Top Products',
+        requiresFilters: true
+    },
+    top_sales: {
+        permission: 'view_top_sales',
+        title: 'Top Sales',
+        requiresFilters: true
     }
 };
 const productPageSize = 25;
@@ -3320,8 +3338,16 @@ async function fetchReportRows(adminClient, table, columns, orderFields, filters
     const rows = [];
     for (let offset = 0; ; offset += reportFetchPageSize) {
         let query = adminClient.from(table).select(columns);
-        filters.forEach(({ field, value }) => {
-            query = query.eq(field, value);
+        filters.forEach(({ field, value, operator }) => {
+            if (operator === 'in') {
+                query = query.in(field, value);
+            } else if (operator === 'gte') {
+                query = query.gte(field, value);
+            } else if (operator === 'lte') {
+                query = query.lte(field, value);
+            } else {
+                query = query.eq(field, value);
+            }
         });
         orderFields.forEach((field) => {
             query = query.order(field, { ascending: true });
@@ -3337,6 +3363,153 @@ async function fetchReportRows(adminClient, table, columns, orderFields, filters
         }
     }
     return { data: rows, error: null };
+}
+
+function parseTopReportFilters(query) {
+    const { startDate, endDate, topN } = query;
+    if (!validEmployeeDate(startDate) || !validEmployeeDate(endDate) ||
+        startDate > endDate || typeof topN !== 'string' || !/^\d{1,3}$/.test(topN)) {
+        return null;
+    }
+
+    const parsedTopN = Number(topN);
+    if (!Number.isInteger(parsedTopN) || parsedTopN < 1 || parsedTopN > 100) {
+        return null;
+    }
+
+    return { startDate, endDate, topN: parsedTopN };
+}
+
+async function fetchReportRowsByValues(adminClient, table, columns, orderFields, filters, field, values) {
+    const uniqueValues = [...new Set(values)];
+    const rows = [];
+    for (let start = 0; start < uniqueValues.length; start += productFetchPageSize) {
+        const result = await fetchReportRows(
+            adminClient,
+            table,
+            columns,
+            orderFields,
+            [...filters, { field, operator: 'in', value: uniqueValues.slice(start, start + productFetchPageSize) }]
+        );
+        if (result.error) {
+            return result;
+        }
+        rows.push(...result.data);
+    }
+    return { data: rows, error: null };
+}
+
+function calculateTopSalesReport(reportId, sales, details, customers, products, employees, topN) {
+    const salesByNumber = new Map(sales.map((sale) => [sale.transno, {
+        sale,
+        totalCents: 0,
+        lineCount: 0
+    }]));
+    const customersByNumber = new Map(customers.map((customer) => [customer.custno, customer]));
+    const productsByCode = new Map(products.map((product) => [product.prodcode, product]));
+    const employeesByNumber = new Map(employees.map((employee) => [employee.empno, employee]));
+    const productTotals = new Map();
+
+    for (const detail of details) {
+        const transaction = salesByNumber.get(detail.transno);
+        const quantity = Number(detail.quantity);
+        const unitPrice = Number(detail.unitprice);
+        const lineCents = Math.round(quantity * unitPrice * 100);
+        if (!transaction || typeof detail.prodcode !== 'string' ||
+            !Number.isFinite(quantity) || quantity <= 0 ||
+            !Number.isFinite(unitPrice) || unitPrice <= 0 ||
+            !Number.isSafeInteger(lineCents) || lineCents <= 0) {
+            return { rows: null, error: new Error('Top sales report returned an invalid sale detail.') };
+        }
+        transaction.totalCents += lineCents;
+        transaction.lineCount += 1;
+        const productTotal = productTotals.get(detail.prodcode) || { quantity: 0, totalCents: 0 };
+        productTotal.quantity += quantity;
+        productTotal.totalCents += lineCents;
+        if (!Number.isSafeInteger(transaction.totalCents) ||
+            !Number.isFinite(productTotal.quantity) ||
+            !Number.isSafeInteger(productTotal.totalCents)) {
+            return { rows: null, error: new Error('Top sales report total exceeds the supported range.') };
+        }
+        productTotals.set(detail.prodcode, productTotal);
+    }
+
+    const customerTotals = new Map();
+    const completedSales = [...salesByNumber.values()].filter((transaction) => transaction.lineCount > 0);
+    for (const { sale, totalCents } of completedSales) {
+        const customerTotal = customerTotals.get(sale.custno) || { totalCents: 0, transactionCount: 0 };
+        customerTotal.totalCents += totalCents;
+        customerTotal.transactionCount += 1;
+        if (!Number.isSafeInteger(customerTotal.totalCents)) {
+            return { rows: null, error: new Error('Top customers report total exceeds the supported range.') };
+        }
+        customerTotals.set(sale.custno, customerTotal);
+    }
+
+    if (reportId === 'top_customers') {
+        return {
+            rows: [...customerTotals.entries()]
+                .map(([customerNo, total]) => {
+                    const customer = customersByNumber.get(customerNo);
+                    return {
+                        customerNo,
+                        customerName: customer.custname || customerNo,
+                        transactionCount: total.transactionCount,
+                        salesTotal: total.totalCents / 100
+                    };
+                })
+                .sort((left, right) =>
+                    right.salesTotal - left.salesTotal || left.customerNo.localeCompare(right.customerNo)
+                )
+                .slice(0, topN)
+                .map((row, index) => ({ rank: index + 1, ...row })),
+            error: null
+        };
+    }
+
+    if (reportId === 'top_products') {
+        return {
+            rows: [...productTotals.entries()]
+                .map(([productCode, total]) => {
+                    const product = productsByCode.get(productCode);
+                    return {
+                        productCode,
+                        description: product.description || productCode,
+                        quantitySold: Math.round(total.quantity * 100) / 100,
+                        salesTotal: total.totalCents / 100
+                    };
+                })
+                .sort((left, right) =>
+                    right.salesTotal - left.salesTotal || left.productCode.localeCompare(right.productCode)
+                )
+                .slice(0, topN)
+                .map((row, index) => ({ rank: index + 1, ...row })),
+            error: null
+        };
+    }
+
+    return {
+        rows: completedSales
+            .map(({ sale, totalCents }) => {
+                const customer = customersByNumber.get(sale.custno);
+                const employee = employeesByNumber.get(sale.empno);
+                return {
+                    transactionNo: sale.transno,
+                    saleDate: sale.salesdate,
+                    customerName: customer.custname || sale.custno,
+                    salespersonName: [employee.firstname, employee.lastname].filter(Boolean).join(' ') || sale.empno,
+                    salesTotal: totalCents / 100
+                };
+            })
+            .sort((left, right) =>
+                right.salesTotal - left.salesTotal ||
+                right.saleDate.localeCompare(left.saleDate) ||
+                left.transactionNo.localeCompare(right.transactionNo)
+            )
+            .slice(0, topN)
+            .map((row, index) => ({ rank: index + 1, ...row })),
+        error: null
+    };
 }
 
 async function fetchReportCurrentPrices(adminClient, productCodes, today) {
@@ -3427,6 +3600,14 @@ app.get('/api/reports/:reportId', async (req, res) => {
         return res.status(403).json({ success: false, message: 'You do not have permission to view job history.' });
     }
 
+    const reportFilters = report.requiresFilters ? parseTopReportFilters(req.query) : null;
+    if (report.requiresFilters && !reportFilters) {
+        return res.status(400).json({
+            success: false,
+            message: 'Provide a valid start date, end date, and Top N from 1 to 100.'
+        });
+    }
+
     try {
         const adminClient = createSupabaseAdminClient();
         let rows;
@@ -3491,6 +3672,127 @@ app.get('/api/reports/:reportId', async (req, res) => {
             rows = employeesResult.data
                 .filter((employee) => reportId === 'all_employees' || employee.sepdate === null)
                 .map(employeeResponse);
+        } else if (report.requiresFilters) {
+            const salesResult = await fetchReportRows(
+                adminClient,
+                'sales',
+                'transno,salesdate,custno,empno',
+                ['salesdate', 'transno'],
+                [
+                    { field: 'is_deleted', value: false },
+                    { field: 'salesdate', operator: 'gte', value: reportFilters.startDate },
+                    { field: 'salesdate', operator: 'lte', value: reportFilters.endDate }
+                ]
+            );
+            if (salesResult.error || salesResult.data.some((sale) =>
+                typeof sale.transno !== 'string' || !/^TR\d{6}$/.test(sale.transno) ||
+                !validEmployeeDate(sale.salesdate) ||
+                typeof sale.custno !== 'string' ||
+                typeof sale.empno !== 'string')) {
+                console.error('TOP SALES REPORT ERROR:', salesResult.error?.message || 'Sales query returned invalid records.');
+                return res.status(503).json({ success: false, message: 'Could not load the sales report. Please try again.' });
+            }
+
+            if (!salesResult.data.length) {
+                rows = [];
+            } else {
+                const salesNumbers = salesResult.data.map((sale) => sale.transno);
+                const [detailsResult, customersResult, employeesResult] = await Promise.all([
+                    fetchReportRowsByValues(
+                        adminClient,
+                        'salesdetail',
+                        'transno,prodcode,quantity,unitprice',
+                        ['transno', 'prodcode'],
+                        [{ field: 'is_deleted', value: false }],
+                        'transno',
+                        salesNumbers
+                    ),
+                    fetchReportRowsByValues(
+                        adminClient,
+                        'customer',
+                        'custno,custname',
+                        ['custno'],
+                        [],
+                        'custno',
+                        [...new Set(salesResult.data.map((sale) => sale.custno))]
+                    ),
+                    fetchReportRowsByValues(
+                        adminClient,
+                        'employee',
+                        'empno,firstname,lastname',
+                        ['empno'],
+                        [],
+                        'empno',
+                        [...new Set(salesResult.data.map((sale) => sale.empno))]
+                    )
+                ]);
+                if (detailsResult.error || customersResult.error || employeesResult.error) {
+                    console.error(
+                        'TOP SALES REPORT LOOKUP ERROR:',
+                        detailsResult.error?.message || customersResult.error?.message || employeesResult.error?.message
+                    );
+                    return res.status(503).json({ success: false, message: 'Could not load the sales report. Please try again.' });
+                }
+                if (detailsResult.data.some((detail) =>
+                        typeof detail.transno !== 'string' ||
+                        typeof detail.prodcode !== 'string' ||
+                        !Number.isFinite(Number(detail.quantity)) ||
+                        Number(detail.quantity) <= 0 ||
+                        !Number.isFinite(Number(detail.unitprice)) ||
+                        Number(detail.unitprice) <= 0) ||
+                    customersResult.data.some((customer) =>
+                        typeof customer.custno !== 'string' ||
+                        (customer.custname !== null && typeof customer.custname !== 'string')) ||
+                    employeesResult.data.some((employee) =>
+                        typeof employee.empno !== 'string' ||
+                        (employee.firstname !== null && typeof employee.firstname !== 'string') ||
+                        (employee.lastname !== null && typeof employee.lastname !== 'string'))) {
+                    console.error('TOP SALES REPORT LOOKUP ERROR: Report query returned invalid records.');
+                    return res.status(503).json({ success: false, message: 'Could not load the sales report. Please try again.' });
+                }
+
+                const productsResult = await fetchReportRowsByValues(
+                    adminClient,
+                    'product',
+                    'prodcode,description',
+                    ['prodcode'],
+                    [],
+                    'prodcode',
+                    [...new Set(detailsResult.data.map((detail) => detail.prodcode))]
+                );
+                if (productsResult.error) {
+                    console.error('TOP SALES REPORT PRODUCT LOOKUP ERROR:', productsResult.error.message);
+                    return res.status(503).json({ success: false, message: 'Could not load the sales report. Please try again.' });
+                }
+                const customerNumbers = new Set(customersResult.data.map((customer) => customer.custno));
+                const employeeNumbers = new Set(employeesResult.data.map((employee) => employee.empno));
+                const productCodes = new Set(productsResult.data.map((product) => product.prodcode));
+                if (productsResult.data.some((product) =>
+                    typeof product.prodcode !== 'string' ||
+                    (product.description !== null && typeof product.description !== 'string')) ||
+                    salesResult.data.some((sale) =>
+                        !customerNumbers.has(sale.custno) || !employeeNumbers.has(sale.empno)) ||
+                    detailsResult.data.some((detail) =>
+                        !productCodes.has(detail.prodcode))) {
+                    console.error('TOP SALES REPORT LOOKUP ERROR: A referenced sales record could not be resolved.');
+                    return res.status(503).json({ success: false, message: 'Could not load the sales report. Please try again.' });
+                }
+
+                const result = calculateTopSalesReport(
+                    reportId,
+                    salesResult.data,
+                    detailsResult.data,
+                    customersResult.data,
+                    productsResult.data,
+                    employeesResult.data,
+                    reportFilters.topN
+                );
+                if (result.error) {
+                    console.error('TOP SALES REPORT ERROR:', result.error.message);
+                    return res.status(503).json({ success: false, message: 'Could not generate the sales report. Please try again.' });
+                }
+                rows = result.rows;
+            }
         } else {
             const [employeesResult, historyResult, jobsResult, departmentsResult] = await Promise.all([
                 fetchReportRows(
@@ -3566,7 +3868,8 @@ app.get('/api/reports/:reportId', async (req, res) => {
             reportId,
             title: report.title,
             generatedAt: new Date().toISOString(),
-            rows
+            rows,
+            ...(reportFilters ? { filters: reportFilters } : {})
         });
     } catch (error) {
         console.error('REPORT GENERATION ERROR:', error.message);

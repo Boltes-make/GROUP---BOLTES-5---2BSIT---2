@@ -99,7 +99,10 @@ const reportPermissionActions = [
   'view_product_master_list',
   'view_active_employees',
   'view_all_employees',
-  'view_employee_job_history'
+  'view_employee_job_history',
+  'view_top_customers',
+  'view_top_products',
+  'view_top_sales'
 ];
 const permissionActionColumns = [...permissionActions, 'view_job_history', ...reportPermissionActions];
 const reportDefinitions = [
@@ -154,6 +157,49 @@ const reportDefinitions = [
       ['Job', 'jobDescription'],
       ['Department', 'departmentName'],
       ['Salary', 'salary']
+    ]
+  },
+  {
+    id: 'top_customers',
+    permission: 'view_top_customers',
+    title: 'Top Customers',
+    description: 'Customers ranked by sales revenue within a selected date range.',
+    requiresFilters: true,
+    columns: [
+      ['Rank', 'rank'],
+      ['Customer no.', 'customerNo'],
+      ['Customer name', 'customerName'],
+      ['Transactions', 'transactionCount'],
+      ['Sales revenue', 'salesTotal']
+    ]
+  },
+  {
+    id: 'top_products',
+    permission: 'view_top_products',
+    title: 'Top Products',
+    description: 'Products ranked by sales revenue, with quantities sold.',
+    requiresFilters: true,
+    columns: [
+      ['Rank', 'rank'],
+      ['Product code', 'productCode'],
+      ['Product', 'description'],
+      ['Quantity sold', 'quantitySold'],
+      ['Sales revenue', 'salesTotal']
+    ]
+  },
+  {
+    id: 'top_sales',
+    permission: 'view_top_sales',
+    title: 'Top Sales',
+    description: 'Highest-value sales transactions within a selected date range.',
+    requiresFilters: true,
+    columns: [
+      ['Rank', 'rank'],
+      ['Transaction no.', 'transactionNo'],
+      ['Sale date', 'saleDate'],
+      ['Customer', 'customerName'],
+      ['Salesperson', 'salespersonName'],
+      ['Sales total', 'salesTotal']
     ]
   }
 ];
@@ -296,10 +342,22 @@ appPanel.addEventListener('click', async (event) => {
 });
 
 document.querySelector('#report-cards').addEventListener('click', (event) => {
-  const button = event.target.closest('[data-report-id]');
+  const button = event.target.closest('button[data-report-id]');
   if (button) {
     void loadReport(button.dataset.reportId);
   }
+});
+document.querySelector('#report-cards').addEventListener('submit', (event) => {
+  const form = event.target.closest('form[data-report-id]');
+  if (!form) return;
+  event.preventDefault();
+  if (!form.reportValidity()) return;
+  const formData = new FormData(form);
+  void loadReport(form.dataset.reportId, {
+    startDate: formData.get('startDate'),
+    endDate: formData.get('endDate'),
+    topN: formData.get('topN')
+  });
 });
 document.querySelector('#report-print-button').addEventListener('click', () => window.print());
 
@@ -2715,17 +2773,48 @@ function renderReportCards(user) {
     title.textContent = report.title;
     const description = document.createElement('p');
     description.textContent = report.description;
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'secondary-button';
-    button.dataset.reportId = report.id;
-    button.textContent = 'Generate report';
-    card.append(title, description, button);
+    if (report.requiresFilters) {
+      const form = document.createElement('form');
+      form.className = 'report-filter-form';
+      form.dataset.reportId = report.id;
+      [
+        { name: 'startDate', label: 'From', type: 'date' },
+        { name: 'endDate', label: 'To', type: 'date' },
+        { name: 'topN', label: 'Top N (1–100)', type: 'number', min: '1', max: '100', step: '1', value: '10' }
+      ].forEach((field) => {
+        const wrapper = document.createElement('label');
+        wrapper.className = 'report-filter-field';
+        wrapper.textContent = field.label;
+        const input = document.createElement('input');
+        input.type = field.type;
+        input.name = field.name;
+        input.required = true;
+        if (field.min) input.min = field.min;
+        if (field.max) input.max = field.max;
+        if (field.step) input.step = field.step;
+        if (field.value) input.value = field.value;
+        wrapper.append(input);
+        form.append(wrapper);
+      });
+      const button = document.createElement('button');
+      button.type = 'submit';
+      button.className = 'secondary-button';
+      button.textContent = 'Generate report';
+      form.append(button);
+      card.append(title, description, form);
+    } else {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'secondary-button';
+      button.dataset.reportId = report.id;
+      button.textContent = 'Generate report';
+      card.append(title, description, button);
+    }
     container.append(card);
   });
 }
 
-async function loadReport(reportId) {
+async function loadReport(reportId, filters = null) {
   const report = reportDefinitions.find((item) => item.id === reportId);
   if (!report || !hasModuleRight(currentUser, 'reports', report.permission) ||
       (reportId === 'employee_job_history' && !hasModuleRight(currentUser, 'hr', 'view_job_history'))) {
@@ -2743,7 +2832,8 @@ async function loadReport(reportId) {
   });
 
   try {
-    const result = await apiRequest(`/api/reports/${encodeURIComponent(reportId)}`, {
+    const query = filters ? `?${new URLSearchParams(filters)}` : '';
+    const result = await apiRequest(`/api/reports/${encodeURIComponent(reportId)}${query}`, {
       accessToken: readSession()?.accessToken
     });
     if (requestId !== reportRequestId) return;
@@ -2751,7 +2841,7 @@ async function loadReport(reportId) {
       throw new Error('The server returned an invalid report.');
     }
 
-    renderReport(report, result.rows, result.generatedAt);
+    renderReport(report, result.rows, result.generatedAt, result.filters);
     clearMessage(reportsMessage);
   } catch (error) {
     if (requestId === reportRequestId) {
@@ -2766,7 +2856,7 @@ async function loadReport(reportId) {
   }
 }
 
-function renderReport(report, rows, generatedAt) {
+function renderReport(report, rows, generatedAt, filters = null) {
   const head = document.querySelector('#report-table-head');
   const body = document.querySelector('#report-table-body');
   const headerRow = document.createElement('tr');
@@ -2784,7 +2874,7 @@ function renderReport(report, rows, generatedAt) {
     report.columns.forEach(([, key]) => {
       const cell = document.createElement('td');
       const value = reportRow[key];
-      if (key === 'currentPrice' || key === 'salary') {
+      if (key === 'currentPrice' || key === 'salary' || key === 'salesTotal') {
         cell.textContent = value === null || value === undefined ? '—' : formatCurrency(value);
       } else {
         cell.textContent = value === null || value === undefined || value === '' ? '—' : String(value);
@@ -2797,7 +2887,8 @@ function renderReport(report, rows, generatedAt) {
   document.querySelector('#report-output-title').textContent = report.title;
   const generatedDate = new Date(generatedAt);
   document.querySelector('#report-generated-at').textContent =
-    `Generated ${Number.isNaN(generatedDate.getTime()) ? generatedAt : generatedDate.toLocaleString()} · ${rows.length} records`;
+    `Generated ${Number.isNaN(generatedDate.getTime()) ? generatedAt : generatedDate.toLocaleString()} · ${rows.length} records` +
+    (filters ? ` · ${filters.startDate} to ${filters.endDate} · Top ${filters.topN}` : '');
   document.querySelector('#empty-report').hidden = rows.length > 0;
   reportOutput.hidden = false;
 }
@@ -3680,7 +3771,10 @@ function buildRightsMatrix() {
         view_product_master_list: 'Product Master List',
         view_active_employees: 'Active Employees',
         view_all_employees: 'All Employees',
-        view_employee_job_history: 'Employee Job History'
+        view_employee_job_history: 'Employee Job History',
+        view_top_customers: 'Top Customers',
+        view_top_products: 'Top Products',
+        view_top_sales: 'Top Sales'
       }[action] || action;
       checkbox.setAttribute('aria-label', `${title}: ${actionLabel}`);
       cell.append(checkbox);

@@ -454,13 +454,39 @@ require.cache[require.resolve('../src/config/supabaseAdmin')] = {
             if (table === 'sales') {
                 return {
                     select: () => {
-                        const filters = {};
+                        const filters = [];
+                        const orders = [];
+                        const matches = (item) => filters.every(({ field, value, operator }) => {
+                            if (operator === 'in') return value.includes(item[field]);
+                            if (operator === 'gte') return item[field] >= value;
+                            if (operator === 'lte') return item[field] <= value;
+                            return item[field] === value;
+                        });
                         const query = {
-                            eq: (field, value) => { filters[field] = value; return query; },
+                            eq: (field, value) => { filters.push({ field, value }); return query; },
+                            in: (field, value) => { filters.push({ field, value, operator: 'in' }); return query; },
+                            gte: (field, value) => { filters.push({ field, value, operator: 'gte' }); return query; },
+                            lte: (field, value) => { filters.push({ field, value, operator: 'lte' }); return query; },
+                            order: (field, options = {}) => {
+                                orders.push({ field, ascending: options.ascending !== false });
+                                return query;
+                            },
+                            range: async (start, end) => {
+                                const rows = saleRecords
+                                    .filter(matches)
+                                    .sort((left, right) => {
+                                        for (const order of orders) {
+                                            const result = String(left[order.field] || '')
+                                                .localeCompare(String(right[order.field] || ''));
+                                            if (result !== 0) return order.ascending ? result : -result;
+                                        }
+                                        return 0;
+                                    })
+                                    .slice(start, end + 1);
+                                return { data: structuredClone(rows), error: null };
+                            },
                             maybeSingle: async () => {
-                                const sale = saleRecords.find((item) =>
-                                    Object.entries(filters).every(([field, value]) => item[field] === value)
-                                );
+                                const sale = saleRecords.find(matches);
                                 return { data: sale ? structuredClone(sale) : null, error: null };
                             }
                         };
@@ -537,16 +563,21 @@ require.cache[require.resolve('../src/config/supabaseAdmin')] = {
                     },
                     select: () => {
                         const filters = {};
+                        const valueFilters = {};
                         const orders = [];
                         const query = {
                             eq: (field, value) => { filters[field] = value; return query; },
+                            in: (field, values) => { valueFilters[field] = values; return query; },
                             order: (field, options = {}) => {
                                 orders.push({ field, ascending: options.ascending !== false });
                                 return query;
                             },
                             range: async (start, end) => {
                                 const rows = salesDetailRecords
-                                    .filter((item) => Object.entries(filters).every(([field, value]) => item[field] === value))
+                                    .filter((item) =>
+                                        Object.entries(filters).every(([field, value]) => item[field] === value) &&
+                                        Object.entries(valueFilters).every(([field, values]) => values.includes(item[field]))
+                                    )
                                     .sort((left, right) => {
                                         for (const order of orders) {
                                             const result = String(left[order.field] || '').localeCompare(String(right[order.field] || ''));
@@ -562,6 +593,38 @@ require.cache[require.resolve('../src/config/supabaseAdmin')] = {
                                     Object.entries(filters).every(([field, value]) => record[field] === value)
                                 );
                                 return { data: item ? structuredClone(item) : null, error: null };
+                            }
+                        };
+                        return query;
+                    }
+                };
+            }
+            if (table === 'customer') {
+                return {
+                    select: () => {
+                        const valueFilters = {};
+                        const orders = [];
+                        const query = {
+                            in: (field, values) => { valueFilters[field] = values; return query; },
+                            order: (field, options = {}) => {
+                                orders.push({ field, ascending: options.ascending !== false });
+                                return query;
+                            },
+                            range: async (start, end) => {
+                                const rows = legacyCustomerRecords
+                                    .filter((customer) =>
+                                        Object.entries(valueFilters).every(([field, values]) => values.includes(customer[field]))
+                                    )
+                                    .sort((left, right) => {
+                                        for (const order of orders) {
+                                            const result = String(left[order.field] || '')
+                                                .localeCompare(String(right[order.field] || ''));
+                                            if (result !== 0) return order.ascending ? result : -result;
+                                        }
+                                        return 0;
+                                    })
+                                    .slice(start, end + 1);
+                                return { data: structuredClone(rows), error: null };
                             }
                         };
                         return query;
@@ -841,9 +904,11 @@ require.cache[require.resolve('../src/config/supabaseAdmin')] = {
                     },
                     select: () => {
                         const filters = {};
+                        const valueFilters = {};
                         const orders = [];
                         const query = {
                             eq: (field, value) => { filters[field] = value; return query; },
+                            in: (field, values) => { valueFilters[field] = values; return query; },
                             order: (field, options = {}) => {
                                 orders.push({ field, ascending: options.ascending !== false });
                                 return query;
@@ -851,7 +916,8 @@ require.cache[require.resolve('../src/config/supabaseAdmin')] = {
                             range: async (start, end) => {
                                 const rows = employeeRecords
                                     .filter((employee) =>
-                                        Object.entries(filters).every(([field, value]) => employee[field] === value)
+                                        Object.entries(filters).every(([field, value]) => employee[field] === value) &&
+                                        Object.entries(valueFilters).every(([field, values]) => values.includes(employee[field]))
                                     )
                                     .sort((left, right) => {
                                         for (const order of orders) {
@@ -914,8 +980,10 @@ require.cache[require.resolve('../src/config/supabaseAdmin')] = {
                     },
                     select: () => {
                         const filters = {};
+                        const valueFilters = {};
                         const query = {
                             eq: (field, value) => { filters[field] = value; return query; },
+                            in: (field, values) => { valueFilters[field] = values; return query; },
                             order: () => query,
                             maybeSingle: async () => {
                                 const product = productRecords.find((item) =>
@@ -925,7 +993,10 @@ require.cache[require.resolve('../src/config/supabaseAdmin')] = {
                             },
                             range: async (start, end) => {
                                 const rows = productRecords
-                                    .filter((product) => Object.entries(filters).every(([field, value]) => product[field] === value))
+                                    .filter((product) =>
+                                        Object.entries(filters).every(([field, value]) => product[field] === value) &&
+                                        Object.entries(valueFilters).every(([field, values]) => values.includes(product[field]))
+                                    )
                                     .sort((left, right) => left.prodcode.localeCompare(right.prodcode))
                                     .slice(start, end + 1);
                                 return { data: rows, error: null };
@@ -1171,7 +1242,10 @@ function rights({
         'view_product_master_list',
         'view_active_employees',
         'view_all_employees',
-        'view_employee_job_history'
+        'view_employee_job_history',
+        'view_top_customers',
+        'view_top_products',
+        'view_top_sales'
     ];
     for (const [module, actions] of Object.entries({ customer, product, hr, sales, reports })) {
         const moduleActions = module === 'reports'
@@ -2079,6 +2153,98 @@ test('employee job history report also requires the sensitive HR history right',
             salary: 48000
         }]);
     } finally {
+        users.get('user').app_metadata.permissions = originalPermissions;
+    }
+});
+
+test('top reports enforce individual rights and validate their date and Top N filters', async () => {
+    const originalPermissions = structuredClone(users.get('user').app_metadata.permissions);
+    const query = '?startDate=2026-01-01&endDate=2026-01-31&topN=10';
+    try {
+        users.get('user').app_metadata.permissions = rights({
+            reports: ['view_top_customers']
+        });
+        assert.equal((await request(`/api/reports/top_customers${query}`, 'user')).status, 200);
+        assert.equal((await request('/api/reports/top_customers?startDate=2026-01-01&endDate=2026-01-31&topN=100', 'user')).status, 200);
+        assert.equal((await request(`/api/reports/top_products${query}`, 'user')).status, 403);
+        assert.equal((await request(`/api/reports/top_sales${query}`, 'user')).status, 403);
+        assert.equal((await request('/api/reports/top_customers?startDate=2026-02-01&endDate=2026-01-01&topN=10', 'user')).status, 400);
+        assert.equal((await request('/api/reports/top_customers?startDate=2026-01-01&endDate=2026-01-31&topN=101', 'user')).status, 400);
+    } finally {
+        users.get('user').app_metadata.permissions = originalPermissions;
+    }
+});
+
+test('top reports rank active sales by revenue within inclusive dates and limit results to Top N', async () => {
+    const originalPermissions = structuredClone(users.get('user').app_metadata.permissions);
+    const extraSales = [
+        { transno: 'TR000003', salesdate: '2026-01-02', custno: 'C0002', empno: '00003', is_deleted: false },
+        { transno: 'TR000004', salesdate: '2026-02-01', custno: 'C0001', empno: '00001', is_deleted: false },
+        { transno: 'TR000005', salesdate: '2026-01-02', custno: 'C0001', empno: '00001', is_deleted: true }
+    ];
+    const extraDetails = [
+        { transno: 'TR000002', prodcode: 'AK0001', quantity: 1, unitprice: 90, is_deleted: false },
+        { transno: 'TR000003', prodcode: 'AD0001', quantity: 1, unitprice: 100, is_deleted: false },
+        { transno: 'TR000003', prodcode: 'AM0001', quantity: 100, unitprice: 100, is_deleted: true },
+        { transno: 'TR000004', prodcode: 'AD0001', quantity: 10, unitprice: 100, is_deleted: false },
+        { transno: 'TR000005', prodcode: 'AM0001', quantity: 100, unitprice: 100, is_deleted: false }
+    ];
+    saleRecords.push(...extraSales);
+    salesDetailRecords.push(...extraDetails);
+
+    try {
+        users.get('user').app_metadata.permissions = rights({
+            reports: ['view_top_customers', 'view_top_products', 'view_top_sales']
+        });
+        const query = '?startDate=2026-01-01&endDate=2026-01-02&topN=10';
+        const customers = await request(`/api/reports/top_customers${query}`, 'user');
+        assert.equal(customers.status, 200);
+        assert.deepEqual(customers.body.rows, [
+            { rank: 1, customerNo: 'C0001', customerName: 'Ada Customer', transactionCount: 2, salesTotal: 290 },
+            { rank: 2, customerNo: 'C0002', customerName: 'Archived Customer', transactionCount: 1, salesTotal: 100 }
+        ]);
+        assert.deepEqual(customers.body.filters, {
+            startDate: '2026-01-01',
+            endDate: '2026-01-02',
+            topN: 10
+        });
+
+        const products = await request(`/api/reports/top_products${query}`, 'user');
+        assert.equal(products.status, 200);
+        assert.deepEqual(products.body.rows, [
+            { rank: 1, productCode: 'AD0001', description: 'Toshiba Canvio 1 TB', quantitySold: 3, salesTotal: 300 },
+            { rank: 2, productCode: 'AK0001', description: 'HP Pavilion DV6000', quantitySold: 1, salesTotal: 90 }
+        ]);
+
+        const sales = await request('/api/reports/top_sales?startDate=2026-01-01&endDate=2026-01-02&topN=2', 'user');
+        assert.equal(sales.status, 200);
+        assert.deepEqual(sales.body.rows, [
+            {
+                rank: 1,
+                transactionNo: 'TR000001',
+                saleDate: '2026-01-01',
+                customerName: 'Ada Customer',
+                salespersonName: 'John Smith',
+                salesTotal: 200
+            },
+            {
+                rank: 2,
+                transactionNo: 'TR000003',
+                saleDate: '2026-01-02',
+                customerName: 'Archived Customer',
+                salespersonName: 'Jane Smith',
+                salesTotal: 100
+            }
+        ]);
+    } finally {
+        for (const sale of extraSales) {
+            const index = saleRecords.indexOf(sale);
+            if (index >= 0) saleRecords.splice(index, 1);
+        }
+        for (const detail of extraDetails) {
+            const index = salesDetailRecords.indexOf(detail);
+            if (index >= 0) salesDetailRecords.splice(index, 1);
+        }
         users.get('user').app_metadata.permissions = originalPermissions;
     }
 });
