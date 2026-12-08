@@ -84,7 +84,9 @@ const salesDetailRecords = [
     { transno: 'TR000001', prodcode: 'AD0001', quantity: 2, unitprice: 100, is_deleted: false },
     { transno: 'TR000001', prodcode: 'AK0001', quantity: 1, unitprice: 90, is_deleted: true }
 ];
+const paymentRecords = [];
 let nextSalesNumber = 2;
+let nextPaymentNumber = 0;
 const employeeRecords = [
     { empno: '00001', firstname: 'John', lastname: 'Smith', gender: 'M', birthdate: '1985-02-20', hiredate: '2010-05-11', sepdate: null, is_deleted: false },
     { empno: '00003', firstname: 'Jane', lastname: 'Smith', gender: 'F', birthdate: '1990-05-16', hiredate: '2010-05-11', sepdate: null, is_deleted: false },
@@ -112,6 +114,55 @@ let createUserError = null;
 let productUpdateError = null;
 let sendAuthEmailError = null;
 let userLookupFetchFailures = 0;
+
+function mockSalePaymentSummary(transactionNo) {
+    const sale = saleRecords.find((record) => record.transno === transactionNo && !record.is_deleted);
+    if (!sale) {
+        return {
+            data: null,
+            error: Object.assign(new Error('Sale not found.'), { code: 'P0002' })
+        };
+    }
+
+    const items = salesDetailRecords.filter((item) =>
+        item.transno === transactionNo && !item.is_deleted
+    );
+    if (items.some((item) => !Number.isFinite(Number(item.unitprice)) || Number(item.unitprice) <= 0)) {
+        return {
+            data: null,
+            error: Object.assign(new Error('Sale items contain missing prices.'), { code: 'P0001' })
+        };
+    }
+
+    const payments = paymentRecords.filter((payment) =>
+        payment.transno === transactionNo && !payment.is_deleted
+    );
+    const saleTotal = Math.round(items.reduce((total, item) =>
+        total + Number(item.quantity) * Number(item.unitprice), 0) * 100) / 100;
+    const totalPaid = Math.round(payments.reduce((total, payment) =>
+        total + Number(payment.amount), 0) * 100) / 100;
+    return {
+        data: {
+            transactionNo,
+            saleDate: sale.salesdate,
+            saleTotal,
+            totalPaid,
+            balance: Math.max(saleTotal - totalPaid, 0),
+            overpaid: Math.max(totalPaid - saleTotal, 0),
+            payments: payments
+                .slice()
+                .sort((left, right) =>
+                    right.paydate.localeCompare(left.paydate) || right.orno.localeCompare(left.orno)
+                )
+                .map((payment) => ({
+                    receiptNo: payment.orno,
+                    paymentDate: payment.paydate,
+                    amount: payment.amount
+                }))
+        },
+        error: null
+    };
+}
 
 require.cache[require.resolve('../src/services/email')] = {
     id: require.resolve('../src/services/email'),
@@ -254,6 +305,49 @@ require.cache[require.resolve('../src/config/supabaseAdmin')] = {
                 token.used = true;
                 return { data: true, error: null };
             }
+            if (name === 'get_sale_payment_summary') {
+                return mockSalePaymentSummary(args.p_transno);
+            }
+            if (name === 'record_sale_payment') {
+                const summaryResult = mockSalePaymentSummary(args.p_transno);
+                if (summaryResult.error) return summaryResult;
+                const summary = summaryResult.data;
+                if (summary.saleTotal <= 0) {
+                    return {
+                        data: null,
+                        error: Object.assign(new Error('Add priced sale items before recording a payment.'), {
+                            code: 'P0001'
+                        })
+                    };
+                }
+                if (args.p_amount > summary.balance) {
+                    return {
+                        data: null,
+                        error: Object.assign(new Error('Payment exceeds the outstanding balance.'), {
+                            code: 'P0001'
+                        })
+                    };
+                }
+                nextPaymentNumber += 1;
+                const payment = {
+                    orno: `OR${String(nextPaymentNumber).padStart(6, '0')}`,
+                    paydate: args.p_pay_date,
+                    amount: args.p_amount,
+                    transno: args.p_transno,
+                    is_deleted: false
+                };
+                paymentRecords.push(payment);
+                const updatedSummary = mockSalePaymentSummary(args.p_transno);
+                return {
+                    data: {
+                        receiptNo: payment.orno,
+                        paymentDate: payment.paydate,
+                        amount: payment.amount,
+                        summary: updatedSummary.data
+                    },
+                    error: null
+                };
+            }
             if (name === 'search_customers' || name === 'search_deleted_customers') {
                 const search = args.p_search.toLowerCase();
                 const deletedOnly = name === 'search_deleted_customers';
@@ -379,6 +473,16 @@ require.cache[require.resolve('../src/config/supabaseAdmin')] = {
                     insert: (entry) => ({
                         select: () => ({
                             single: async () => {
+                                if (paymentRecords.some((payment) =>
+                                    payment.transno === entry.transno && !payment.is_deleted
+                                )) {
+                                    return {
+                                        data: null,
+                                        error: Object.assign(new Error(
+                                            'Sale items cannot be changed after a payment has been recorded.'
+                                        ), { code: 'P0001' })
+                                    };
+                                }
                                 const duplicate = salesDetailRecords.some((item) =>
                                     item.transno === entry.transno && item.prodcode === entry.prodcode
                                 );
@@ -404,6 +508,16 @@ require.cache[require.resolve('../src/config/supabaseAdmin')] = {
                                     Object.entries(filters).every(([field, value]) => record[field] === value)
                                 );
                                 if (!item) return { data: null, error: null };
+                                if (paymentRecords.some((payment) =>
+                                    payment.transno === item.transno && !payment.is_deleted
+                                )) {
+                                    return {
+                                        data: null,
+                                        error: Object.assign(new Error(
+                                            'Sale items cannot be changed after a payment has been recorded.'
+                                        ), { code: 'P0001' })
+                                    };
+                                }
                                 const nextProductCode = changes.prodcode || item.prodcode;
                                 const duplicate = salesDetailRecords.some((record) =>
                                     record !== item && record.transno === item.transno &&
@@ -1734,6 +1848,96 @@ test('sale item CRUD enforces sales rights, snapshots price by sale date, and so
         ).is_deleted, false);
     } finally {
         salesDetailRecords.splice(0, salesDetailRecords.length, ...originalItems);
+        users.get('user').app_metadata.permissions = rights();
+    }
+});
+
+test('sale payments allow partial payment but reject overpayment and later item changes', async () => {
+    const previousPayments = paymentRecords.length;
+    const previousSequence = nextPaymentNumber;
+    try {
+        users.get('user').app_metadata.permissions = rights();
+        assert.equal((await request('/api/sales/TR000001/payments', 'user')).status, 403);
+        assert.equal((await request('/api/sales/TR000001/payments', 'user', {
+            method: 'POST',
+            body: { paymentDate: '2026-12-09', amount: '75.00' }
+        })).status, 403);
+
+        users.get('user').app_metadata.permissions = rights({ sales: ['view'] });
+        const initial = await request('/api/sales/TR000001/payments', 'user');
+        assert.equal(initial.status, 200);
+        assert.deepEqual(initial.body.summary, {
+            transactionNo: 'TR000001',
+            saleDate: '2026-01-01',
+            saleTotal: 200,
+            totalPaid: 0,
+            balance: 200,
+            overpaid: 0,
+            payments: []
+        });
+        assert.equal((await request('/api/sales/TR000001/payments', 'user', {
+            method: 'POST',
+            body: { paymentDate: '2026-12-09', amount: '75.00' }
+        })).status, 403);
+        assert.equal((await request('/api/sales/invalid/payments', 'user')).status, 400);
+
+        users.get('user').app_metadata.permissions = rights({ sales: ['create'] });
+        assert.equal((await request('/api/sales/TR000001/payments', 'user', {
+            method: 'POST',
+            body: { paymentDate: '2026-02-30', amount: '75.00' }
+        })).status, 400);
+        assert.equal((await request('/api/sales/TR000001/payments', 'user', {
+            method: 'POST',
+            body: { paymentDate: '2026-12-09', amount: '1.001' }
+        })).status, 400);
+        const emptySale = await request('/api/sales/TR000002/payments', 'user', {
+            method: 'POST',
+            body: { paymentDate: '2026-12-09', amount: '1.00' }
+        });
+        assert.equal(emptySale.status, 409);
+        assert.equal(emptySale.body.message, 'Add priced sale items before recording a payment.');
+
+        const partial = await request('/api/sales/TR000001/payments', 'user', {
+            method: 'POST',
+            body: { paymentDate: '2026-12-09', amount: '75.00' }
+        });
+        assert.equal(partial.status, 201);
+        assert.equal(partial.body.payment.receiptNo, 'OR000001');
+        assert.equal(partial.body.summary.totalPaid, 75);
+        assert.equal(partial.body.summary.balance, 125);
+
+        const overpayment = await request('/api/sales/TR000001/payments', 'user', {
+            method: 'POST',
+            body: { paymentDate: '2026-12-09', amount: '125.01' }
+        });
+        assert.equal(overpayment.status, 409);
+        assert.equal(overpayment.body.message, 'Payment exceeds the outstanding balance.');
+
+        users.get('user').app_metadata.permissions = rights({ sales: ['edit'] });
+        const lockedItem = await request('/api/sales/TR000001/details/AD0001', 'user', {
+            method: 'PATCH',
+            body: { productCode: 'AD0001', quantity: 3 }
+        });
+        assert.equal(lockedItem.status, 409);
+
+        users.get('user').app_metadata.permissions = rights({ sales: ['create'] });
+        const finalPayment = await request('/api/sales/TR000001/payments', 'user', {
+            method: 'POST',
+            body: { paymentDate: '2026-12-10', amount: '125.00' }
+        });
+        assert.equal(finalPayment.status, 201);
+        assert.equal(finalPayment.body.summary.totalPaid, 200);
+        assert.equal(finalPayment.body.summary.balance, 0);
+        assert.equal(finalPayment.body.summary.payments.length, 2);
+
+        const paidSale = await request('/api/sales/TR000001/payments', 'user', {
+            method: 'POST',
+            body: { paymentDate: '2026-12-10', amount: '0.01' }
+        });
+        assert.equal(paidSale.status, 409);
+    } finally {
+        paymentRecords.splice(previousPayments);
+        nextPaymentNumber = previousSequence;
         users.get('user').app_metadata.permissions = rights();
     }
 });
