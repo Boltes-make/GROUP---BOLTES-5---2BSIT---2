@@ -403,6 +403,11 @@
             <label class="visually-hidden" for="sales-search">Search sales</label>
             <input class="user-search" id="sales-search" type="search" maxlength="100"
               placeholder="Search by transaction, date, customer, or salesperson...">
+            <label class="visually-hidden" for="sales-view-filter">Choose sales to view</label>
+            <select class="customer-filter" id="sales-view-filter" hidden>
+              <option value="active">Current sales</option>
+              <option value="deleted">Archived sales</option>
+            </select>
             <p class="form-message" id="sales-message" role="status" aria-live="polite" hidden></p>
             <div class="table-scroll">
               <table class="user-table">
@@ -412,12 +417,14 @@
                     <th scope="col">Sale date</th>
                     <th scope="col">Customer</th>
                     <th scope="col">Salesperson</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Archived at</th>
                     <th scope="col">Actions</th>
                   </tr>
                 </thead>
                 <tbody id="sales-table-body"></tbody>
               </table>
-              <p class="empty-users" id="empty-sales" hidden>No sales found. Try changing your search.</p>
+              <p class="empty-users" id="empty-sales" hidden>No sales found. Try changing your search or filter.</p>
             </div>
             <nav class="customer-pagination" id="sales-pagination" aria-label="Sales list pages" hidden>
               <button class="row-action" id="sales-previous-page" type="button">Previous</button>

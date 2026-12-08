@@ -40,6 +40,7 @@ const employeeStatusFilter = document.querySelector('#employee-status-filter');
 const employeeViewFilter = document.querySelector('#employee-view-filter');
 const customerViewFilter = document.querySelector('#customer-view-filter');
 const productViewFilter = document.querySelector('#product-view-filter');
+const salesViewFilter = document.querySelector('#sales-view-filter');
 const reportOutput = document.querySelector('#report-output');
 const customerDialog = document.querySelector('#customer-dialog');
 const customerForm = document.querySelector('#customer-form');
@@ -557,6 +558,9 @@ document.querySelector('#sales-table-body').addEventListener('click', (event) =>
   if (sale && button.dataset.saleAction === 'payments') {
     void openSalePayments(sale);
   }
+  if (sale && ['archive', 'restore'].includes(button.dataset.saleAction)) {
+    void updateSaleArchiveStatus(sale, button.dataset.saleAction, button);
+  }
 });
 document.querySelector('#sales-search').addEventListener('input', () => {
   clearTimeout(salesSearchTimer);
@@ -573,6 +577,10 @@ document.querySelector('#sales-previous-page').addEventListener('click', () => {
 });
 document.querySelector('#sales-next-page').addEventListener('click', () => {
   salesPage += 1;
+  loadSales();
+});
+salesViewFilter.addEventListener('change', () => {
+  salesPage = 1;
   loadSales();
 });
 document.querySelector('#user-search').addEventListener('input', renderUsers);
@@ -2020,7 +2028,8 @@ async function loadSales() {
 
   const params = new URLSearchParams({
     page: String(salesPage),
-    search: document.querySelector('#sales-search').value.trim()
+    search: document.querySelector('#sales-search').value.trim(),
+    deleted: String(salesViewFilter.value === 'deleted')
   });
 
   try {
@@ -2028,17 +2037,19 @@ async function loadSales() {
       accessToken: readSession()?.accessToken
     });
     if (requestId !== salesRequestId) {
-      return;
+      return false;
     }
     sales = result.sales;
     renderSales(result.total);
+    return true;
   } catch (error) {
     if (requestId !== salesRequestId) {
-      return;
+      return false;
     }
     sales = [];
     renderSales(0);
     showMessage(salesMessage, 'error', error.message);
+    return false;
   }
 }
 
@@ -2150,6 +2161,7 @@ function renderProducts(total) {
 
 function renderSales(total) {
   const tableBody = document.querySelector('#sales-table-body');
+  const showingDeleted = salesViewFilter.value === 'deleted';
   tableBody.replaceChildren();
 
   sales.forEach((sale) => {
@@ -2158,37 +2170,96 @@ function renderSales(total) {
     appendTextCell(row, sale.saleDate || '—');
     appendTextCell(row, `${sale.customerName} (${sale.customerNo})`);
     appendTextCell(row, `${sale.salespersonName} (${sale.salespersonNo})`);
+    appendTextCell(row, showingDeleted ? 'Archived' : 'Active');
+    appendTextCell(row, sale.deletedAt ? new Date(sale.deletedAt).toLocaleString() : '—');
     const actionsCell = document.createElement('td');
     const actions = document.createElement('div');
     actions.className = 'row-actions';
-    const detailsButton = document.createElement('button');
-    detailsButton.type = 'button';
-    detailsButton.className = 'row-action';
-    detailsButton.dataset.saleAction = 'details';
-    detailsButton.dataset.transactionNo = sale.transactionNo;
-    detailsButton.textContent = 'Items';
-    const paymentsButton = document.createElement('button');
-    paymentsButton.type = 'button';
-    paymentsButton.className = 'row-action';
-    paymentsButton.dataset.saleAction = 'payments';
-    paymentsButton.dataset.transactionNo = sale.transactionNo;
-    paymentsButton.textContent = 'Payments';
-    actions.append(detailsButton);
-    actions.append(paymentsButton);
+    if (showingDeleted) {
+      if (canManageSales('delete')) {
+        const restoreButton = document.createElement('button');
+        restoreButton.type = 'button';
+        restoreButton.className = 'row-action';
+        restoreButton.dataset.saleAction = 'restore';
+        restoreButton.dataset.transactionNo = sale.transactionNo;
+        restoreButton.textContent = 'Restore';
+        actions.append(restoreButton);
+      }
+    } else {
+      const detailsButton = document.createElement('button');
+      detailsButton.type = 'button';
+      detailsButton.className = 'row-action';
+      detailsButton.dataset.saleAction = 'details';
+      detailsButton.dataset.transactionNo = sale.transactionNo;
+      detailsButton.textContent = 'Items';
+      const paymentsButton = document.createElement('button');
+      paymentsButton.type = 'button';
+      paymentsButton.className = 'row-action';
+      paymentsButton.dataset.saleAction = 'payments';
+      paymentsButton.dataset.transactionNo = sale.transactionNo;
+      paymentsButton.textContent = 'Payments';
+      actions.append(detailsButton);
+      actions.append(paymentsButton);
+      if (canManageSales('delete')) {
+        const archiveButton = document.createElement('button');
+        archiveButton.type = 'button';
+        archiveButton.className = 'row-action';
+        archiveButton.dataset.saleAction = 'archive';
+        archiveButton.dataset.transactionNo = sale.transactionNo;
+        archiveButton.textContent = 'Archive';
+        actions.append(archiveButton);
+      }
+    }
     actionsCell.append(actions);
     row.append(actionsCell);
     tableBody.append(row);
   });
 
-  document.querySelector('#add-sale-button').hidden = !canManageSales('create');
+  document.querySelector('#add-sale-button').hidden =
+    showingDeleted || !canManageSales('create');
+  salesViewFilter.hidden = !canManageSales('delete');
+  document.querySelector('#sales-list-heading').textContent =
+    showingDeleted ? 'Archived Sales' : 'Sales List';
   const pageCount = Math.max(1, Math.ceil(total / salesPageSize));
   document.querySelector('#sales-count').textContent =
     `${total} ${total === 1 ? 'sale' : 'sales'}`;
+  document.querySelector('#empty-sales').textContent = showingDeleted
+    ? 'No archived sales found.'
+    : 'No sales found. Try changing your search or filter.';
   document.querySelector('#empty-sales').hidden = sales.length !== 0;
   document.querySelector('#sales-pagination').hidden = total <= salesPageSize;
   document.querySelector('#sales-previous-page').disabled = salesPage <= 1;
   document.querySelector('#sales-next-page').disabled = salesPage >= pageCount;
   document.querySelector('#sales-page-label').textContent = `Page ${salesPage} of ${pageCount}`;
+}
+
+async function updateSaleArchiveStatus(sale, action, button) {
+  const restoring = action === 'restore';
+  if ((!restoring && action !== 'archive') ||
+      !window.confirm(`${restoring ? 'Restore' : 'Archive'} sale ${sale.transactionNo}?`)) {
+    return;
+  }
+
+  if (button) button.disabled = true;
+  try {
+    await apiRequest(
+      `/api/sales/${encodeURIComponent(sale.transactionNo)}${restoring ? '/restore' : ''}`,
+      {
+        method: restoring ? 'POST' : 'DELETE',
+        accessToken: readSession()?.accessToken
+      }
+    );
+    if (await loadSales()) {
+      showMessage(
+        salesMessage,
+        'success',
+        `Sale ${sale.transactionNo} ${restoring ? 'restored' : 'archived'}.`
+      );
+    }
+  } catch (error) {
+    if (button) button.disabled = false;
+    showMessage(salesMessage, 'error', error.message);
+  }
 }
 
 function localDateInputValue() {
