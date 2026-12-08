@@ -1,0 +1,598 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#153a70">
+  <title>Final UI consistency & usability pass — Northstar</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --navy: #153a70;
+      --blue: #2563eb;
+      --blue-dark: #1d4ed8;
+      --blue-soft: #eff6ff;
+      --ink: #172b4d;
+      --muted: #687b96;
+      --line: #e3eaf3;
+      --canvas: #f5f8fd;
+      --white: #fff;
+      --green: #18794e;
+      --green-soft: #eaf7f0;
+      --amber: #9a5b08;
+      --amber-soft: #fff5e5;
+      --red: #b42318;
+      --red-soft: #fff0ef;
+      --shadow: 0 8px 26px rgba(20, 52, 97, .055);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-synthesis: none;
+      text-rendering: optimizeLegibility;
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; scroll-padding-top: 28px; }
+    body { margin: 0; color: var(--ink); background: var(--canvas); font-size: 14px; line-height: 1.55; }
+    button, a { font: inherit; }
+    a { color: inherit; text-decoration: none; }
+    button { cursor: pointer; }
+    button:focus-visible, a:focus-visible, input:focus-visible {
+      outline: 3px solid #93c5fd;
+      outline-offset: 3px;
+    }
+
+    .app { min-height: 100vh; }
+    .sidebar {
+      position: fixed;
+      inset: 0 auto 0 0;
+      z-index: 4;
+      display: flex;
+      width: 248px;
+      flex-direction: column;
+      padding: 22px 16px 18px;
+      color: #e8f0ff;
+      background: var(--navy);
+    }
+    .brand { display: flex; align-items: center; gap: 11px; padding: 0 8px 25px; }
+    .brand-mark {
+      display: grid;
+      width: 38px;
+      height: 38px;
+      place-items: center;
+      border: 1px solid rgba(255,255,255,.2);
+      border-radius: 12px;
+      color: #fff;
+      background: rgba(255,255,255,.12);
+      font-size: 18px;
+      font-weight: 750;
+    }
+    .brand-name { display: block; color: #fff; font-size: 15px; font-weight: 720; letter-spacing: -.02em; }
+    .brand-caption { display: block; margin-top: 1px; color: #b6c8e4; font-size: 11px; }
+    .nav-label { margin: 12px 10px 8px; color: #9fb6d8; font-size: 10px; font-weight: 750; letter-spacing: .12em; text-transform: uppercase; }
+    .nav-list { display: grid; gap: 4px; }
+    .nav-link {
+      display: flex;
+      min-height: 42px;
+      align-items: center;
+      gap: 11px;
+      padding: 0 11px;
+      border-radius: 8px;
+      color: #d6e3f7;
+      font-size: 13px;
+      transition: background .16s ease, color .16s ease;
+    }
+    .nav-link:hover, .nav-link[aria-current="location"] { color: #fff; background: rgba(255,255,255,.13); }
+    .nav-icon { display: inline-grid; width: 19px; place-items: center; color: #b8cbea; font-size: 16px; }
+    .sidebar-note {
+      margin-top: auto;
+      padding: 14px 13px;
+      border: 1px solid rgba(255,255,255,.15);
+      border-radius: 10px;
+      background: rgba(255,255,255,.07);
+    }
+    .sidebar-note strong { display: block; color: #fff; font-size: 12px; }
+    .sidebar-note p { margin: 5px 0 0; color: #c1d1e8; font-size: 11px; line-height: 1.55; }
+
+    .main { min-height: 100vh; margin-left: 248px; }
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 3;
+      display: flex;
+      min-height: 62px;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 clamp(22px, 4vw, 56px);
+      border-bottom: 1px solid var(--line);
+      background: rgba(255,255,255,.94);
+      backdrop-filter: blur(12px);
+    }
+    .crumb { color: var(--muted); font-size: 12px; }
+    .crumb strong { color: var(--ink); font-weight: 650; }
+    .top-actions { display: flex; align-items: center; gap: 12px; }
+    .saved-state { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: 11px; }
+    .saved-dot { width: 7px; height: 7px; border-radius: 50%; background: #22a06b; }
+    .avatar { display: grid; width: 32px; height: 32px; place-items: center; border-radius: 50%; color: var(--navy); background: #e8f0fc; font-size: 11px; font-weight: 750; }
+
+    .content { width: min(1120px, 100%); margin: 0 auto; padding: 35px clamp(22px, 4vw, 56px) 60px; }
+    .hero {
+      position: relative;
+      overflow: hidden;
+      padding: clamp(24px, 4vw, 38px);
+      border: 1px solid #dce8f8;
+      border-radius: 14px;
+      background: linear-gradient(118deg, #fff 0%, #fff 54%, #f0f6ff 100%);
+      box-shadow: var(--shadow);
+    }
+    .hero::after {
+      position: absolute;
+      top: -112px;
+      right: -54px;
+      width: 300px;
+      height: 300px;
+      border: 1px solid rgba(37,99,235,.10);
+      border-radius: 50%;
+      box-shadow: 0 0 0 34px rgba(37,99,235,.035), 0 0 0 68px rgba(37,99,235,.025);
+      content: "";
+      pointer-events: none;
+    }
+    .hero-content { position: relative; z-index: 1; max-width: 720px; }
+    .eyebrow { display: inline-flex; align-items: center; gap: 7px; color: var(--blue-dark); font-size: 10px; font-weight: 750; letter-spacing: .13em; text-transform: uppercase; }
+    .eyebrow-mark { width: 7px; height: 7px; border-radius: 2px; background: var(--blue); transform: rotate(45deg); }
+    h1 { margin: 13px 0 10px; color: #102c55; font-size: clamp(27px, 3.2vw, 38px); line-height: 1.15; letter-spacing: -.045em; }
+    .hero p { max-width: 670px; margin: 0; color: var(--muted); font-size: 14px; }
+    .hero-bottom { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 24px; }
+    .hero-meta { display: flex; flex-wrap: wrap; gap: 8px; }
+    .meta-chip { padding: 6px 10px; border: 1px solid #e1eaf6; border-radius: 99px; color: #526985; background: rgba(255,255,255,.8); font-size: 11px; }
+    .primary-button, .secondary-button {
+      display: inline-flex;
+      min-height: 38px;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 0 13px;
+      border: 1px solid transparent;
+      border-radius: 7px;
+      font-size: 12px;
+      font-weight: 650;
+      transition: background .16s ease, transform .16s ease;
+    }
+    .primary-button { color: #fff; background: var(--blue); box-shadow: 0 3px 8px rgba(37,99,235,.18); }
+    .primary-button:hover { background: var(--blue-dark); transform: translateY(-1px); }
+    .secondary-button { color: #315174; border-color: #dce6f2; background: #fff; }
+    .secondary-button:hover { background: #f7faff; }
+
+    .section { margin-top: 29px; scroll-margin-top: 86px; }
+    .section-heading { display: flex; align-items: end; justify-content: space-between; gap: 16px; margin-bottom: 13px; }
+    .section-heading h2 { margin: 0; color: #18385f; font-size: 17px; letter-spacing: -.02em; }
+    .section-heading p { margin: 3px 0 0; color: var(--muted); font-size: 11px; }
+    .section-count { color: #71839b; font-size: 11px; white-space: nowrap; }
+
+    .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+    .metric-card, .panel, .workflow-card, .check-panel { border: 1px solid var(--line); border-radius: 10px; background: var(--white); box-shadow: var(--shadow); }
+    .metric-card { min-height: 100px; padding: 15px 16px; }
+    .metric-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--muted); font-size: 11px; }
+    .metric-icon { display: grid; width: 27px; height: 27px; place-items: center; border-radius: 7px; color: var(--blue); background: var(--blue-soft); font-size: 13px; }
+    .metric-value { margin-top: 7px; color: #173a68; font-size: 25px; font-weight: 720; line-height: 1; letter-spacing: -.045em; }
+    .metric-foot { margin-top: 5px; color: #7a8ba1; font-size: 10px; }
+
+    .workflow-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; }
+    .workflow-card { overflow: hidden; }
+    .workflow-head { display: flex; align-items: flex-start; gap: 12px; padding: 17px 17px 13px; }
+    .step-number { display: grid; width: 30px; height: 30px; flex: 0 0 30px; place-items: center; border-radius: 8px; color: var(--blue-dark); background: var(--blue-soft); font-size: 11px; font-weight: 750; }
+    .workflow-title { min-width: 0; flex: 1; }
+    .workflow-title h3 { margin: 0; color: #19385e; font-size: 14px; letter-spacing: -.01em; }
+    .workflow-title p { margin: 3px 0 0; color: var(--muted); font-size: 11px; }
+    .status { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 5px; padding: 4px 8px; border-radius: 99px; font-size: 10px; font-weight: 650; }
+    .status.review { color: #315ea6; background: #edf4ff; }
+    .status.ready { color: var(--green); background: var(--green-soft); }
+    .status .status-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+    .workflow-body { padding: 0 17px 16px 59px; }
+    .screen-list { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+    .screen-chip { padding: 4px 8px; border: 1px solid #e7edf5; border-radius: 5px; color: #526985; background: #fbfcfe; font-size: 10px; }
+    .micro-heading { margin: 0 0 5px; color: #61758f; font-size: 9px; font-weight: 750; letter-spacing: .1em; text-transform: uppercase; }
+    .recommendation { margin: 0; color: #394f6b; font-size: 11px; line-height: 1.55; }
+    .recommendation strong { color: #1f3e68; font-weight: 680; }
+    .priority-line { display: flex; align-items: center; gap: 7px; margin-top: 11px; color: #73859c; font-size: 10px; }
+    .part-list { display: grid; margin: 0; padding: 0; list-style: none; }
+    .part-row { padding: 9px 0; border-top: 1px solid #edf1f6; }
+    .part-row strong { display: block; margin-bottom: 2px; color: #23466f; font-size: 10px; font-weight: 700; }
+    .part-row p { margin: 0; color: #526780; font-size: 10px; line-height: 1.55; }
+    .part-row .inline-chip { display: inline-block; margin: 2px 3px 1px 0; padding: 2px 5px; border: 1px solid #e4ebf4; border-radius: 4px; color: #536982; background: #fbfcfe; font-size: 9px; }
+    .feature-block { margin: 0 0 12px; padding: 10px; border: 1px solid #e1eaf7; border-radius: 8px; background: #f7faff; }
+    .feature-label { margin: 0 0 7px; color: #315a91; font-size: 9px; font-weight: 750; letter-spacing: .1em; text-transform: uppercase; }
+    .feature-list { display: flex; flex-wrap: wrap; gap: 5px; margin: 0; padding: 0; list-style: none; }
+    .feature-list li { padding: 4px 7px; border: 1px solid #dfe9f8; border-radius: 5px; color: #294d7a; background: #fff; font-size: 9px; line-height: 1.35; }
+    .priority { padding: 2px 6px; border-radius: 4px; font-size: 9px; font-weight: 750; text-transform: uppercase; }
+    .priority.high { color: var(--red); background: var(--red-soft); }
+    .priority.medium { color: var(--amber); background: var(--amber-soft); }
+    .priority.low { color: #526985; background: #eef2f7; }
+
+    .consistency-layout { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(255px, .7fr); gap: 13px; }
+    .panel { padding: 17px; }
+    .panel-title { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 13px; }
+    .panel-title h3 { margin: 0; color: #19385e; font-size: 13px; }
+    .panel-title span { color: var(--muted); font-size: 10px; }
+    .consistency-table { width: 100%; border-collapse: collapse; }
+    .consistency-table th { padding: 8px 7px; color: #75869c; font-size: 9px; font-weight: 700; text-align: left; text-transform: uppercase; letter-spacing: .07em; }
+    .consistency-table td { padding: 9px 7px; border-top: 1px solid #edf1f6; color: #415771; font-size: 10px; vertical-align: middle; }
+    .consistency-table td:first-child { color: #233f63; font-weight: 620; }
+    .token { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+    .swatch { width: 12px; height: 12px; border: 1px solid rgba(20,45,75,.12); border-radius: 3px; }
+    .token-note { color: #77889e; }
+    .handoff-list { display: grid; gap: 11px; margin: 0; padding: 0; list-style: none; }
+    .handoff-list li { display: grid; grid-template-columns: 19px 1fr; gap: 8px; color: #4a607a; font-size: 10px; line-height: 1.5; }
+    .check-icon { display: grid; width: 18px; height: 18px; place-items: center; border-radius: 5px; color: var(--green); background: var(--green-soft); font-size: 10px; font-weight: 800; }
+
+    .check-panel { padding: 17px; }
+    .checklist { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 22px; }
+    .check-row { display: flex; min-height: 47px; align-items: center; gap: 10px; border-top: 1px solid #edf1f6; color: #3d5571; font-size: 11px; cursor: pointer; }
+    .check-row input { width: 15px; height: 15px; flex: 0 0 auto; margin: 0; accent-color: var(--blue); }
+    .check-row:has(input:checked) span { color: #7d8da1; text-decoration: line-through; text-decoration-color: #abb9c9; }
+    .progress-wrap { display: flex; align-items: center; gap: 9px; color: #647891; font-size: 10px; }
+    .progress-track { width: 100px; height: 6px; overflow: hidden; border-radius: 99px; background: #eaf0f7; }
+    .progress-fill { width: 0; height: 100%; border-radius: inherit; background: var(--blue); transition: width .2s ease; }
+
+    .footer { display: flex; justify-content: space-between; gap: 14px; margin-top: 25px; padding-top: 15px; border-top: 1px solid var(--line); color: #8190a3; font-size: 10px; }
+    .footer strong { color: #526984; font-weight: 650; }
+    .mobile-brand { display: none; }
+
+    @media (max-width: 1000px) {
+      .sidebar { width: 210px; }
+      .main { margin-left: 210px; }
+      .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .consistency-layout { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 720px) {
+      .sidebar { position: sticky; inset: 0 0 auto; width: 100%; height: auto; padding: 10px 14px; }
+      .brand { padding: 0 2px 9px; }
+      .brand-mark { width: 32px; height: 32px; border-radius: 9px; }
+      .nav-label, .sidebar-note { display: none; }
+      .nav-list { display: flex; overflow-x: auto; gap: 5px; padding-bottom: 1px; scrollbar-width: none; }
+      .nav-list::-webkit-scrollbar { display: none; }
+      .nav-link { min-height: 34px; flex: 0 0 auto; gap: 6px; padding: 0 9px; font-size: 11px; }
+      .nav-icon { font-size: 13px; }
+      .main { margin-left: 0; }
+      .topbar { position: static; min-height: 50px; padding: 0 18px; }
+      .content { padding: 22px 16px 38px; }
+      .hero-bottom { align-items: flex-start; flex-direction: column; }
+      .workflow-grid { grid-template-columns: 1fr; }
+      .checklist { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 440px) {
+      .saved-state { display: none; }
+      .metrics { gap: 8px; }
+      .metric-card { min-height: 90px; padding: 12px; }
+      .metric-value { font-size: 22px; }
+      .section-heading { align-items: flex-start; flex-direction: column; gap: 4px; }
+      .workflow-head { flex-wrap: wrap; }
+      .workflow-title { flex-basis: calc(100% - 45px); }
+      .workflow-head .status { margin-left: 42px; }
+      .workflow-body { padding-left: 17px; }
+      .consistency-table th, .consistency-table td { padding-right: 4px; padding-left: 4px; font-size: 9px; }
+      .token { gap: 3px; white-space: normal; }
+      .footer { flex-direction: column; }
+    }
+    @media print {
+      :root { --canvas: #fff; }
+      body { background: #fff; font-size: 11px; }
+      .sidebar, .topbar, .hero-button, .footer-action { display: none !important; }
+      .main { margin-left: 0; }
+      .content { width: 100%; padding: 0; }
+      .hero, .metric-card, .panel, .workflow-card, .check-panel { box-shadow: none; break-inside: avoid; }
+      .section { margin-top: 18px; }
+      .workflow-grid, .metrics { gap: 8px; }
+      .check-row { min-height: 32px; }
+      a { text-decoration: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar" aria-label="Review navigation">
+      <a class="brand" href="#overview" aria-label="Northstar review home">
+        <span class="brand-mark" aria-hidden="true">N</span>
+        <span><span class="brand-name">Northstar</span><span class="brand-caption">UI consistency review</span></span>
+      </a>
+      <p class="nav-label">Workspace</p>
+      <nav class="nav-list" aria-label="Main navigation">
+        <a class="nav-link" href="#overview" aria-current="location"><span class="nav-icon" aria-hidden="true">⌂</span>Overview</a>
+        <a class="nav-link" href="#workflows"><span class="nav-icon" aria-hidden="true">▦</span>Review areas</a>
+        <a class="nav-link" href="#consistency"><span class="nav-icon" aria-hidden="true">◫</span>Design system</a>
+        <a class="nav-link" href="#checklist"><span class="nav-icon" aria-hidden="true">☑</span>Final checklist</a>
+      </nav>
+      <div class="sidebar-note">
+        <strong>Isang malinaw na handoff.</strong>
+        <p>Consistent na patterns, mas kaunting friction, at malinaw na susunod na hakbang para sa bawat screen.</p>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="crumb">Workspace <span aria-hidden="true">/</span> <strong>Final UI pass</strong></div>
+        <div class="top-actions">
+          <span class="saved-state"><span class="saved-dot" aria-hidden="true"></span>Review workspace</span>
+          <span class="avatar" aria-label="Northstar design team">ND</span>
+        </div>
+      </header>
+
+      <div class="content">
+        <section class="hero" id="overview" aria-labelledby="page-title">
+          <div class="hero-content">
+            <span class="eyebrow"><span class="eyebrow-mark" aria-hidden="true"></span>Product quality · Final review</span>
+            <h1 id="page-title">Final UI consistency<br> &amp; usability pass</h1>
+            <p>A focused final pass across sales, payments, reporting, and handoff screens. Align shared patterns, remove avoidable friction, and leave clear acceptance notes for implementation.</p>
+            <div class="hero-bottom">
+              <div class="hero-meta" aria-label="Review scope">
+                <span class="meta-chip">4 review areas</span>
+                <span class="meta-chip">Blue &amp; white visual system</span>
+                <span class="meta-chip">Desktop + mobile</span>
+              </div>
+              <button class="primary-button hero-button" type="button" onclick="window.print()"><span aria-hidden="true">⤓</span> Print / Save as PDF</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="section" aria-labelledby="summary-title">
+          <div class="section-heading">
+            <div><h2 id="summary-title">Review at a glance</h2><p>Scope and focus for the final consistency pass.</p></div>
+            <span class="section-count">Northstar Retail · Dec 2026</span>
+          </div>
+          <div class="metrics">
+            <article class="metric-card">
+              <div class="metric-top"><span>Screens &amp; workflows</span><span class="metric-icon" aria-hidden="true">▦</span></div>
+              <div class="metric-value">4</div><div class="metric-foot">Sales · payments · reports · handoff</div>
+            </article>
+            <article class="metric-card">
+              <div class="metric-top"><span>Shared patterns</span><span class="metric-icon" aria-hidden="true">◈</span></div>
+              <div class="metric-value">6</div><div class="metric-foot">Navigation, forms, tables, feedback…</div>
+            </article>
+            <article class="metric-card">
+              <div class="metric-top"><span>Priority fixes</span><span class="metric-icon" aria-hidden="true">↗</span></div>
+              <div class="metric-value">3</div><div class="metric-foot">Resolve before implementation sign-off</div>
+            </article>
+            <article class="metric-card">
+              <div class="metric-top"><span>Experience target</span><span class="metric-icon" aria-hidden="true">✓</span></div>
+              <div class="metric-value">Clear</div><div class="metric-foot">Scannable, accessible, responsive</div>
+            </article>
+          </div>
+        </section>
+
+        <section class="section" id="workflows" aria-labelledby="workflows-title">
+          <div class="section-heading">
+            <div><h2 id="workflows-title">Review areas &amp; recommendations</h2><p>Actionable consistency notes grounded in the supplied screens.</p></div>
+            <span class="section-count">01 — 04</span>
+          </div>
+          <div class="workflow-grid">
+            <article class="workflow-card">
+              <div class="workflow-head">
+                <span class="step-number">01</span>
+                <div class="workflow-title"><h3>Sales entry &amp; line items</h3><p>New sale · Product search · Order summary</p></div>
+                <span class="status review"><span class="status-dot"></span>Polish</span>
+              </div>
+              <div class="workflow-body">
+                <div class="feature-block">
+                  <p class="feature-label">Features included</p>
+                  <ul class="feature-list" aria-label="Sales entry features">
+                    <li>Auto-generated sale number</li><li>Date &amp; customer selection</li><li>Payment method selection</li>
+                    <li>Search or scan products</li><li>Browse product catalog</li><li>Add / remove line items</li>
+                    <li>Edit unit price, quantity &amp; discount</li><li>Automatic subtotal, tax &amp; total</li>
+                    <li>Sale notes</li><li>Save draft or complete sale</li>
+                  </ul>
+                </div>
+                <ul class="part-list">
+                  <li class="part-row"><strong>Sale details</strong><p>Keep the generated sales number read-only. Mark Date and Customer as required; retain Walk-in customer as an explicit customer choice. Show the selected Payment method before the item list.</p></li>
+                  <li class="part-row"><strong>Product search &amp; line items</strong><p>Keep “Search or scan product” beside Browse products. For every row, show Product/SKU, Unit price, Quantity, Discount, calculated Amount, and a clearly named Remove item action.</p></li>
+                  <li class="part-row"><strong>Input rules</strong><p>Quantity must be a positive number; price and discount must be valid non-negative currency values. Put validation beside the field and preserve other entered values if a row is invalid.</p></li>
+                  <li class="part-row"><strong>Summary &amp; save actions</strong><p>Calculate Subtotal, Discount, Tax, and Total from current rows. Keep Save draft visually secondary and Complete sale primary; ask for confirmation before committing a sale.</p></li>
+                  <li class="part-row"><strong>After saving</strong><p>Show a success message with the sales number. On failure, explain what needs attention and keep the draft intact.</p></li>
+                </ul>
+                <div class="priority-line"><span class="priority high">High</span> Verify calculations, required-field feedback, and duplicate-submit prevention.</div>
+              </div>
+            </article>
+
+            <article class="workflow-card">
+              <div class="workflow-head">
+                <span class="step-number">02</span>
+                <div class="workflow-title"><h3>Payment &amp; balance</h3><p>New payment · Balance · Transaction history</p></div>
+                <span class="status review"><span class="status-dot"></span>Polish</span>
+              </div>
+              <div class="workflow-body">
+                <div class="feature-block">
+                  <p class="feature-label">Features included</p>
+                  <ul class="feature-list" aria-label="Payment and balance features">
+                    <li>Cash, card &amp; bank payment</li><li>Amount, reference &amp; notes</li><li>Payment review &amp; confirmation</li>
+                    <li>Payment status &amp; receipt reference</li><li>Recent payment list</li><li>Available balance overview</li>
+                    <li>Credit, debit &amp; pending totals</li><li>Add funds / withdraw</li><li>Download statement</li>
+                    <li>Filter &amp; search transactions</li><li>Transaction history pagination</li>
+                  </ul>
+                </div>
+                <ul class="part-list">
+                  <li class="part-row"><strong>New payment · Amount due &amp; status</strong><p>Show the amount due and current payment status above the form. Keep the amount in Philippine pesos with two decimals, matching the summary and recent-payment list.</p></li>
+                  <li class="part-row"><strong>New payment · Details</strong><p>Offer Cash, Card, and Bank as one clearly selected method. Label Amount, Reference number, and Notes; make the reference required only when the chosen payment flow needs it.</p></li>
+                  <li class="part-row"><strong>New payment · Review &amp; confirmation</strong><p>Repeat Subtotal, Fees, Total, and Payment reference in the summary. Keep Cancel secondary; disable repeat submission while confirming, then show a receipt/reference and final status.</p></li>
+                  <li class="part-row"><strong>Recent payments</strong><p>Use the same Date, Method, Status, and Amount columns on the preview and full list. Status must always have a text label—not color alone.</p></li>
+                  <li class="part-row"><strong>Balance · Overview &amp; actions</strong><p>Separate Available balance, Total credits, Total debits, and Pending. Keep Add funds and Withdraw distinct; label Download statement as an export action.</p></li>
+                  <li class="part-row"><strong>Balance · Transaction history</strong><p>Provide Date range, All types, and Search filters; retain them when paging. Show Date, Description, Type, and signed Amount, with clear Previous/Next disabled states.</p></li>
+                </ul>
+                <div class="priority-line"><span class="priority high">High</span> Confirm the amount, method, and final status at each payment step.</div>
+              </div>
+            </article>
+
+            <article class="workflow-card">
+              <div class="workflow-head">
+                <span class="step-number">03</span>
+                <div class="workflow-title"><h3>Reports &amp; audit viewer</h3><p>7 report types · Filters · Print / PDF</p></div>
+                <span class="status ready"><span class="status-dot"></span>Consistent</span>
+              </div>
+              <div class="workflow-body">
+                <div class="feature-block">
+                  <p class="feature-label">Features included</p>
+                  <ul class="feature-list" aria-label="Reports and audit features">
+                    <li>Sales summary</li><li>Sales by product</li><li>Inventory valuation</li><li>Stock movement</li>
+                    <li>Customer balances</li><li>Payments report</li><li>User activity</li><li>Audit viewer</li>
+                    <li>Date / location / status filters</li><li>Keyword search &amp; reset</li>
+                    <li>Summary metrics &amp; data tables</li><li>Pagination</li><li>Print &amp; Save as PDF</li>
+                  </ul>
+                </div>
+                <ul class="part-list">
+                  <li class="part-row"><strong>Report navigation</strong><p>Keep these seven report names stable in the sidebar: Sales summary, Sales by product, Inventory valuation, Stock movement, Customer balances, Payments, and User activity. Place Audit viewer in a separate Oversight group.</p></li>
+                  <li class="part-row"><strong>Shared report filters</strong><p>Show Date range, From, To, Location, Status, and Search with persistent labels. Reset filters returns every field to its default and refreshes the results together.</p></li>
+                  <li class="part-row"><strong>Report summary</strong><p>For Sales summary, show Net sales, Transactions, Average sale, and Refunds. Label comparison periods explicitly; use green/red indicators with text and avoid color-only meaning.</p></li>
+                  <li class="part-row"><strong>Report table &amp; paging</strong><p>Sales transactions columns: Receipt, Date &amp; time, Customer, Location, Payment, Status, Net amount. Right-align amounts; state “Showing X of Y records” and preserve filters when moving pages.</p></li>
+                  <li class="part-row"><strong>Print / Save as PDF</strong><p>Print and PDF output include report name, selected date range, location/status filters, generated time, and page numbers. Hide interactive controls from the printed page.</p></li>
+                  <li class="part-row"><strong>Audit viewer</strong><p>Make each event traceable with timestamp, user, action, affected record, and outcome. Keep filters and actor/action labels visible; distinguish an empty result from a loading or error state.</p></li>
+                </ul>
+                <div class="priority-line"><span class="priority medium">Medium</span> Keep filter context consistent in tables, audit results, and exports.</div>
+              </div>
+            </article>
+
+            <article class="workflow-card">
+              <div class="workflow-head">
+                <span class="step-number">04</span>
+                <div class="workflow-title"><h3>Hi-fi mockups &amp; handoff</h3><p>Product workspace · Variants · Stock notes</p></div>
+                <span class="status ready"><span class="status-dot"></span>Handoff</span>
+              </div>
+              <div class="workflow-body">
+                <div class="feature-block">
+                  <p class="feature-label">Features included</p>
+                  <ul class="feature-list" aria-label="Product workspace and handoff features">
+                    <li>Add product</li><li>Import products</li><li>Search name, SKU or barcode</li>
+                    <li>Filter category &amp; availability</li><li>Sort &amp; choose warehouse</li>
+                    <li>Product catalog &amp; detail panel</li><li>Edit product</li><li>Variants &amp; pricing</li>
+                    <li>Manage / add variants</li><li>On-hand, reserved &amp; reorder levels</li>
+                    <li>Recent stock activity</li><li>Full stock history</li>
+                  </ul>
+                </div>
+                <ul class="part-list">
+                  <li class="part-row"><strong>Product catalog filters</strong><p>Keep Category, Availability, Sort by, and Warehouse filters above the product list. Search supports product name, SKU, or barcode; keep Add product and Import products visible as separate actions.</p></li>
+                  <li class="part-row"><strong>Product list</strong><p>Use Product, SKU, Category, Price, On hand, and Status columns. Show status as text (In stock, Low stock, Out of stock); keep price and stock easy to scan.</p></li>
+                  <li class="part-row"><strong>Product details</strong><p>On selection, show product name, SKU, category, retail price, on-hand quantity, reorder point, and last-updated time together. Separate Edit product from View stock history.</p></li>
+                  <li class="part-row"><strong>Variants &amp; pricing</strong><p>Give each size/color variant its own SKU and stock quantity. Identify the default variant, show each price next to its option, and prevent duplicate SKUs.</p></li>
+                  <li class="part-row"><strong>Stock activity</strong><p>Show On hand, Reserved, and Reorder at as separate values. Movement rows include reason/reference, date, and signed quantity change; retain user and timestamp in the full history.</p></li>
+                  <li class="part-row"><strong>Responsive &amp; accessible handoff</strong><p>At tablet widths collapse the icon rail; on mobile turn the product table into stacked rows with price and stock visible. Keep keyboard focus, persistent labels, and save/error feedback.</p></li>
+                </ul>
+                <div class="priority-line"><span class="priority medium">Medium</span> Test long product names, low stock, and empty search results at mobile width.</div>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <section class="section" id="consistency" aria-labelledby="consistency-title">
+          <div class="section-heading">
+            <div><h2 id="consistency-title">One system across every screen</h2><p>Shared visual tokens and behaviors to keep the experience cohesive.</p></div>
+            <span class="section-count">Design system</span>
+          </div>
+          <div class="consistency-layout">
+            <article class="panel">
+              <div class="panel-title"><h3>Visual consistency reference</h3><span>Apply across all 4 areas</span></div>
+              <table class="consistency-table">
+                <thead><tr><th scope="col">Element</th><th scope="col">Standard</th><th scope="col">Use</th></tr></thead>
+                <tbody>
+                  <tr><td>Primary action</td><td><span class="token"><span class="swatch" style="background:#2563eb"></span>#2563EB</span></td><td class="token-note">One dominant action per view</td></tr>
+                  <tr><td>Navigation</td><td><span class="token"><span class="swatch" style="background:#153a70"></span>#153A70</span></td><td class="token-note">Persistent workspace context</td></tr>
+                  <tr><td>Canvas / surface</td><td><span class="token"><span class="swatch" style="background:#f5f8fd"></span>#F5F8FD / white</span></td><td class="token-note">Quiet canvas, clean cards</td></tr>
+                  <tr><td>Typography</td><td>System sans · 11–26 px</td><td class="token-note">Clear labels, readable hierarchy</td></tr>
+                  <tr><td>Controls</td><td>38 px min · 6–8 px radius</td><td class="token-note">Comfortable, consistent targets</td></tr>
+                  <tr><td>Spacing</td><td>4 / 8 / 12 / 16 / 24 px</td><td class="token-note">Repeatable layout rhythm</td></tr>
+                </tbody>
+              </table>
+            </article>
+            <aside class="panel" aria-labelledby="handoff-title">
+              <div class="panel-title"><h3 id="handoff-title">Handoff essentials</h3><span>For product &amp; engineering</span></div>
+              <ul class="handoff-list">
+                <li><span class="check-icon" aria-hidden="true">✓</span><span><strong>Accessible states:</strong> visible keyboard focus, persistent labels, and text alongside status colors.</span></li>
+                <li><span class="check-icon" aria-hidden="true">✓</span><span><strong>Responsive behavior:</strong> collapse navigation on small screens; stack tables into scannable rows.</span></li>
+                <li><span class="check-icon" aria-hidden="true">✓</span><span><strong>Useful feedback:</strong> confirm saves, payment outcomes, and recoverable errors without losing input.</span></li>
+                <li><span class="check-icon" aria-hidden="true">✓</span><span><strong>Consistent currency:</strong> display ₱ values with two decimals and align amounts for quick scanning.</span></li>
+              </ul>
+            </aside>
+          </div>
+        </section>
+
+        <section class="section" id="checklist" aria-labelledby="checklist-title">
+          <div class="section-heading">
+            <div><h2 id="checklist-title">Final implementation checklist</h2><p>Mark items as they’re verified; progress stays saved in this browser.</p></div>
+            <div class="progress-wrap" aria-live="polite"><span id="progress-label">0 of 12 complete</span><span class="progress-track" aria-hidden="true"><span class="progress-fill" id="progress-fill"></span></span></div>
+          </div>
+          <div class="check-panel">
+            <div class="checklist">
+              <label class="check-row"><input type="checkbox" data-check="sale-details"><span>Sale number is read-only; Date and Customer are required.</span></label>
+              <label class="check-row"><input type="checkbox" data-check="sale-lines"><span>Line amounts and subtotal, discount, tax, and total recalculate correctly.</span></label>
+              <label class="check-row"><input type="checkbox" data-check="sale-save"><span>Draft and Complete sale actions are distinct; errors preserve the draft.</span></label>
+              <label class="check-row"><input type="checkbox" data-check="payment-method"><span>Payment method, amount, reference, and notes have clear validation.</span></label>
+              <label class="check-row"><input type="checkbox" data-check="payment-status"><span>Payment confirmation and final status are announced with text.</span></label>
+              <label class="check-row"><input type="checkbox" data-check="balance-history"><span>Balance totals, transaction filters, signed amounts, and paging agree.</span></label>
+              <label class="check-row"><input type="checkbox" data-check="report-filters"><span>Report date/location/status filters are reflected in print and PDF.</span></label>
+              <label class="check-row"><input type="checkbox" data-check="report-data"><span>Report columns, status labels, record counts, and pagination are consistent.</span></label>
+              <label class="check-row"><input type="checkbox" data-check="audit-events"><span>Audit entries identify timestamp, user, action, record, and outcome.</span></label>
+              <label class="check-row"><input type="checkbox" data-check="catalog"><span>Product search, SKU, price, on-hand, and stock status are scannable.</span></label>
+              <label class="check-row"><input type="checkbox" data-check="variants-stock"><span>Variant SKUs are unique; stock movements include reason, date, and quantity.</span></label>
+              <label class="check-row"><input type="checkbox" data-check="responsive-a11y"><span>Mobile layouts, keyboard focus, persistent labels, and error feedback work.</span></label>
+            </div>
+          </div>
+        </section>
+
+        <footer class="footer">
+          <span><strong>Northstar Retail</strong> · Final UI consistency &amp; usability pass</span>
+          <span>Static design reference · Blue / white system</span>
+        </footer>
+      </div>
+    </main>
+  </div>
+  <script>
+    (function () {
+      var checks = Array.prototype.slice.call(document.querySelectorAll("[data-check]"));
+      var label = document.getElementById("progress-label");
+      var fill = document.getElementById("progress-fill");
+      var storageKey = "northstar-ui-pass-checklist";
+
+      try {
+        var saved = JSON.parse(localStorage.getItem(storageKey) || "{}");
+        checks.forEach(function (input) {
+          input.checked = saved[input.dataset.check] === true;
+        });
+      } catch (error) {
+        console.warn("Checklist progress could not be restored.", error);
+      }
+
+      function updateProgress() {
+        var complete = checks.filter(function (input) { return input.checked; }).length;
+        label.textContent = complete + " of " + checks.length + " complete";
+        fill.style.width = (checks.length ? complete / checks.length * 100 : 0) + "%";
+        var state = {};
+        checks.forEach(function (input) { state[input.dataset.check] = input.checked; });
+        try {
+          localStorage.setItem(storageKey, JSON.stringify(state));
+        } catch (error) {
+          console.warn("Checklist progress could not be saved.", error);
+        }
+      }
+
+      checks.forEach(function (input) { input.addEventListener("change", updateProgress); });
+      updateProgress();
+
+      var links = Array.prototype.slice.call(document.querySelectorAll(".nav-link"));
+      var sections = links.map(function (link) {
+        return document.querySelector(link.getAttribute("href"));
+      }).filter(Boolean);
+
+      if ("IntersectionObserver" in window) {
+        var observer = new IntersectionObserver(function (entries) {
+          entries.forEach(function (entry) {
+            if (entry.isIntersecting) {
+              links.forEach(function (link) {
+                if (link.getAttribute("href") === "#" + entry.target.id) {
+                  link.setAttribute("aria-current", "location");
+                } else {
+                  link.removeAttribute("aria-current");
+                }
+              });
+            }
+          });
+        }, { rootMargin: "-25% 0px -65% 0px" });
+        sections.forEach(function (section) { observer.observe(section); });
+      }
+    }());
+  </script>
+</body>
+</html>
