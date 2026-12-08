@@ -535,8 +535,8 @@ input {
 }
 
 .add-user-button {
-  width: auto;
-  min-height: 43px;
+  width: 180px;
+  min-height: 53px;
   padding-inline: 16px;
 }
 
@@ -546,6 +546,10 @@ input {
   justify-content: space-between;
   gap: 12px;
   margin: 0 0 12px;
+}
+
+.management-subheading {
+  align-items: center;
 }
 
 .user-list-heading h2 {
@@ -1183,6 +1187,14 @@ input {
 
   .management-heading {
     flex-direction: column;
+  }
+
+  .management-subheading {
+    flex-wrap: wrap;
+  }
+
+  .management-subheading .add-user-button {
+    flex: 1 1 100%;
   }
 
   .add-user-button {

@@ -848,13 +848,21 @@ async function request(pathname, token, options = {}) {
     return { status: response.status, body: await response.json() };
 }
 
-function rights({ customer = [], product = [], hr = [], sales = [], reports = [] } = {}) {
+function rights({
+    customer = [],
+    product = [],
+    hr = [],
+    sales = [],
+    reports = [],
+    viewJobHistory = false
+} = {}) {
     const result = {};
     for (const [module, actions] of Object.entries({ customer, product, hr, sales, reports })) {
         result[module] = Object.fromEntries(['view', 'create', 'edit', 'delete'].map((action) => [
             action, actions.includes(action)
         ]));
     }
+    result.hr.view_job_history = viewJobHistory;
     return result;
 }
 
@@ -868,6 +876,11 @@ test('module and action checks enforce assigned rights server-side', async () =>
     assert.equal((await request('/api/modules/customer', 'user')).status, 200);
     assert.equal((await request('/api/modules/customer/authorize/create', 'user', { method: 'POST' })).status, 200);
     assert.equal((await request('/api/modules/customer/authorize/delete', 'user', { method: 'POST' })).status, 403);
+    users.get('user').app_metadata.permissions = rights({ hr: ['view'] });
+    assert.equal((await request('/api/modules/hr/authorize/view_job_history', 'user', { method: 'POST' })).status, 403);
+    users.get('user').app_metadata.permissions = rights({ hr: ['view'], viewJobHistory: true });
+    assert.equal((await request('/api/modules/hr/authorize/view_job_history', 'user', { method: 'POST' })).status, 200);
+    assert.equal((await request('/api/modules/hr/authorize/view_job_history', 'admin', { method: 'POST' })).status, 200);
     users.get('user').app_metadata.permissions = rights({ hr: ['view'] });
     assert.equal((await request('/api/modules/hr', 'user')).status, 200);
     assert.equal((await request('/api/modules/customer', 'admin')).status, 200);
@@ -1230,6 +1243,10 @@ test('employee job history enforces HR rights, validates effective records, and 
         assert.equal((await request(basePath, 'user', { method: 'POST', body: newRecord })).status, 403);
 
         users.get('user').app_metadata.permissions = rights({ hr: ['view'] });
+        assert.equal((await request(basePath, 'user')).status, 403);
+        assert.equal((await request(basePath, 'user', { method: 'POST', body: newRecord })).status, 403);
+
+        users.get('user').app_metadata.permissions = rights({ hr: ['view'], viewJobHistory: true });
         const history = await request(basePath, 'user');
         assert.equal(history.status, 200);
         assert.equal(history.body.records.length, 1);
@@ -1246,6 +1263,8 @@ test('employee job history enforces HR rights, validates effective records, and 
         assert.equal((await request(basePath, 'user', { method: 'POST', body: newRecord })).status, 403);
 
         users.get('user').app_metadata.permissions = rights({ hr: ['create'] });
+        assert.equal((await request(basePath, 'user', { method: 'POST', body: newRecord })).status, 403);
+        users.get('user').app_metadata.permissions = rights({ hr: ['create'], viewJobHistory: true });
         assert.equal((await request(basePath, 'user', {
             method: 'POST',
             body: { ...newRecord, salary: -1 }
@@ -1280,7 +1299,15 @@ test('employee job history enforces HR rights, validates effective records, and 
             body: { ...newRecord, jobCode: 'PRES', effectiveDate: '2011-01-01' }
         })).status, 409);
 
-        users.get('user').app_metadata.permissions = rights({ hr: ['create', 'edit'] });
+        users.get('user').app_metadata.permissions = rights({ hr: ['edit'] });
+        assert.equal((await request(`${basePath}/HRS/2011-06-01`, 'user', {
+            method: 'PATCH',
+            body: { ...newRecord, effectiveDate: '2011-07-01', salary: 60000 }
+        })).status, 403);
+        users.get('user').app_metadata.permissions = rights({
+            hr: ['create', 'edit'],
+            viewJobHistory: true
+        });
         const originalPath = `${basePath}/HRS/2011-06-01`;
         assert.equal((await request(originalPath, 'user', {
             method: 'PATCH',
@@ -1294,12 +1321,23 @@ test('employee job history enforces HR rights, validates effective records, and 
         assert.equal((await request(`${basePath}/HRS/2011-07-01`, 'user', {
             method: 'DELETE'
         })).status, 403);
+        users.get('user').app_metadata.permissions = rights({ hr: ['delete'] });
+        assert.equal((await request(`${basePath}/HRS/2011-07-01`, 'user', {
+            method: 'DELETE'
+        })).status, 403);
+        users.get('user').app_metadata.permissions = rights({
+            hr: ['edit', 'delete'],
+            viewJobHistory: true
+        });
         assert.equal((await request('/api/employees/00017/job-history/HRS/2020-01-01', 'user', {
             method: 'PATCH',
             body: newRecord
         })).status, 404);
 
-        users.get('user').app_metadata.permissions = rights({ hr: ['view', 'create', 'edit', 'delete'] });
+        users.get('user').app_metadata.permissions = rights({
+            hr: ['view', 'create', 'edit', 'delete'],
+            viewJobHistory: true
+        });
         assert.equal((await request('/api/employees/00017/job-history/HRS/2020-01-01', 'user', {
             method: 'DELETE'
         })).status, 404);
@@ -1313,6 +1351,7 @@ test('employee job history enforces HR rights, validates effective records, and 
         assert.equal((await request(`${basePath}/HRS/2011-07-01`, 'user', {
             method: 'DELETE'
         })).status, 404);
+        assert.equal((await request(basePath, 'admin')).status, 200);
     } finally {
         jobHistoryRecords.splice(0, jobHistoryRecords.length, ...originalJobHistory);
         users.get('user').app_metadata.permissions = rights();

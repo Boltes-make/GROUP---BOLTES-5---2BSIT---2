@@ -11,6 +11,7 @@ const PORT = Number(process.env.PORT || process.env.APP_PORT) || 3000;
 const frontendPath = path.resolve(__dirname, '../Frontend');
 const permissionModules = ['customer', 'product', 'hr', 'sales', 'reports'];
 const permissionActions = ['view', 'create', 'edit', 'delete'];
+const hrPermissionActions = [...permissionActions, 'view_job_history'];
 const productPageSize = 25;
 const productFetchPageSize = 500;
 const priceHistoryFetchPageSize = 500;
@@ -23,17 +24,24 @@ app.use(express.static(frontendPath, { index: false }));
 function emptyPermissions() {
     return Object.fromEntries(permissionModules.map(module => [
         module,
-        Object.fromEntries(permissionActions.map(action => [action, false]))
+        Object.fromEntries(permissionActionsFor(module).map((action) => [action, false]))
     ]));
+}
+
+function permissionActionsFor(module) {
+    return module === 'hr' ? hrPermissionActions : permissionActions;
 }
 
 function normalizePermissions(value) {
     const permissions = emptyPermissions();
     if (!value || typeof value !== 'object' || Array.isArray(value)) return permissions;
     for (const module of permissionModules) {
-        if (!value[module] || typeof value[module] !== 'object') continue;
-        for (const action of permissionActions) {
-            permissions[module][action] = value[module][action] === true;
+        const modulePermissions = value[module];
+        if (!modulePermissions || typeof modulePermissions !== 'object' || Array.isArray(modulePermissions)) {
+            continue;
+        }
+        for (const action of permissionActionsFor(module)) {
+            permissions[module][action] = modulePermissions[action] === true;
         }
     }
     return permissions;
@@ -41,9 +49,10 @@ function normalizePermissions(value) {
 
 function validPermissions(value) {
     return value && typeof value === 'object' && !Array.isArray(value) &&
-        permissionModules.every(module =>
-            value[module] && typeof value[module] === 'object' &&
-            permissionActions.every(action => typeof value[module][action] === 'boolean'));
+        permissionModules.every((module) =>
+            value[module] && typeof value[module] === 'object' && !Array.isArray(value[module]) &&
+            permissionActionsFor(module).every((action) => typeof value[module][action] === 'boolean')
+        );
 }
 
 app.use(cors());
@@ -113,7 +122,7 @@ function publicUser(user) {
             ? normalizePermissions(user.app_metadata?.permissions)
             : Object.fromEntries(permissionModules.map(module => [
                 module,
-                Object.fromEntries(permissionActions.map(action => [action, true]))
+                Object.fromEntries(permissionActionsFor(module).map((action) => [action, true]))
             ])),
         status: user.app_metadata?.blocked === true
             ? 'blocked'
@@ -437,7 +446,9 @@ function requireHRPermission(action, resource = 'departments') {
                 !isAdmin(data.user)) {
                 return res.status(403).json({
                     success: false,
-                    message: `You do not have permission to ${action} ${resource}.`
+                    message: action === 'view_job_history'
+                        ? 'You do not have permission to view job history.'
+                        : `You do not have permission to ${action} ${resource}.`
                 });
             }
             req.hrUser = data.user;
@@ -1317,7 +1328,7 @@ async function validateJobHistoryReferences(adminClient, employeeNo, record, act
     return { employee, failure: null };
 }
 
-app.get('/api/employees/:employeeNo/job-history', requireHRPermission('view', 'job history'), async (req, res) => {
+app.get('/api/employees/:employeeNo/job-history', requireHRPermission('view_job_history', 'job history'), async (req, res) => {
     const employeeNo = typeof req.params.employeeNo === 'string' ? req.params.employeeNo.trim() : '';
     if (!/^\d{5}$/.test(employeeNo)) {
         return res.status(400).json({ success: false, message: 'Provide a valid employee number.' });
@@ -1403,7 +1414,10 @@ app.get('/api/employees/:employeeNo/job-history', requireHRPermission('view', 'j
     }
 });
 
-app.post('/api/employees/:employeeNo/job-history', requireHRPermission('create', 'job history'), async (req, res) => {
+app.post('/api/employees/:employeeNo/job-history',
+    requireHRPermission('view_job_history', 'job history'),
+    requireHRPermission('create', 'job history'),
+    async (req, res) => {
     const employeeNo = typeof req.params.employeeNo === 'string' ? req.params.employeeNo.trim() : '';
     const record = parseJobHistoryInput(req.body);
     if (!/^\d{5}$/.test(employeeNo) || !record) {
@@ -1443,7 +1457,10 @@ app.post('/api/employees/:employeeNo/job-history', requireHRPermission('create',
     }
 });
 
-app.patch('/api/employees/:employeeNo/job-history/:jobCode/:effectiveDate', requireHRPermission('edit', 'job history'), async (req, res) => {
+app.patch('/api/employees/:employeeNo/job-history/:jobCode/:effectiveDate',
+    requireHRPermission('view_job_history', 'job history'),
+    requireHRPermission('edit', 'job history'),
+    async (req, res) => {
     const employeeNo = typeof req.params.employeeNo === 'string' ? req.params.employeeNo.trim() : '';
     const jobCode = typeof req.params.jobCode === 'string' ? req.params.jobCode.trim().toUpperCase() : '';
     const effectiveDate = req.params.effectiveDate;
@@ -1486,7 +1503,10 @@ app.patch('/api/employees/:employeeNo/job-history/:jobCode/:effectiveDate', requ
     }
 });
 
-app.delete('/api/employees/:employeeNo/job-history/:jobCode/:effectiveDate', requireHRPermission('delete', 'job history'), async (req, res) => {
+app.delete('/api/employees/:employeeNo/job-history/:jobCode/:effectiveDate',
+    requireHRPermission('view_job_history', 'job history'),
+    requireHRPermission('delete', 'job history'),
+    async (req, res) => {
     const employeeNo = typeof req.params.employeeNo === 'string' ? req.params.employeeNo.trim() : '';
     const jobCode = typeof req.params.jobCode === 'string' ? req.params.jobCode.trim().toUpperCase() : '';
     const effectiveDate = req.params.effectiveDate;
@@ -2404,7 +2424,8 @@ app.post('/api/modules/:module/authorize/:action', async (req, res) => {
     const token = getBearerToken(req);
     if (!token) return res.status(401).json({ success: false, message: 'Please sign in to continue.' });
     const { module, action } = req.params;
-    if (!permissionModules.includes(module) || !permissionActions.includes(action)) {
+    if (!permissionModules.includes(module) ||
+        (!permissionActions.includes(action) && !(module === 'hr' && action === 'view_job_history'))) {
         return res.status(404).json({ success: false, message: 'Module action not found.' });
     }
     try {
@@ -2412,22 +2433,17 @@ app.post('/api/modules/:module/authorize/:action', async (req, res) => {
         const { data, error } = await client.auth.getUser(token);
         if (error || !data.user) return res.status(401).json({ success: false, message: 'Your session has expired. Please sign in again.' });
         if (isBlocked(data.user) || isPending(data.user)) return res.status(403).json({ success: false, message: 'Account access is not active.' });
-        const { data, error } = await client.auth.getUser(accessToken);
-        if (error || !data.user) {
-            return res.status(401).json({ success: false, message: 'Your session has expired. Please sign in again.' });
-        }
-        if (isBlocked(data.user)) {
+        const hasPermission = normalizePermissions(data.user.app_metadata?.permissions)[module][action];
+        if (!hasPermission && !(action === 'view_job_history' && isAdmin(data.user))) {
             return res.status(403).json({
                 success: false,
-                message: 'Your account has been blocked. Contact an administrator.'
+                message: action === 'view_job_history'
+                    ? 'You do not have permission to view job history.'
+                    : `You do not have permission to ${action} this module.`
             });
-        }
-        if (!normalizePermissions(data.user.app_metadata?.permissions)[module][action]) {
-            return res.status(403).json({ success: false, message: `You do not have permission to ${action} this module.` });
         }
         return res.json({ success: true, module, action });
     } catch (error) {
-        return res.status(503).json({ success: false, message: 'Could not verify module permissions.' });
         console.error('MODULE ACTION AUTHORIZATION ERROR:', error.message);
         return res.status(503).json({ success: false, message: 'Could not verify module permissions. Please try again.' });
     }

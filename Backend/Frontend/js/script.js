@@ -77,6 +77,8 @@ const moduleDefinitions = [
   { id: 'reports', title: 'Reports', description: 'Reports workspace.' }
 ];
 const permissionActions = ['view', 'create', 'edit', 'delete'];
+const hrPermissionActions = [...permissionActions, 'view_job_history'];
+const permissionActionColumns = [...permissionActions, 'view_job_history'];
 const isLocalPreview = window.location.protocol === 'file:' ||
   ['localhost', '127.0.0.1'].includes(window.location.hostname);
 const apiBaseUrl = window.location.protocol === 'file:' ? 'http://localhost:3000' : window.location.origin;
@@ -1875,13 +1877,15 @@ function renderEmployees(total) {
         profileButton.textContent = 'Profile';
         actionGroup.append(profileButton);
       }
-      const historyButton = document.createElement('button');
-      historyButton.type = 'button';
-      historyButton.className = 'row-action';
-      historyButton.dataset.employeeAction = 'history';
-      historyButton.dataset.employeeNo = employee.employeeNo;
-      historyButton.textContent = 'History';
-      actionGroup.append(historyButton);
+      if (canViewJobHistory()) {
+        const historyButton = document.createElement('button');
+        historyButton.type = 'button';
+        historyButton.className = 'row-action';
+        historyButton.dataset.employeeAction = 'history';
+        historyButton.dataset.employeeNo = employee.employeeNo;
+        historyButton.textContent = 'History';
+        actionGroup.append(historyButton);
+      }
     }
     if (showingArchived && canManageHR('delete')) {
       const restoreButton = document.createElement('button');
@@ -2022,6 +2026,12 @@ function canManageHR(action) {
     hasModuleRight(currentUser, 'hr', action);
 }
 
+function canViewJobHistory() {
+  return currentUser?.role === 'Admin' ||
+    currentUser?.role === 'Superadmin' ||
+    hasModuleRight(currentUser, 'hr', 'view_job_history');
+}
+
 function openEmployeeProfile(employee) {
   employeeProfileRequestId += 1;
   document.querySelector('#employee-profile-employee-label').textContent =
@@ -2033,12 +2043,18 @@ function openEmployeeProfile(employee) {
   const status = document.querySelector('#employee-profile-status');
   status.className = `user-status ${employee.status === 'Active' ? 'active' : 'inactive'}`;
   status.textContent = employee.status;
-  document.querySelector('#employee-profile-timeline-count').textContent = 'Loading...';
+  const canViewHistory = canViewJobHistory();
+  document.querySelector('#employee-profile-timeline-section').hidden = !canViewHistory;
+  document.querySelector('#employee-profile-history-restricted').hidden = canViewHistory;
+  document.querySelector('#employee-profile-timeline-count').textContent =
+    canViewHistory ? 'Loading...' : '';
   document.querySelector('#employee-profile-job-timeline').replaceChildren();
   document.querySelector('#empty-employee-profile-timeline').hidden = true;
   clearMessage(employeeProfileMessage);
   employeeProfileDialog.showModal();
-  void loadEmployeeProfileTimeline(employee, employeeProfileRequestId);
+  if (canViewHistory) {
+    void loadEmployeeProfileTimeline(employee, employeeProfileRequestId);
+  }
 }
 
 async function loadEmployeeProfileTimeline(employee, requestId) {
@@ -2673,7 +2689,7 @@ function canAssignRights(user) {
 function createEmptyPermissions() {
   return Object.fromEntries(moduleDefinitions.map(({ id }) => [
     id,
-    Object.fromEntries(permissionActions.map((action) => [action, false]))
+    Object.fromEntries(permissionActionsFor(id).map((action) => [action, false]))
   ]));
 }
 
@@ -2682,7 +2698,7 @@ function createModulePermissions(enabled = {}) {
   Object.entries(enabled).forEach(([moduleId, actions]) => {
     if (permissions[moduleId]) {
       actions.forEach((action) => {
-        if (permissionActions.includes(action)) {
+        if (permissionActionsFor(moduleId).includes(action)) {
           permissions[moduleId][action] = true;
         }
       });
@@ -2700,7 +2716,7 @@ function normalizePermissions(value) {
     return normalized;
   }
   moduleDefinitions.forEach(({ id }) => {
-    permissionActions.forEach((action) => {
+    permissionActionsFor(id).forEach((action) => {
       normalized[id][action] = value[id]?.[action] === true;
     });
   });
@@ -2712,6 +2728,10 @@ function hasModuleRight(user, moduleId, action) {
     return true;
   }
   return normalizePermissions(user?.permissions)[moduleId]?.[action] === true;
+}
+
+function permissionActionsFor(moduleId) {
+  return moduleId === 'hr' ? hrPermissionActions : permissionActions;
 }
 
 function buildRightsMatrix() {
@@ -2730,13 +2750,21 @@ function buildRightsMatrix() {
     label.append(moduleToggle, document.createTextNode(title));
     moduleCell.append(label);
     row.append(moduleCell);
-    permissionActions.forEach((action) => {
+    permissionActionColumns.forEach((action) => {
       const cell = document.createElement('td');
+      if (!permissionActionsFor(id).includes(action)) {
+        cell.textContent = '—';
+        row.append(cell);
+        return;
+      }
       const checkbox = document.createElement('input');
       checkbox.type = 'checkbox';
       checkbox.dataset.module = id;
       checkbox.dataset.moduleAction = action;
-      checkbox.setAttribute('aria-label', `${title}: ${action}`);
+      checkbox.setAttribute(
+        'aria-label',
+        `${title}: ${action === 'view_job_history' ? 'View Job History' : action}`
+      );
       cell.append(checkbox);
       row.append(cell);
     });
@@ -2754,7 +2782,7 @@ function setAllRights(checked) {
 function readRightsMatrix() {
   const permissions = createEmptyPermissions();
   moduleDefinitions.forEach(({ id }) => {
-    permissionActions.forEach((action) => {
+    permissionActionsFor(id).forEach((action) => {
       permissions[id][action] = document.querySelector(
         `#rights-table-body [data-module="${id}"][data-module-action="${action}"]`
       ).checked;
@@ -2770,13 +2798,13 @@ function openRightsDialog(user) {
     `${user.fullName || user.email} · ${user.role}`;
   const permissions = normalizePermissions(user.permissions);
   moduleDefinitions.forEach(({ id }) => {
-    permissionActions.forEach((action) => {
+    permissionActionsFor(id).forEach((action) => {
       document.querySelector(
         `#rights-table-body [data-module="${id}"][data-module-action="${action}"]`
       ).checked = permissions[id][action];
     });
     const moduleToggle = document.querySelector(`[data-module-toggle="${id}"]`);
-    const actions = permissionActions.map((action) => permissions[id][action]);
+    const actions = permissionActionsFor(id).map((action) => permissions[id][action]);
     moduleToggle.checked = actions.every(Boolean);
     moduleToggle.indeterminate = actions.some(Boolean) && actions.some((enabled) => !enabled);
   });
