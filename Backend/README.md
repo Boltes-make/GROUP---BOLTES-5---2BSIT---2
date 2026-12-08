@@ -38,3 +38,5 @@ Apply `supabase/migrations/202612080002_soft_delete_customers.sql` in the Supaba
 ### Product list
 
 The Products page reads non-deleted rows from the existing `product` table. It supports searching product code and description, filtering by unit and status, and paginating results. The backend checks the signed-in user's `product.view` permission and uses the service role for database access; Admins and Superadmins bypass module permissions. No additional database migration is needed when the existing `product` table is present.
+
+Users with `product.create` can add products; users with `product.edit` can update a product's description, unit, and status. Product codes are unique and remain unchanged when editing because they are referenced by sales records. Product codes are limited to six alphanumeric characters, descriptions to 30 characters, units to `pc`, `ea`, `mtr`, `pkg`, or `ltr`, and statuses to Active or Inactive. Admins and Superadmins bypass module permissions.

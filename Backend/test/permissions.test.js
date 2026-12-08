@@ -318,6 +318,36 @@ require.cache[require.resolve('../src/config/supabaseAdmin')] = {
             }
             if (table === 'product') {
                 return {
+                    insert: (entry) => ({
+                        select: () => ({
+                            single: async () => {
+                                if (productRecords.some((product) => product.prodcode === entry.prodcode)) {
+                                    return {
+                                        data: null,
+                                        error: Object.assign(new Error('duplicate product code'), { code: '23505' })
+                                    };
+                                }
+                                const product = { ...structuredClone(entry), is_deleted: false };
+                                productRecords.push(product);
+                                return { data: structuredClone(product), error: null };
+                            }
+                        })
+                    }),
+                    update: (changes) => {
+                        const filters = {};
+                        const query = {
+                            eq: (field, value) => { filters[field] = value; return query; },
+                            select: () => query,
+                            maybeSingle: async () => {
+                                const product = productRecords.find((item) =>
+                                    Object.entries(filters).every(([field, value]) => item[field] === value)
+                                );
+                                if (product) Object.assign(product, structuredClone(changes));
+                                return { data: product ? structuredClone(product) : null, error: null };
+                            }
+                        };
+                        return query;
+                    },
                     select: () => {
                         const filters = {};
                         const query = {
@@ -455,6 +485,73 @@ test('product list requires product.view and supports search, unit, status, and 
 
     assert.equal((await request('/api/products?status=active%2Cstatus.eq.inactive', 'user')).status, 400);
     assert.equal((await request('/api/products?page=0', 'user')).status, 400);
+});
+
+test('product create and edit enforce permissions, validate fields, and preserve product codes', async () => {
+    const body = {
+        code: ' bd0004 ',
+        description: '  Test product  ',
+        unit: 'PC',
+        status: 'active'
+    };
+    users.get('user').app_metadata.permissions = rights();
+    users.get('pending').app_metadata.permissions = rights({ product: ['create', 'edit'] });
+    assert.equal((await request('/api/products', 'user', { method: 'POST', body })).status, 403);
+    assert.equal((await request('/api/products', 'pending', { method: 'POST', body })).status, 403);
+
+    users.get('user').app_metadata.permissions = rights({ product: ['create'] });
+    assert.equal((await request('/api/products', 'user', {
+        method: 'POST',
+        body: { ...body, code: 'TOO-LONG' }
+    })).status, 400);
+    assert.equal((await request('/api/products', 'user', {
+        method: 'POST',
+        body: { ...body, unit: 'box' }
+    })).status, 400);
+    assert.equal((await request('/api/products', 'user', {
+        method: 'POST',
+        body: { ...body, description: 'x'.repeat(31) }
+    })).status, 400);
+
+    const created = await request('/api/products', 'user', { method: 'POST', body });
+    assert.equal(created.status, 201);
+    assert.deepEqual(created.body.product, {
+        code: 'BD0004',
+        description: 'Test product',
+        unit: 'pc',
+        status: 'Active'
+    });
+    assert.equal((await request('/api/products', 'user', { method: 'POST', body })).status, 409);
+
+    const updateBody = { ...created.body.product, code: 'BD0004', description: 'Updated product', status: 'Inactive' };
+    assert.equal((await request('/api/products/BD0004', 'user', {
+        method: 'PATCH',
+        body: updateBody
+    })).status, 403);
+
+    users.get('user').app_metadata.permissions = rights({ product: ['edit'] });
+    const updated = await request('/api/products/BD0004', 'user', {
+        method: 'PATCH',
+        body: { ...updateBody, code: 'BD0005' }
+    });
+    assert.equal(updated.status, 400);
+
+    const successfulUpdate = await request('/api/products/BD0004', 'user', {
+        method: 'PATCH',
+        body: updateBody
+    });
+    assert.equal(successfulUpdate.status, 200);
+    assert.equal(successfulUpdate.body.product.code, 'BD0004');
+    assert.equal(successfulUpdate.body.product.description, 'Updated product');
+    assert.equal(successfulUpdate.body.product.status, 'Inactive');
+    assert.equal((await request('/api/products/INVALID', 'user', {
+        method: 'PATCH',
+        body: updateBody
+    })).status, 400);
+    assert.equal((await request('/api/products/ZZ9999', 'user', {
+        method: 'PATCH',
+        body: { ...updateBody, code: 'ZZ9999' }
+    })).status, 404);
 });
 
 test('registration creates a pending Supabase user without email; approval confirms and emails the user', async () => {
