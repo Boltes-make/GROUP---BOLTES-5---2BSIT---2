@@ -1,0 +1,49 @@
+Release Checklist and Demo Script (Sprint 4)
+
+- Repository: `Boltes-make/GROUP---BOLTES-5---2BSIT---2`
+- Task ID: `S4-SM-03` (Scrum Master — Release Checklist and Demo Script)
+- Sprint / Week: Sprint 4 (Weeks 7–8)
+- Status: Draft / Pre-Release
+
+---
+
+1. Pre-Release Checklist
+
+Code & Pull Requests
+- [ ] All planned Sprint 4 PRs are reviewed, approved, and merged into the target branch.
+- [ ] No leftover debug logs, temporary test scripts, or unverified changes in `Backend`, `database`, `scripts`, or UI files.
+- [ ] `.env.example` and setup instructions reflect any new configuration variables.
+
+Database & Audit Trail
+- [ ] Database migrations and seed/demo scripts run cleanly on a fresh database without errors.
+- [ ] Constraints, active views, indexes, and soft-delete / child-record checks are verified.
+- [ ] Role-based access control (RBAC) / per-action rights and `audit_log` / `audit_user()` recording work across affected flows.
+
+Testing & UI Quality
+- [ ] Sprint 4 acceptance test cases and permission matrix checks have passed.
+- [ ] Regression checks on Sprints 1–3 core flows are complete with no critical or blocking bugs open.
+- [ ] UI states (empty, loading, error, confirmation dialogs, and responsive views) match the design and usability review.
+
+Demo & Release Readiness
+- [ ] Demo environment is up, stable, and loaded with clean sample/demo accounts and data.
+- [ ] Backup/restore or reset steps are ready in case test data needs a clean state before presenting.
+- [ ] Presenter roles, screen flow, and fallback notes are assigned to team members.
+
+---
+
+2. Sprint 4 Demo Script
+
+Step 1: Intro & Sprint 4 Goal (1–2 mins)
+- State the Sprint 4 goal, completed scope across roles, and how it builds on Sprints 1–3.
+
+Step 2: Authentication, Roles & Permissions (2–3 mins)
+- Sign in with a test account and show role-based navigation and action visibility.
+- Demonstrate a restricted action or permission check to confirm unauthorized access is blocked and logged in `audit_log`.
+
+Step 3: Core Sprint 4 Workflows Walkthrough (4–6 mins)
+- Walk through the primary Sprint 4 features end-to-end (create/read/update/search/filter/soft-delete or module actions as applicable).
+- Highlight data validation, error handling, and database/audit reflection after changes.
+
+Step 4: Edge Cases, Regression & Wrap-Up (2–3 mins)
+- Show how edge cases (invalid input, blocked actions, or empty/error states) behave cleanly.
+- Summarize remaining items, known limitations/risks, and next steps for review/retrospective.
