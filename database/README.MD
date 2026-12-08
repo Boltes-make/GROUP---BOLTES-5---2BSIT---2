@@ -41,3 +41,5 @@ Optional database-backed audit test after migrations (requires `psql` on `PATH`)
 ```text
 psql "$env:DATABASE_URL" --set ON_ERROR_STOP=1 --file database/test/audit_user.test.sql
 ```
+
+For the Sprint 4 migration rebuild, backup, restore rehearsal, and release checklist, see [Sprint 4 DBA final review](./SPRINT4_DBA_FINAL_REVIEW.md).

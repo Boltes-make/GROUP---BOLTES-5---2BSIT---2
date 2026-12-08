@@ -5,7 +5,7 @@
   "main": "index.js",
   "scripts": {
     "test": "node --test database/test/*.test.js",
-    "test": "node --check database/migrate.js",
+    "db:check": "node --check database/migrate.js",
     "db:migrate": "node database/migrate.js"
   },
   "repository": {
