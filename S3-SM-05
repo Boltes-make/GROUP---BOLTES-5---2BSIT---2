@@ -1,0 +1,24 @@
+Sprint 3 Review and Retrospective Report: GROUP---BOLTES-5---2BSIT---2
+
+Overview
+- Sprint: Sprint 3 (Weeks 5–6 of the 8-week schedule)
+- Repository: GROUP---BOLTES-5---2BSIT---2
+- Target Branch: main
+- Focus: Sprint 3 deliverable check, testing/usability verification review, and team retrospective
+
+Sprint 3 Review
+- Completed Work: Reviewed testing, verification, usability checks, and carryover/defect updates completed during Sprint 3 (including Guide Module 5 and Sprint 3 stories S3-01 to S3-03).
+- Demonstrable / Verifiable Outcomes: Checked test results, migration/feature diffs, usability notes (aligned with USABILITY_REVIEW.md), and Pull Requests against Sprint 3 goals and Definition of Done.
+- Carryover / Incomplete Items: [List any remaining Sprint 3 items, open impediments, or PR review follow-ups moving to Sprint 4, or write "None — all planned Sprint 3 items are complete."]
+
+Sprint 3 Retrospective
+- What Went Well:
+  - Team members focused on verification, edge cases, and usability alignment before moving toward final sprint work.
+  - Addressing carryover items and reviewing Pull Requests against main helped keep changes organized and reliable.
+- What Could Be Improved:
+  - Resolving test environment, migration, or review blockers earlier in the sprint so final sign-off is not rushed.
+  - Keeping task notes, test outcomes, and PR summaries specific and up to date rather than relying on placeholders.
+- Action Items for Next Sprint (Sprint 4 — Release Readiness, Final Review & Guide Module 6):
+  - [Action 1: Resolve any Sprint 3 carryover items, open risks, or remaining PR comments early in Week 7.]
+  - [Action 2: Complete Guide Module 6 documentation, final sprint review/retrospective notes, and handover checks.]
+  - [Action 3: Keep branches synced with main, verify final diffs, and complete release readiness checks ahead of Week 8.]
