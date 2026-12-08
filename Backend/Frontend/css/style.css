@@ -582,6 +582,13 @@ input {
   align-items: start;
 }
 
+.department-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(160px, 210px);
+  gap: 12px;
+  align-items: start;
+}
+
 .customer-filter,
 .product-filter {
   min-height: 44px;
@@ -1049,13 +1056,15 @@ input {
   }
 
   .customer-controls,
-  .product-controls {
+  .product-controls,
+  .department-controls {
     grid-template-columns: 1fr;
     gap: 0;
   }
 
   .customer-filter,
-  .product-filter {
+  .product-filter,
+  #department-view-filter {
     width: 100%;
     margin-bottom: 15px;
   }
