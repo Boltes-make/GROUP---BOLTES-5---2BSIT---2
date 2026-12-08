@@ -28,6 +28,10 @@ const customerFormMessage = document.querySelector('#customer-form-message');
 const productDialog = document.querySelector('#product-dialog');
 const productForm = document.querySelector('#product-form');
 const productFormMessage = document.querySelector('#product-form-message');
+const priceHistoryDialog = document.querySelector('#price-history-dialog');
+const priceHistoryMessage = document.querySelector('#price-history-message');
+const priceEditorForm = document.querySelector('#price-editor-form');
+const priceFormMessage = document.querySelector('#price-form-message');
 const loginButton = document.querySelector('#login-button');
 const registerButton = document.querySelector('#submit-button');
 const resetRequestButton = document.querySelector('#reset-request-button');
@@ -37,6 +41,7 @@ const logoutButton = document.querySelector('#logout-button');
 const saveUserButton = document.querySelector('#save-user-button');
 const saveCustomerButton = document.querySelector('#save-customer-button');
 const saveProductButton = document.querySelector('#save-product-button');
+const savePriceButton = document.querySelector('#save-price-button');
 const storageKey = 'hope-community-session';
 const moduleDefinitions = [
   { id: 'customer', title: 'Customer', description: 'Customer workspace.' },
@@ -53,6 +58,8 @@ let currentUser = null;
 let users = [];
 let customers = [];
 let products = [];
+let priceHistory = [];
+let selectedPriceProduct = null;
 let customerPage = 1;
 const customerPageSize = 25;
 let productPage = 1;
@@ -61,6 +68,7 @@ let customerSearchTimer = null;
 let customerRequestId = 0;
 let productSearchTimer = null;
 let productRequestId = 0;
+let priceHistoryRequestId = 0;
 let sessionRefreshPromise = null;
 let pendingResetEmail = '';
 let otpResendTimer = null;
@@ -188,6 +196,91 @@ document.querySelector('#product-next-page').addEventListener('click', () => {
 });
 document.querySelector('#add-product-button').addEventListener('click', () => openProductEditor());
 document.querySelector('#cancel-product-button').addEventListener('click', closeProductEditor);
+document.querySelector('#add-price-button').addEventListener('click', () => openPriceEditor());
+document.querySelector('#cancel-price-editor-button').addEventListener('click', closePriceEditor);
+document.querySelector('#close-price-history-button').addEventListener('click', () => priceHistoryDialog.close());
+priceHistoryDialog.addEventListener('close', () => {
+  priceHistoryRequestId += 1;
+  selectedPriceProduct = null;
+  priceHistory = [];
+  closePriceEditor();
+  document.querySelector('#price-history-count').textContent = '';
+  document.querySelector('#add-price-button').hidden = true;
+  document.querySelector('#price-history-table-body').replaceChildren();
+  clearMessage(priceHistoryMessage);
+});
+priceEditorForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  clearMessage(priceFormMessage);
+  if (!selectedPriceProduct) {
+    showMessage(priceFormMessage, 'error', 'Select a product before editing its price history.');
+    return;
+  }
+
+  const formData = new FormData(priceEditorForm);
+  const originalDate = priceEditorForm.dataset.effectiveDate;
+  const isEditing = Boolean(originalDate);
+  const body = {
+    effectiveDate: formData.get('effectiveDate'),
+    unitPrice: Number(formData.get('unitPrice'))
+  };
+  const productCode = encodeURIComponent(selectedPriceProduct.code);
+  setButtonBusy(savePriceButton, true, isEditing ? 'Saving changes...' : 'Adding price...');
+
+  try {
+    await apiRequest(
+      isEditing
+        ? `/api/products/${productCode}/prices/${encodeURIComponent(originalDate)}`
+        : `/api/products/${productCode}/prices`,
+      {
+        method: isEditing ? 'PATCH' : 'POST',
+        accessToken: readSession()?.accessToken,
+        body
+      }
+    );
+
+    closePriceEditor();
+    const loaded = await loadPriceHistory();
+    if (loaded) {
+      showMessage(priceHistoryMessage, 'success', isEditing ? 'Price updated.' : 'Price added.');
+    }
+  } catch (error) {
+    showMessage(priceFormMessage, 'error', error.message);
+  } finally {
+    setButtonBusy(savePriceButton, false, isEditing ? 'Save Changes' : 'Add Price');
+  }
+});
+document.querySelector('#price-history-table-body').addEventListener('click', async (event) => {
+  const button = event.target.closest('[data-price-action]');
+  if (!button || !selectedPriceProduct) {
+    return;
+  }
+  const price = priceHistory.find((item) => item.effectiveDate === button.dataset.effectiveDate);
+  if (!price) {
+    return;
+  }
+  if (button.dataset.priceAction === 'edit') {
+    openPriceEditor(price);
+    return;
+  }
+  if (button.dataset.priceAction !== 'delete' ||
+      !window.confirm(`Delete the price effective ${price.effectiveDate} for ${selectedPriceProduct.code}? The record will be retained for audit.`)) {
+    return;
+  }
+
+  try {
+    await apiRequest(
+      `/api/products/${encodeURIComponent(selectedPriceProduct.code)}/prices/${encodeURIComponent(price.effectiveDate)}`,
+      { method: 'DELETE', accessToken: readSession()?.accessToken }
+    );
+    const loaded = await loadPriceHistory();
+    if (loaded) {
+      showMessage(priceHistoryMessage, 'success', 'Price deleted.');
+    }
+  } catch (error) {
+    showMessage(priceHistoryMessage, 'error', error.message);
+  }
+});
 document.querySelector('#products-table-body').addEventListener('click', async (event) => {
   const button = event.target.closest('[data-product-action]');
   if (!button) {
@@ -195,6 +288,10 @@ document.querySelector('#products-table-body').addEventListener('click', async (
   }
   const product = products.find((item) => item.code === button.dataset.productCode);
   if (!product) {
+    return;
+  }
+  if (button.dataset.productAction === 'prices') {
+    openPriceHistory(product);
     return;
   }
   if (button.dataset.productAction === 'edit') {
@@ -979,6 +1076,15 @@ function renderProducts(total) {
     const actionsCell = document.createElement('td');
     const actionGroup = document.createElement('div');
     actionGroup.className = 'row-actions';
+    if (!showingDeleted) {
+      const pricesButton = document.createElement('button');
+      pricesButton.type = 'button';
+      pricesButton.className = 'row-action';
+      pricesButton.dataset.productAction = 'prices';
+      pricesButton.dataset.productCode = product.code;
+      pricesButton.textContent = 'Price History';
+      actionGroup.append(pricesButton);
+    }
     if (showingDeleted && canManageProduct('delete')) {
       const restoreButton = document.createElement('button');
       restoreButton.type = 'button';
@@ -1106,6 +1212,121 @@ function canManageProduct(action) {
   return currentUser?.role === 'Admin' ||
     currentUser?.role === 'Superadmin' ||
     hasModuleRight(currentUser, 'product', action);
+}
+
+function openPriceHistory(product) {
+  selectedPriceProduct = product;
+  priceHistory = [];
+  document.querySelector('#price-history-product-label').textContent =
+    `${product.code} - ${product.description}`;
+  document.querySelector('#price-history-count').textContent = 'Loading...';
+  document.querySelector('#add-price-button').hidden = !canManageProduct('create');
+  clearMessage(priceHistoryMessage);
+  closePriceEditor();
+  document.querySelector('#price-history-table-body').replaceChildren();
+  document.querySelector('#empty-price-history').hidden = true;
+  priceHistoryDialog.showModal();
+  void loadPriceHistory();
+}
+
+async function loadPriceHistory() {
+  if (!selectedPriceProduct) {
+    return false;
+  }
+
+  const requestId = ++priceHistoryRequestId;
+  const productCode = selectedPriceProduct.code;
+  clearMessage(priceHistoryMessage);
+  document.querySelector('#price-history-count').textContent = 'Loading...';
+  try {
+    const result = await apiRequest(
+      `/api/products/${encodeURIComponent(productCode)}/prices`,
+      { accessToken: readSession()?.accessToken }
+    );
+    if (requestId !== priceHistoryRequestId) {
+      return false;
+    }
+    if (!Array.isArray(result.prices)) {
+      throw new Error('Could not load price history. Please try again.');
+    }
+    priceHistory = result.prices;
+    renderPriceHistory();
+    document.querySelector('#price-history-count').textContent =
+      `${priceHistory.length} ${priceHistory.length === 1 ? 'record' : 'records'}`;
+    return true;
+  } catch (error) {
+    if (requestId !== priceHistoryRequestId) {
+      return false;
+    }
+    priceHistory = [];
+    renderPriceHistory();
+    document.querySelector('#price-history-count').textContent = '0 records';
+    showMessage(priceHistoryMessage, 'error', error.message);
+    return false;
+  }
+}
+
+function renderPriceHistory() {
+  const tableBody = document.querySelector('#price-history-table-body');
+  tableBody.replaceChildren();
+
+  priceHistory.forEach((price) => {
+    const row = document.createElement('tr');
+    appendTextCell(row, price.effectiveDate);
+    appendTextCell(row, `PHP ${Number(price.unitPrice).toFixed(2)}`);
+    const actionsCell = document.createElement('td');
+    const actionGroup = document.createElement('div');
+    actionGroup.className = 'row-actions';
+    if (canManageProduct('edit')) {
+      const editButton = document.createElement('button');
+      editButton.type = 'button';
+      editButton.className = 'row-action';
+      editButton.dataset.priceAction = 'edit';
+      editButton.dataset.effectiveDate = price.effectiveDate;
+      editButton.textContent = 'Edit';
+      actionGroup.append(editButton);
+    }
+    if (canManageProduct('delete')) {
+      const deleteButton = document.createElement('button');
+      deleteButton.type = 'button';
+      deleteButton.className = 'row-action';
+      deleteButton.dataset.priceAction = 'delete';
+      deleteButton.dataset.effectiveDate = price.effectiveDate;
+      deleteButton.textContent = 'Delete';
+      actionGroup.append(deleteButton);
+    }
+    if (!actionGroup.childElementCount) {
+      actionGroup.textContent = '—';
+    }
+    actionsCell.append(actionGroup);
+    row.append(actionsCell);
+    tableBody.append(row);
+  });
+
+  document.querySelector('#add-price-button').hidden = !canManageProduct('create');
+  document.querySelector('#empty-price-history').hidden = priceHistory.length !== 0;
+}
+
+function openPriceEditor(price = null) {
+  priceEditorForm.reset();
+  clearMessage(priceFormMessage);
+  const isEditing = Boolean(price);
+  priceEditorForm.dataset.effectiveDate = price?.effectiveDate || '';
+  document.querySelector('#price-editor-title').textContent = isEditing ? 'Edit Price' : 'Add Price';
+  document.querySelector('#price-editor-label').textContent = isEditing ? 'UPDATE PRICE' : 'PRICE DETAILS';
+  document.querySelector('#price-effective-date').value = price?.effectiveDate || '';
+  document.querySelector('#price-unit-price').value = price ? Number(price.unitPrice).toFixed(2) : '';
+  setButtonBusy(savePriceButton, false, isEditing ? 'Save Changes' : 'Add Price');
+  priceEditorForm.hidden = false;
+  document.querySelector('#price-effective-date').focus();
+}
+
+function closePriceEditor() {
+  priceEditorForm.reset();
+  priceEditorForm.dataset.effectiveDate = '';
+  priceEditorForm.hidden = true;
+  clearMessage(priceFormMessage);
+  setButtonBusy(savePriceButton, false, 'Add Price');
 }
 
 function openProductEditor(product = null) {

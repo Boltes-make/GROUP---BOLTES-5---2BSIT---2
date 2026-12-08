@@ -467,6 +467,56 @@
         </form>
       </dialog>
 
+      <dialog class="rights-dialog price-history-dialog" id="price-history-dialog" aria-labelledby="price-history-dialog-title">
+        <div class="card-heading">
+          <span class="section-label">PRODUCT PRICING</span>
+          <h2 id="price-history-dialog-title">Price History</h2>
+          <p class="card-note" id="price-history-product-label"></p>
+        </div>
+        <div class="user-list-heading">
+          <h2>Price records</h2>
+          <span id="price-history-count" aria-live="polite"></span>
+          <button class="row-action" id="add-price-button" type="button" hidden>+ Add Price</button>
+        </div>
+        <p class="form-message" id="price-history-message" role="status" aria-live="polite" hidden></p>
+        <div class="table-scroll">
+          <table class="user-table">
+            <thead>
+              <tr>
+                <th scope="col">Effective date</th>
+                <th scope="col">Unit price</th>
+                <th scope="col">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="price-history-table-body"></tbody>
+          </table>
+          <p class="empty-users" id="empty-price-history" hidden>No price history found.</p>
+        </div>
+        <p class="card-note price-history-note">Each product can have one price record per effective date. Deleted records are retained for audit.</p>
+        <form class="price-editor" id="price-editor-form" hidden>
+          <div class="card-heading">
+            <span class="section-label" id="price-editor-label">PRICE DETAILS</span>
+            <h2 id="price-editor-title">Add Price</h2>
+          </div>
+          <div class="field">
+            <label for="price-effective-date">Effective date</label>
+            <input id="price-effective-date" name="effectiveDate" type="date" required>
+          </div>
+          <div class="field">
+            <label for="price-unit-price">Unit price</label>
+            <input id="price-unit-price" name="unitPrice" type="number" min="0.01" max="99999999.99" step="0.01" required>
+          </div>
+          <p class="form-message" id="price-form-message" role="status" aria-live="polite" hidden></p>
+          <div class="editor-actions">
+            <button class="submit-button" id="save-price-button" type="submit"><span>Add Price</span></button>
+            <button class="secondary-button" id="cancel-price-editor-button" type="button">Cancel</button>
+          </div>
+        </form>
+        <div class="editor-actions price-history-close">
+          <button class="secondary-button" id="close-price-history-button" type="button">Close</button>
+        </div>
+      </dialog>
+
       <footer class="page-footer">
         <span>© 2026 HOPE Community</span>
         <span>Made for people, built for community.</span>
