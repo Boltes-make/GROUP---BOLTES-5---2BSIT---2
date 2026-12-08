@@ -34,6 +34,7 @@ node database/migrate.js --adopt-existing-core
 ```
 
 This explicit option is not a general bypass. It validates the existing core tables, required columns, primary keys, foreign keys, and audit-log shape before recording the initial schema as the baseline. Migration `02_upgrade_legacy_core.sql` then adds or reconciles status, soft-delete, stamp, active-view, and audit-trigger behavior. Stop if validation or any migration fails; do not mark migrations as applied manually.
+The migration runner loads `.env.local` and `.env`, uses TLS by default, and serializes concurrent runs. The first migration is a baseline for an empty database. If HOPE application tables already exist without the baseline recorded in `public.schema_migrations`, the runner refuses to proceed. Do not mark an existing schema as migrated without reviewing its tables, constraints, sample data, and audit triggers; prepare a separate baseline/adoption migration and validate it against a backup or non-production project first.
 
 Optional database-backed audit test after migrations (requires `psql` on `PATH`):
 
