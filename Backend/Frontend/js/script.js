@@ -49,6 +49,10 @@ const saleDetailsDialog = document.querySelector('#sale-details-dialog');
 const saleDetailsMessage = document.querySelector('#sale-details-message');
 const saleItemForm = document.querySelector('#sale-item-form');
 const saleItemFormMessage = document.querySelector('#sale-item-form-message');
+const salePaymentsDialog = document.querySelector('#sale-payments-dialog');
+const salePaymentsMessage = document.querySelector('#sale-payments-message');
+const salePaymentForm = document.querySelector('#sale-payment-form');
+const salePaymentFormMessage = document.querySelector('#sale-payment-form-message');
 const productDialog = document.querySelector('#product-dialog');
 const productForm = document.querySelector('#product-form');
 const productFormMessage = document.querySelector('#product-form-message');
@@ -73,6 +77,7 @@ const saveCustomerButton = document.querySelector('#save-customer-button');
 const saveProductButton = document.querySelector('#save-product-button');
 const saveSaleButton = document.querySelector('#save-sale-button');
 const saveSaleItemButton = document.querySelector('#save-sale-item-button');
+const saveSalePaymentButton = document.querySelector('#save-sale-payment-button');
 const saveDepartmentButton = document.querySelector('#save-department-button');
 const saveJobButton = document.querySelector('#save-job-button');
 const saveEmployeeButton = document.querySelector('#save-employee-button');
@@ -100,6 +105,8 @@ let sales = [];
 let saleDetailItems = [];
 let saleDetailProducts = [];
 let selectedSaleDetails = null;
+let selectedPaymentsSale = null;
+let salePaymentSummary = null;
 let departments = [];
 let jobs = [];
 let employees = [];
@@ -130,6 +137,7 @@ let salesSearchTimer = null;
 let salesRequestId = 0;
 let saleOptionsRequestId = 0;
 let saleDetailsRequestId = 0;
+let salePaymentsRequestId = 0;
 let departmentSearchTimer = null;
 let departmentRequestId = 0;
 let jobSearchTimer = null;
@@ -323,14 +331,69 @@ saleDetailsDialog.addEventListener('close', () => {
   closeSaleItemEditor();
   clearMessage(saleDetailsMessage);
 });
+document.querySelector('#close-sale-payments-button').addEventListener('click', () => {
+  salePaymentsDialog.close();
+});
+document.querySelector('#add-sale-payment-button').addEventListener('click', openSalePaymentEditor);
+document.querySelector('#cancel-sale-payment-button').addEventListener('click', closeSalePaymentEditor);
+salePaymentForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  clearMessage(salePaymentFormMessage);
+  if (!selectedPaymentsSale || !salePaymentSummary) {
+    return;
+  }
+  const formData = new FormData(salePaymentForm);
+  const body = {
+    paymentDate: formData.get('paymentDate'),
+    amount: formData.get('amount')
+  };
+  setButtonBusy(saveSalePaymentButton, true, 'Recording payment...');
+
+  let result;
+  try {
+    result = await apiRequest(
+      `/api/sales/${encodeURIComponent(selectedPaymentsSale.transactionNo)}/payments`,
+      {
+        method: 'POST',
+        accessToken: readSession()?.accessToken,
+        body
+      }
+    );
+  } catch (error) {
+    if (error.message === 'Payment exceeds the outstanding balance.') {
+      closeSalePaymentEditor();
+      showMessage(salePaymentsMessage, 'error', error.message);
+      void loadSalePayments(true);
+    } else {
+      showMessage(salePaymentFormMessage, 'error', error.message);
+    }
+    return;
+  } finally {
+    setButtonBusy(saveSalePaymentButton, false, 'Record Payment');
+  }
+
+  closeSalePaymentEditor();
+  showMessage(salePaymentsMessage, 'success', `Payment ${result.payment.receiptNo} recorded.`);
+  void loadSalePayments(true);
+});
+salePaymentsDialog.addEventListener('close', () => {
+  salePaymentsRequestId += 1;
+  selectedPaymentsSale = null;
+  salePaymentSummary = null;
+  closeSalePaymentEditor();
+  clearMessage(salePaymentsMessage);
+});
 document.querySelector('#sales-table-body').addEventListener('click', (event) => {
-  const button = event.target.closest('[data-sale-action="details"]');
+  const button = event.target.closest('[data-sale-action]');
   if (!button) {
     return;
   }
   const sale = sales.find((record) => record.transactionNo === button.dataset.transactionNo);
-  if (sale) {
+  if (sale && button.dataset.saleAction === 'details') {
     void openSaleDetails(sale);
+  }
+  if (sale && button.dataset.saleAction === 'payments') {
+    void openSalePayments(sale);
   }
 });
 document.querySelector('#sales-search').addEventListener('input', () => {
@@ -1923,7 +1986,14 @@ function renderSales(total) {
     detailsButton.dataset.saleAction = 'details';
     detailsButton.dataset.transactionNo = sale.transactionNo;
     detailsButton.textContent = 'Items';
+    const paymentsButton = document.createElement('button');
+    paymentsButton.type = 'button';
+    paymentsButton.className = 'row-action';
+    paymentsButton.dataset.saleAction = 'payments';
+    paymentsButton.dataset.transactionNo = sale.transactionNo;
+    paymentsButton.textContent = 'Payments';
     actions.append(detailsButton);
+    actions.append(paymentsButton);
     actionsCell.append(actions);
     row.append(actionsCell);
     tableBody.append(row);
@@ -1938,6 +2008,128 @@ function renderSales(total) {
   document.querySelector('#sales-previous-page').disabled = salesPage <= 1;
   document.querySelector('#sales-next-page').disabled = salesPage >= pageCount;
   document.querySelector('#sales-page-label').textContent = `Page ${salesPage} of ${pageCount}`;
+}
+
+function localDateInputValue() {
+  const today = new Date();
+  const offset = today.getTimezoneOffset();
+  return new Date(today.getTime() - offset * 60000).toISOString().slice(0, 10);
+}
+
+async function openSalePayments(sale) {
+  if (salePaymentsDialog.open) {
+    return;
+  }
+  selectedPaymentsSale = sale;
+  salePaymentSummary = null;
+  clearMessage(salePaymentsMessage);
+  closeSalePaymentEditor();
+  document.querySelector('#sale-payments-dialog-title').textContent = `Payments - ${sale.transactionNo}`;
+  document.querySelector('#sale-payments-sale-label').textContent =
+    `Sale date: ${sale.saleDate || 'Unavailable'}`;
+  document.querySelector('#sale-payment-total').textContent = '—';
+  document.querySelector('#sale-payment-paid').textContent = '—';
+  document.querySelector('#sale-payment-balance').textContent = '—';
+  document.querySelector('#sale-payments-table-body').replaceChildren();
+  document.querySelector('#empty-sale-payments').hidden = true;
+  const addPaymentButton = document.querySelector('#add-sale-payment-button');
+  addPaymentButton.hidden = !canManageSales('create');
+  addPaymentButton.disabled = true;
+  addPaymentButton.textContent = 'Loading payments...';
+  salePaymentsDialog.showModal();
+  await loadSalePayments();
+}
+
+async function loadSalePayments(preserveMessage = false) {
+  if (!selectedPaymentsSale || !salePaymentsDialog.open) {
+    return;
+  }
+  const requestId = ++salePaymentsRequestId;
+  if (!preserveMessage) {
+    clearMessage(salePaymentsMessage);
+  }
+  document.querySelector('#add-sale-payment-button').disabled = true;
+  document.querySelector('#sale-payments-sale-label').textContent = 'Loading sale payments...';
+  document.querySelector('#sale-payments-table-body').replaceChildren();
+  document.querySelector('#empty-sale-payments').hidden = true;
+  try {
+    const result = await apiRequest(
+      `/api/sales/${encodeURIComponent(selectedPaymentsSale.transactionNo)}/payments`,
+      { accessToken: readSession()?.accessToken }
+    );
+    if (requestId !== salePaymentsRequestId || !salePaymentsDialog.open) {
+      return;
+    }
+    salePaymentSummary = result.summary;
+    renderSalePayments();
+  } catch (error) {
+    if (requestId !== salePaymentsRequestId || !salePaymentsDialog.open) {
+      return;
+    }
+    salePaymentSummary = null;
+    renderSalePayments();
+    showMessage(salePaymentsMessage, 'error', error.message);
+  }
+}
+
+function renderSalePayments() {
+  const summary = salePaymentSummary;
+  document.querySelector('#sale-payments-sale-label').textContent =
+    `Sale date: ${summary?.saleDate || selectedPaymentsSale?.saleDate || 'Unavailable'}`;
+  document.querySelector('#sale-payment-total').textContent =
+    summary ? formatCurrency(summary.saleTotal) : '—';
+  document.querySelector('#sale-payment-paid').textContent =
+    summary ? formatCurrency(summary.totalPaid) : '—';
+  document.querySelector('#sale-payment-balance').textContent =
+    summary ? formatCurrency(summary.balance) : '—';
+
+  const tableBody = document.querySelector('#sale-payments-table-body');
+  tableBody.replaceChildren();
+  (summary?.payments || []).forEach((payment) => {
+    const row = document.createElement('tr');
+    appendTextCell(row, payment.receiptNo);
+    appendTextCell(row, payment.paymentDate);
+    appendTextCell(row, formatCurrency(payment.amount));
+    tableBody.append(row);
+  });
+  document.querySelector('#empty-sale-payments').hidden = !summary || summary.payments.length !== 0;
+  const addPaymentButton = document.querySelector('#add-sale-payment-button');
+  addPaymentButton.hidden = !canManageSales('create');
+  addPaymentButton.disabled = !summary || summary.saleTotal <= 0 || summary.balance <= 0;
+  if (!summary) {
+    addPaymentButton.textContent = 'Payments unavailable';
+  } else if (summary.saleTotal <= 0) {
+    addPaymentButton.textContent = 'No sale items';
+  } else if (summary.balance <= 0) {
+    addPaymentButton.textContent = summary.overpaid > 0 ? 'Overpaid' : 'Paid in Full';
+  } else {
+    addPaymentButton.textContent = '+ Record Payment';
+  }
+}
+
+function openSalePaymentEditor() {
+  if (!selectedPaymentsSale || !salePaymentSummary || salePaymentSummary.balance <= 0) {
+    return;
+  }
+  salePaymentForm.reset();
+  clearMessage(salePaymentFormMessage);
+  document.querySelector('#sale-payment-date').value = localDateInputValue();
+  const amountLimit = Math.min(salePaymentSummary.balance, 99999999.99);
+  const amountInput = document.querySelector('#sale-payment-amount');
+  amountInput.max = amountLimit.toFixed(2);
+  amountInput.value = amountLimit.toFixed(2);
+  setButtonBusy(saveSalePaymentButton, false, 'Record Payment');
+  salePaymentForm.hidden = false;
+  salePaymentForm.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+function closeSalePaymentEditor() {
+  if (!salePaymentForm) {
+    return;
+  }
+  salePaymentForm.hidden = true;
+  salePaymentForm.reset();
+  clearMessage(salePaymentFormMessage);
 }
 
 async function openSaleDetails(sale) {
@@ -3321,6 +3513,11 @@ function appendTextCell(row, value) {
 function formatUnitPrice(value) {
   const price = Number(value);
   return Number.isFinite(price) && price > 0 ? `PHP ${price.toFixed(2)}` : 'Not set';
+}
+
+function formatCurrency(value) {
+  const amount = Number(value);
+  return Number.isFinite(amount) ? `PHP ${amount.toFixed(2)}` : '—';
 }
 
 function createUserAction(label, action, user, disabled = false) {

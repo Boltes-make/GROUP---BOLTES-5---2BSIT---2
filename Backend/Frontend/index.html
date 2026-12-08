@@ -865,6 +865,58 @@
         </form>
       </dialog>
 
+      <dialog class="rights-dialog sale-payments-dialog" id="sale-payments-dialog"
+        aria-labelledby="sale-payments-dialog-title">
+        <div class="card-heading">
+          <span class="section-label">SALES</span>
+          <h2 id="sale-payments-dialog-title">Sale Payments</h2>
+          <p class="card-note" id="sale-payments-sale-label"></p>
+        </div>
+        <dl class="payment-summary">
+          <div><dt>Sale total</dt><dd id="sale-payment-total">—</dd></div>
+          <div><dt>Paid</dt><dd id="sale-payment-paid">—</dd></div>
+          <div><dt>Balance</dt><dd id="sale-payment-balance">—</dd></div>
+        </dl>
+        <p class="form-message" id="sale-payments-message" role="status" aria-live="polite" hidden></p>
+        <div class="table-scroll">
+          <table class="user-table sale-payment-table">
+            <thead>
+              <tr>
+                <th scope="col">Receipt no.</th>
+                <th scope="col">Payment date</th>
+                <th scope="col">Amount</th>
+              </tr>
+            </thead>
+            <tbody id="sale-payments-table-body"></tbody>
+          </table>
+          <p class="empty-users" id="empty-sale-payments" hidden>No payments recorded yet.</p>
+        </div>
+        <div class="editor-actions sale-details-actions">
+          <button class="submit-button" id="add-sale-payment-button" type="button" hidden>+ Record Payment</button>
+          <button class="secondary-button" id="close-sale-payments-button" type="button">Close</button>
+        </div>
+        <form class="sale-item-editor" id="sale-payment-form" hidden>
+          <div class="card-heading">
+            <span class="section-label">PAYMENT</span>
+            <h3>Record Payment</h3>
+          </div>
+          <div class="field">
+            <label for="sale-payment-date">Payment date</label>
+            <input id="sale-payment-date" name="paymentDate" type="date" required>
+          </div>
+          <div class="field">
+            <label for="sale-payment-amount">Amount</label>
+            <input id="sale-payment-amount" name="amount" type="number" min="0.01"
+              max="99999999.99" step="0.01" required>
+          </div>
+          <p class="form-message" id="sale-payment-form-message" role="status" aria-live="polite" hidden></p>
+          <div class="editor-actions">
+            <button class="submit-button" id="save-sale-payment-button" type="submit"><span>Record Payment</span></button>
+            <button class="secondary-button" id="cancel-sale-payment-button" type="button">Cancel</button>
+          </div>
+        </form>
+      </dialog>
+
       <dialog class="rights-dialog customer-dialog product-dialog" id="product-dialog" aria-labelledby="product-dialog-title">
         <form id="product-form">
           <div class="card-heading">
