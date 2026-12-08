@@ -430,22 +430,34 @@ require.cache[require.resolve('../src/config/supabaseAdmin')] = {
                         return query;
                     },
                     select: () => {
-                        const filters = {};
-                        let orderField = null;
-                        let ascending = true;
+                        const predicates = [];
+                        const orderFields = [];
                         const query = {
-                            eq: (field, value) => { filters[field] = value; return query; },
+                            eq: (field, value) => {
+                                predicates.push((price) => price[field] === value);
+                                return query;
+                            },
+                            in: (field, values) => {
+                                predicates.push((price) => values.includes(price[field]));
+                                return query;
+                            },
+                            lte: (field, value) => {
+                                predicates.push((price) => price[field] <= value);
+                                return query;
+                            },
                             order: (field, options = {}) => {
-                                orderField = field;
-                                ascending = options.ascending !== false;
+                                orderFields.push({ field, ascending: options.ascending !== false });
                                 return query;
                             },
                             range: async (start, end) => {
                                 const rows = priceHistoryRecords
-                                    .filter((price) => Object.entries(filters).every(([field, value]) => price[field] === value))
+                                    .filter((price) => predicates.every((predicate) => predicate(price)))
                                     .sort((left, right) => {
-                                        const result = String(left[orderField]).localeCompare(String(right[orderField]));
-                                        return ascending ? result : -result;
+                                        for (const { field, ascending } of orderFields) {
+                                            const result = String(left[field]).localeCompare(String(right[field]));
+                                            if (result) return ascending ? result : -result;
+                                        }
+                                        return 0;
                                     })
                                     .slice(start, end + 1);
                                 return { data: structuredClone(rows), error: null };
@@ -584,6 +596,36 @@ test('product list requires product.view and supports search, unit, status, and 
     assert.equal((await request('/api/products?page=0', 'user')).status, 400);
     assert.equal((await request('/api/products?deleted=maybe', 'user')).status, 400);
     users.get('user').app_metadata.permissions = rights({ product: ['view'] });
+});
+
+test('product list displays the latest active price effective today or earlier', async () => {
+    const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+    const today = new Date().toISOString().slice(0, 10);
+    const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+    const addedRecords = [
+        { prodcode: 'AD0001', effdate: yesterday, unitprice: 170, is_deleted: false },
+        { prodcode: 'AD0001', effdate: today, unitprice: 999, is_deleted: true },
+        { prodcode: 'AD0001', effdate: tomorrow, unitprice: 250, is_deleted: false }
+    ];
+    priceHistoryRecords.push(...addedRecords);
+
+    try {
+        users.get('user').app_metadata.permissions = rights({ product: ['view'] });
+        const result = await request('/api/products', 'user');
+        assert.equal(result.status, 200);
+        const currentProduct = result.body.products.find((product) => product.code === 'AD0001');
+        const productWithoutHistory = result.body.products.find((product) => product.code === 'AK0001');
+        assert.equal(currentProduct.currentPrice, 170);
+        assert.equal(currentProduct.currentPriceEffectiveDate, yesterday);
+        assert.equal(productWithoutHistory.currentPrice, null);
+        assert.equal(productWithoutHistory.currentPriceEffectiveDate, null);
+    } finally {
+        for (const record of addedRecords) {
+            const index = priceHistoryRecords.indexOf(record);
+            if (index >= 0) priceHistoryRecords.splice(index, 1);
+        }
+        users.get('user').app_metadata.permissions = rights();
+    }
 });
 
 test('product create and edit enforce permissions, validate fields, and preserve product codes', async () => {
