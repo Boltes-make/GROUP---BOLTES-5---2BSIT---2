@@ -3,17 +3,30 @@
 ## Run locally
 
 1. Configure `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` in the project-root `.env.local` or `.env` file. `SUPABASE_URL` must be the project root (for example `https://your-project.supabase.co`), not a URL ending in `/rest/v1`.
-2. From this directory, install dependencies and start the backend:
+2. Set `SUPERADMIN_EMAILS` to the email address(es) that should have Superadmin access. Set `ADMIN_EMAILS` for Admin accounts. Separate multiple addresses with commas. These must be real Supabase Auth users; role access is not available through a demo or password-free login.
+3. Create each initial administrator account in the Supabase Dashboard under Authentication > Users, using the configured email address and a secure password. Do not register these addresses through the public registration form. Sign in with that account to manage users. If `SUPERADMIN_EMAILS` is not set, the first address in `ADMIN_EMAILS` is used as the bootstrap Superadmin.
+4. From this directory, install dependencies and start the backend:
 
    ```sh
    npm install
    npm start
    ```
 
-3. Open `http://localhost:3000`. The backend serves the frontend and API from the same origin. Check that the backend is responding at `http://localhost:3000/api/health`.
+5. Open `http://localhost:3000`. The backend serves the frontend and API from the same origin. Check that the backend is responding at `http://localhost:3000/api/health`.
 
-If you use VS Code Live Server instead, keep the backend running on port 3000 while using the preview.
+Users register into Supabase Auth with the `pending` status and wait for a Superadmin to approve the account before signing in. Approval confirms the account, activates it, and sends an email notification. Approved registrations receive the regular User role and its default permissions. Blocked-account checks and server-side role permissions still apply.
 
-### Customer list
+### Approval notifications and password reset
 
-Apply `supabase/migrations/202612080001_create_customers.sql` in the Supabase SQL Editor before using the Customers page. It creates the customers table and the server-side search function. Add customer records to `public.customers` through the Supabase Dashboard; only the backend service role can access the table, and the customer list API checks each signed-in user's `customer.view` permission.
+The backend sends account-approval notifications and password-reset OTPs through Gmail SMTP using Nodemailer. Registration itself does not send an email; new accounts stay pending until a Superadmin approves them. Password reset uses a six-digit code that expires after 10 minutes, can be resent every 60 seconds, and is invalidated after five incorrect attempts. Add these values to the project-root `.env.local` or `.env` file:
+
+```env
+GMAIL_USER=your-sending-address@gmail.com
+GMAIL_APP_PASSWORD=your-16-character-google-app-password
+```
+
+In the sending Google account, enable 2-Step Verification and create an **App Password**. Use the App Password, not your Gmail password, and never commit or share it.
+
+Apply `supabase/migrations/202612070002_create_password_reset_otp.sql` to the Supabase project before starting the updated backend. It creates private, service-role-only storage for hashed OTPs and atomic cooldown/one-time verification functions. Passwords remain managed and hashed by Supabase Auth; the application does not write passwords into a separate table. Gmail sending limits apply, so use a transactional provider for production-scale mail.
+
+If an existing database was created from `database/HopeDB_audit.sql`, also apply the latest `supabase/migrations/202612070003_reconcile_auth_audit_log.sql`. It adds the auth/audit fields, makes legacy-only required fields optional for auth events, and preserves append-only protection while permitting `pending` audit entries to transition to `succeeded` or `failed`. Re-run the latest file in Supabase SQL Editor if it was applied before these fixes.
