@@ -1,0 +1,23 @@
+Final Test Sign-Off Report
+
+Document Metadata
+- Project / Repository: GROUP---BOLTES-5---2BSIT---2
+- Test ID / Reference: S4-TST-06
+- Scope Covered: Sprint 1-2 Core and Regression, Sprint 3 (Employee, Job History with Effective Date and Salary, Salary Visibility and HR Per-Right Permissions, Sprint 1-2 Regression, Bug Reports and Fix Verification), and Sprint 4 (Sales Transaction with Price-As-Of-Date, Payment and Balance, All Seven Reports with Date Range / Top N / Per-Report Rights / Print & Save as PDF, End-to-End Flow, and Full Regression Across All Modules)
+- Target Areas: auth.html, app.js, index.html, dashboard.html, styles.css, dashboard.css, Backend, database, and scripts
+- Sign-Off Status: Ready for Final Review / Sign-Off (Pending Final Verification Confirmation)
+
+Test Summary
+- Module and Feature Coverage: Verified authentication, account approval/lifecycle, role and per-right permissions, master data (Customer, Product, Department, Job, Employee), price and job history, soft delete/restore and dependency guards, sales transactions with price-as-of-date, payment and balance calculations, all seven reports (Date Range, Top N, per-report rights, Print / Save as PDF), end-to-end user flows, and cross-module regression.
+- Defect and Fix Verification Status: All identified bugs from earlier sprints and test cycles were logged, addressed, and re-tested during fix verification and regression passes, with no known open showstopper or blocking defects remaining.
+
+Exit and Sign-Off Criteria
+- All planned test cases across Sprints 1-4 and full regression passes executed and passed without unresolved blocking defects.
+- Previously reported bugs verified fixed with no regressions in existing functionality.
+- Role, per-right, and salary visibility rules enforced consistently across UI controls and server responses.
+- No uncaught browser console errors or unhandled server errors (HTTP 5xx) observed during sign-off verification.
+
+Sign-Off Approval
+- QA / Test Lead: ______________________   Date: ______________
+- Developer / Technical Lead: ____________   Date: ______________
+- Project Lead / Reviewer: _______________   Date: ______________
