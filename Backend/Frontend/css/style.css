@@ -778,8 +778,50 @@ input {
   max-width: 900px;
 }
 
+.sale-payments-dialog {
+  max-width: 760px;
+}
+
+.sale-payments-dialog button[hidden] {
+  display: none !important;
+}
+
+.sale-payments-dialog .submit-button:disabled {
+  cursor: not-allowed;
+}
+
+.payment-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 12px;
+  margin: 18px 0;
+}
+
+.payment-summary > div {
+  min-width: 0;
+  padding: 13px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fbfbfc;
+}
+
+.payment-summary dt {
+  color: var(--caption);
+  font-size: 12px;
+}
+
+.payment-summary dd {
+  margin: 8px 0 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
 .sale-detail-table {
   min-width: 650px;
+}
+
+.sale-payment-table {
+  min-width: 460px;
 }
 
 .sale-details-actions {

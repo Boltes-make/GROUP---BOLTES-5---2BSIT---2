@@ -580,6 +580,26 @@ function parseSaleDetailInput(value) {
     return { productCode, quantity };
 }
 
+function parseSalePaymentInput(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+        return null;
+    }
+
+    const paymentDate = typeof value.paymentDate === 'string' ? value.paymentDate.trim() : '';
+    const amountText = typeof value.amount === 'number'
+        ? String(value.amount)
+        : typeof value.amount === 'string' ? value.amount.trim() : '';
+    if (!validEmployeeDate(paymentDate) || !/^\d{1,8}(?:\.\d{1,2})?$/.test(amountText)) {
+        return null;
+    }
+
+    const amount = Number(amountText);
+    if (!Number.isFinite(amount) || amount <= 0 || amount > 99999999.99) {
+        return null;
+    }
+    return { paymentDate, amount };
+}
+
 function parseEmployeeFields(value) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) {
         return null;
@@ -2774,6 +2794,43 @@ function saleDetailResponse(item, product, effectivePrice) {
     };
 }
 
+function salePaymentSummaryResponse(value, transactionNo) {
+    if (!value || typeof value !== 'object' || Array.isArray(value) ||
+        value.transactionNo !== transactionNo ||
+        !validEmployeeDate(value.saleDate) ||
+        !Array.isArray(value.payments)) {
+        return null;
+    }
+
+    const totalFields = ['saleTotal', 'totalPaid', 'balance', 'overpaid'];
+    const totals = Object.fromEntries(totalFields.map((field) => [field, Number(value[field])]));
+    if (totalFields.some((field) => !Number.isFinite(totals[field]) || totals[field] < 0)) {
+        return null;
+    }
+
+    const payments = value.payments.map((payment) => ({
+        receiptNo: payment?.receiptNo,
+        paymentDate: payment?.paymentDate,
+        amount: Number(payment?.amount)
+    }));
+    if (payments.some((payment) =>
+        typeof payment.receiptNo !== 'string' ||
+        !/^OR\d{6}$/.test(payment.receiptNo) ||
+        !validEmployeeDate(payment.paymentDate) ||
+        !Number.isFinite(payment.amount) ||
+        payment.amount <= 0
+    )) {
+        return null;
+    }
+
+    return {
+        transactionNo,
+        saleDate: value.saleDate,
+        ...totals,
+        payments
+    };
+}
+
 app.get('/api/sales/:transactionNo/details', requireSalesPermission('view'), async (req, res) => {
     const transactionNo = typeof req.params.transactionNo === 'string'
         ? req.params.transactionNo.trim().toUpperCase()
@@ -2927,6 +2984,10 @@ app.post('/api/sales/:transactionNo/details', requireSalesPermission('create'), 
             if (error.code === '23505') {
                 return res.status(409).json({ success: false, message: 'This product is already on the sale.' });
             }
+            if (error.code === 'P0001' &&
+                error.message === 'Sale items cannot be changed after a payment has been recorded.') {
+                return res.status(409).json({ success: false, message: error.message });
+            }
             console.error('SALE DETAIL CREATE ERROR:', error.message);
             return res.status(503).json({ success: false, message: 'Could not add the sale item. Please try again.' });
         }
@@ -3023,6 +3084,10 @@ app.patch('/api/sales/:transactionNo/details/:productCode', requireSalesPermissi
             if (error.code === '23505') {
                 return res.status(409).json({ success: false, message: 'This product is already on the sale.' });
             }
+            if (error.code === 'P0001' &&
+                error.message === 'Sale items cannot be changed after a payment has been recorded.') {
+                return res.status(409).json({ success: false, message: error.message });
+            }
             console.error('SALE DETAIL UPDATE ERROR:', error.message);
             return res.status(503).json({ success: false, message: 'Could not update the sale item. Please try again.' });
         }
@@ -3070,6 +3135,10 @@ app.delete('/api/sales/:transactionNo/details/:productCode', requireSalesPermiss
             .select('transno,prodcode')
             .maybeSingle();
         if (error) {
+            if (error.code === 'P0001' &&
+                error.message === 'Sale items cannot be changed after a payment has been recorded.') {
+                return res.status(409).json({ success: false, message: error.message });
+            }
             console.error('SALE DETAIL DELETE ERROR:', error.message);
             return res.status(503).json({ success: false, message: 'Could not remove the sale item. Please try again.' });
         }
@@ -3080,6 +3149,100 @@ app.delete('/api/sales/:transactionNo/details/:productCode', requireSalesPermiss
     } catch (error) {
         console.error('SALE DETAIL DELETE ERROR:', error.message);
         return res.status(503).json({ success: false, message: 'Could not remove the sale item. Please try again.' });
+    }
+});
+
+app.get('/api/sales/:transactionNo/payments', requireSalesPermission('view'), async (req, res) => {
+    const transactionNo = typeof req.params.transactionNo === 'string'
+        ? req.params.transactionNo.trim().toUpperCase()
+        : '';
+    if (!/^TR\d{6}$/.test(transactionNo)) {
+        return res.status(400).json({ success: false, message: 'Provide a valid transaction number.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient.rpc('get_sale_payment_summary', {
+            p_transno: transactionNo
+        });
+        if (error) {
+            if (error.code === 'P0002') {
+                return res.status(404).json({ success: false, message: 'Sale not found.' });
+            }
+            if (error.code === 'P0001') {
+                return res.status(409).json({ success: false, message: error.message });
+            }
+            console.error('SALE PAYMENT SUMMARY ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not load sale payments. Please try again.' });
+        }
+
+        const summary = salePaymentSummaryResponse(data, transactionNo);
+        if (!summary) {
+            console.error('SALE PAYMENT SUMMARY ERROR: Payment summary returned an invalid response.');
+            return res.status(503).json({ success: false, message: 'Could not load sale payments. Please try again.' });
+        }
+        return res.json({ success: true, summary });
+    } catch (error) {
+        console.error('SALE PAYMENT SUMMARY ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not load sale payments. Please try again.' });
+    }
+});
+
+app.post('/api/sales/:transactionNo/payments', requireSalesPermission('create'), async (req, res) => {
+    const transactionNo = typeof req.params.transactionNo === 'string'
+        ? req.params.transactionNo.trim().toUpperCase()
+        : '';
+    const input = parseSalePaymentInput(req.body);
+    if (!/^TR\d{6}$/.test(transactionNo) || !input) {
+        return res.status(400).json({ success: false, message: 'Provide a valid payment date and amount.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient.rpc('record_sale_payment', {
+            p_transno: transactionNo,
+            p_pay_date: input.paymentDate,
+            p_amount: input.amount
+        });
+        if (error) {
+            if (error.code === 'P0002') {
+                return res.status(404).json({ success: false, message: 'Sale not found.' });
+            }
+            if (error.code === 'P0001') {
+                return res.status(409).json({ success: false, message: error.message });
+            }
+            if (error.code === '22003') {
+                return res.status(409).json({ success: false, message: 'No more receipt numbers are available.' });
+            }
+            console.error('SALE PAYMENT CREATE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not record the payment. Please try again.' });
+        }
+
+        const payment = data && typeof data === 'object' && !Array.isArray(data) ? data : null;
+        const summary = salePaymentSummaryResponse(payment?.summary, transactionNo);
+        const amount = Number(payment?.amount);
+        if (!payment || typeof payment.receiptNo !== 'string' ||
+            !/^OR\d{6}$/.test(payment.receiptNo) ||
+            !validEmployeeDate(payment.paymentDate) ||
+            !Number.isFinite(amount) || amount <= 0 ||
+            !summary ||
+            !summary.payments.some((record) => record.receiptNo === payment.receiptNo)) {
+            console.error('SALE PAYMENT CREATE ERROR: Payment RPC returned an invalid response.');
+            return res.status(503).json({ success: false, message: 'Could not confirm the payment was recorded.' });
+        }
+
+        return res.status(201).json({
+            success: true,
+            payment: {
+                receiptNo: payment.receiptNo,
+                paymentDate: payment.paymentDate,
+                amount
+            },
+            summary
+        });
+    } catch (error) {
+        console.error('SALE PAYMENT CREATE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not record the payment. Please try again.' });
     }
 });
 
