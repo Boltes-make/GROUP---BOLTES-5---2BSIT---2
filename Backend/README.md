@@ -43,6 +43,10 @@ Apply `supabase/migrations/202612080003_department_management.sql` in the Supaba
 
 Apply `supabase/migrations/202612080004_job_management.sql` in the Supabase SQL Editor before using Job management. The Human Resources page lists and searches active jobs and supports adding, editing, archiving, viewing archived records, and restoring them. Job codes are 1-4 letters or numbers and remain unchanged when editing; descriptions are limited to 20 characters. Jobs are soft-deleted for audit retention, and active job-history references prevent archiving. The API uses the existing `hr.view`, `hr.create`, `hr.edit`, and `hr.delete` permissions; the delete right also allows viewing archived jobs and restoring them. Admins and Superadmins bypass module permissions.
 
+### Employee list
+
+Apply `supabase/migrations/202612080005_employee_directory.sql` in the Supabase SQL Editor before using the Employee List. The migration preserves an existing legacy `employee` table or creates it when absent, adds the soft-delete flag, and restricts direct table access to the backend service role. The Human Resources page supports searching employee number or name, filtering Active and Separated employees, and paging through results. Soft-deleted records are excluded; the list does not expose birth dates, gender, or salary. The API requires `hr.view`; Admins and Superadmins bypass module permissions.
+
 ### Product list
 
 The Products page reads non-deleted rows from the existing `product` table. It supports searching product code and description, filtering by unit and status, and paginating results. Each product shows its current price from the latest non-deleted price-history record effective on or before today; products without a current price show `Not set`. The backend checks the signed-in user's `product.view` permission and uses the service role for database access; Admins and Superadmins bypass module permissions. No additional database migration is needed when the existing `product` table is present.

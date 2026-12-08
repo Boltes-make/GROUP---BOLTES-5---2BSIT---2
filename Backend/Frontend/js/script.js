@@ -22,8 +22,10 @@ const customersMessage = document.querySelector('#customers-message');
 const productsMessage = document.querySelector('#products-message');
 const departmentsMessage = document.querySelector('#departments-message');
 const jobsMessage = document.querySelector('#jobs-message');
+const employeesMessage = document.querySelector('#employees-message');
 const departmentViewFilter = document.querySelector('#department-view-filter');
 const jobViewFilter = document.querySelector('#job-view-filter');
+const employeeStatusFilter = document.querySelector('#employee-status-filter');
 const customerViewFilter = document.querySelector('#customer-view-filter');
 const productViewFilter = document.querySelector('#product-view-filter');
 const customerDialog = document.querySelector('#customer-dialog');
@@ -72,6 +74,7 @@ let customers = [];
 let products = [];
 let departments = [];
 let jobs = [];
+let employees = [];
 let priceHistory = [];
 let selectedPriceProduct = null;
 let customerPage = 1;
@@ -82,6 +85,8 @@ let departmentPage = 1;
 const departmentPageSize = 25;
 let jobPage = 1;
 const jobPageSize = 25;
+let employeePage = 1;
+const employeePageSize = 25;
 let customerSearchTimer = null;
 let customerRequestId = 0;
 let productSearchTimer = null;
@@ -90,6 +95,8 @@ let departmentSearchTimer = null;
 let departmentRequestId = 0;
 let jobSearchTimer = null;
 let jobRequestId = 0;
+let employeeSearchTimer = null;
+let employeeRequestId = 0;
 let priceHistoryRequestId = 0;
 let sessionRefreshPromise = null;
 let pendingResetEmail = '';
@@ -328,6 +335,27 @@ document.querySelector('#job-next-page').addEventListener('click', () => {
 jobViewFilter.addEventListener('change', () => {
   jobPage = 1;
   loadJobs();
+});
+document.querySelector('#employee-search').addEventListener('input', () => {
+  clearTimeout(employeeSearchTimer);
+  employeeSearchTimer = setTimeout(() => {
+    employeePage = 1;
+    loadEmployees();
+  }, 250);
+});
+employeeStatusFilter.addEventListener('change', () => {
+  employeePage = 1;
+  loadEmployees();
+});
+document.querySelector('#employee-previous-page').addEventListener('click', () => {
+  if (employeePage > 1) {
+    employeePage -= 1;
+    loadEmployees();
+  }
+});
+document.querySelector('#employee-next-page').addEventListener('click', () => {
+  employeePage += 1;
+  loadEmployees();
 });
 document.querySelector('#add-job-button').addEventListener('click', () => openJobEditor());
 document.querySelector('#cancel-job-button').addEventListener('click', closeJobEditor);
@@ -1100,6 +1128,13 @@ function showAuthForms() {
   document.querySelector('#jobs-table-body').replaceChildren();
   document.querySelector('#job-count').textContent = '';
   closeJobEditor();
+  clearTimeout(employeeSearchTimer);
+  employees = [];
+  employeePage = 1;
+  employeeRequestId += 1;
+  employeeStatusFilter.value = 'all';
+  document.querySelector('#employees-table-body').replaceChildren();
+  document.querySelector('#employee-count').textContent = '';
   closeUserEditor();
 }
 
@@ -1142,6 +1177,8 @@ async function setAppView(viewName) {
     loadDepartments();
     jobPage = 1;
     loadJobs();
+    employeePage = 1;
+    loadEmployees();
   }
 }
 
@@ -1252,6 +1289,35 @@ async function loadJobs() {
     jobs = [];
     renderJobs(0);
     showMessage(jobsMessage, 'error', error.message);
+  }
+}
+
+async function loadEmployees() {
+  const requestId = ++employeeRequestId;
+  clearMessage(employeesMessage);
+  document.querySelector('#employee-count').textContent = 'Loading...';
+  const params = new URLSearchParams({
+    page: String(employeePage),
+    search: document.querySelector('#employee-search').value.trim(),
+    status: employeeStatusFilter.value
+  });
+
+  try {
+    const result = await apiRequest(`/api/employees?${params}`, {
+      accessToken: readSession()?.accessToken
+    });
+    if (requestId !== employeeRequestId) {
+      return;
+    }
+    employees = result.employees;
+    renderEmployees(result.total);
+  } catch (error) {
+    if (requestId !== employeeRequestId) {
+      return;
+    }
+    employees = [];
+    renderEmployees(0);
+    showMessage(employeesMessage, 'error', error.message);
   }
 }
 
@@ -1549,6 +1615,36 @@ function renderJobs(total) {
   document.querySelector('#job-previous-page').disabled = jobPage <= 1;
   document.querySelector('#job-next-page').disabled = jobPage >= pageCount;
   document.querySelector('#job-page-label').textContent = `Page ${jobPage} of ${pageCount}`;
+}
+
+function renderEmployees(total) {
+  const tableBody = document.querySelector('#employees-table-body');
+  tableBody.replaceChildren();
+
+  employees.forEach((employee) => {
+    const row = document.createElement('tr');
+    appendTextCell(row, employee.employeeNo);
+    appendTextCell(row, employee.fullName || '—');
+    appendTextCell(row, employee.hireDate || '—');
+    appendTextCell(row, employee.separationDate || '—');
+
+    const statusCell = document.createElement('td');
+    const status = document.createElement('span');
+    status.className = `user-status ${employee.status === 'Active' ? 'active' : 'inactive'}`;
+    status.textContent = employee.status;
+    statusCell.append(status);
+    row.append(statusCell);
+    tableBody.append(row);
+  });
+
+  const pageCount = Math.max(1, Math.ceil(total / employeePageSize));
+  document.querySelector('#employee-count').textContent =
+    `${total} ${total === 1 ? 'employee' : 'employees'}`;
+  document.querySelector('#empty-employees').hidden = employees.length !== 0;
+  document.querySelector('#employee-pagination').hidden = total <= employeePageSize;
+  document.querySelector('#employee-previous-page').disabled = employeePage <= 1;
+  document.querySelector('#employee-next-page').disabled = employeePage >= pageCount;
+  document.querySelector('#employee-page-label').textContent = `Page ${employeePage} of ${pageCount}`;
 }
 
 function renderCustomers(total) {
