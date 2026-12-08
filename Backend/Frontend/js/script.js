@@ -28,6 +28,8 @@ const employeeForm = document.querySelector('#employee-form');
 const employeeFormMessage = document.querySelector('#employee-form-message');
 const employeeJobHistoryDialog = document.querySelector('#employee-job-history-dialog');
 const employeeJobHistoryMessage = document.querySelector('#employee-job-history-message');
+const employeeProfileDialog = document.querySelector('#employee-profile-dialog');
+const employeeProfileMessage = document.querySelector('#employee-profile-message');
 const jobHistoryForm = document.querySelector('#job-history-form');
 const jobHistoryFormMessage = document.querySelector('#job-history-form-message');
 const departmentViewFilter = document.querySelector('#department-view-filter');
@@ -89,6 +91,7 @@ let employeeJobHistory = [];
 let employeeJobHistoryJobs = [];
 let employeeJobHistoryDepartments = [];
 let selectedHistoryEmployee = null;
+let employeeProfileRequestId = 0;
 let priceHistory = [];
 let selectedPriceProduct = null;
 let customerPage = 1;
@@ -389,6 +392,10 @@ document.querySelector('#employees-table-body').addEventListener('click', async 
     return;
   }
   const action = button.dataset.employeeAction;
+  if (action === 'profile') {
+    openEmployeeProfile(employee);
+    return;
+  }
   if (action === 'history') {
     openEmployeeJobHistory(employee);
     return;
@@ -554,6 +561,15 @@ employeeJobHistoryDialog.addEventListener('close', () => {
   document.querySelector('#employee-job-history-count').textContent = '';
   document.querySelector('#employee-job-history-table-body').replaceChildren();
   clearMessage(employeeJobHistoryMessage);
+});
+document.querySelector('#close-employee-profile-button').addEventListener('click', () => {
+  employeeProfileDialog.close();
+});
+employeeProfileDialog.addEventListener('close', () => {
+  employeeProfileRequestId += 1;
+  document.querySelector('#employee-profile-job-timeline').replaceChildren();
+  document.querySelector('#employee-profile-timeline-count').textContent = '';
+  clearMessage(employeeProfileMessage);
 });
 jobHistoryForm.addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -1333,6 +1349,9 @@ function showAuthForms() {
   if (employeeJobHistoryDialog.open) {
     employeeJobHistoryDialog.close();
   }
+  if (employeeProfileDialog.open) {
+    employeeProfileDialog.close();
+  }
   clearTimeout(employeeSearchTimer);
   employees = [];
   employeePage = 1;
@@ -1847,6 +1866,15 @@ function renderEmployees(total) {
     const actionGroup = document.createElement('div');
     actionGroup.className = 'row-actions';
     if (!showingArchived) {
+      if (canManageHR('view')) {
+        const profileButton = document.createElement('button');
+        profileButton.type = 'button';
+        profileButton.className = 'row-action';
+        profileButton.dataset.employeeAction = 'profile';
+        profileButton.dataset.employeeNo = employee.employeeNo;
+        profileButton.textContent = 'Profile';
+        actionGroup.append(profileButton);
+      }
       const historyButton = document.createElement('button');
       historyButton.type = 'button';
       historyButton.className = 'row-action';
@@ -1992,6 +2020,94 @@ function canManageHR(action) {
   return currentUser?.role === 'Admin' ||
     currentUser?.role === 'Superadmin' ||
     hasModuleRight(currentUser, 'hr', action);
+}
+
+function openEmployeeProfile(employee) {
+  employeeProfileRequestId += 1;
+  document.querySelector('#employee-profile-employee-label').textContent =
+    `${employee.employeeNo} - ${employee.fullName || 'Employee'}`;
+  document.querySelector('#employee-profile-number').textContent = employee.employeeNo;
+  document.querySelector('#employee-profile-name').textContent = employee.fullName || '—';
+  document.querySelector('#employee-profile-hire-date').textContent = employee.hireDate || '—';
+  document.querySelector('#employee-profile-separation-date').textContent = employee.separationDate || '—';
+  const status = document.querySelector('#employee-profile-status');
+  status.className = `user-status ${employee.status === 'Active' ? 'active' : 'inactive'}`;
+  status.textContent = employee.status;
+  document.querySelector('#employee-profile-timeline-count').textContent = 'Loading...';
+  document.querySelector('#employee-profile-job-timeline').replaceChildren();
+  document.querySelector('#empty-employee-profile-timeline').hidden = true;
+  clearMessage(employeeProfileMessage);
+  employeeProfileDialog.showModal();
+  void loadEmployeeProfileTimeline(employee, employeeProfileRequestId);
+}
+
+async function loadEmployeeProfileTimeline(employee, requestId) {
+  try {
+    const result = await apiRequest(
+      `/api/employees/${encodeURIComponent(employee.employeeNo)}/job-history`,
+      { accessToken: readSession()?.accessToken }
+    );
+    if (requestId !== employeeProfileRequestId) {
+      return;
+    }
+    if (!Array.isArray(result.records) || !Array.isArray(result.jobs) ||
+        !Array.isArray(result.departments)) {
+      throw new Error('Could not load employee job timeline. Please try again.');
+    }
+    renderEmployeeProfileTimeline(result.records, result.jobs, result.departments);
+    document.querySelector('#employee-profile-timeline-count').textContent =
+      `${result.records.length} ${result.records.length === 1 ? 'record' : 'records'}`;
+  } catch (error) {
+    if (requestId !== employeeProfileRequestId) {
+      return;
+    }
+    document.querySelector('#employee-profile-job-timeline').replaceChildren();
+    document.querySelector('#employee-profile-timeline-count').textContent = '0 records';
+    showMessage(employeeProfileMessage, 'error', error.message);
+  }
+}
+
+function renderEmployeeProfileTimeline(records, jobs, departments) {
+  const timeline = document.querySelector('#employee-profile-job-timeline');
+  timeline.replaceChildren();
+
+  const chronologicalRecords = [...records].sort((first, second) =>
+    first.effectiveDate.localeCompare(second.effectiveDate) ||
+    first.jobCode.localeCompare(second.jobCode)
+  );
+  chronologicalRecords.forEach((record) => {
+    const item = document.createElement('li');
+    item.className = 'employee-job-timeline-item';
+
+    const effectiveDate = document.createElement('time');
+    effectiveDate.dateTime = record.effectiveDate;
+    effectiveDate.textContent = record.effectiveDate;
+    item.append(effectiveDate);
+
+    const job = jobs.find((entry) => entry.code === record.jobCode);
+    const position = document.createElement('h3');
+    position.textContent = job?.description
+      ? `${job.description} (${record.jobCode})`
+      : record.jobCode;
+    item.append(position);
+
+    const department = departments.find((entry) => entry.code === record.departmentCode);
+    const departmentLabel = record.departmentCode
+      ? department?.name
+        ? `${department.name} (${record.departmentCode})`
+        : record.departmentCode
+      : 'No department';
+    const departmentText = document.createElement('p');
+    departmentText.textContent = `Department: ${departmentLabel}`;
+    item.append(departmentText);
+
+    const salaryText = document.createElement('p');
+    salaryText.textContent = `Salary: ${record.salary === null ? '—' : `PHP ${Number(record.salary).toFixed(2)}`}`;
+    item.append(salaryText);
+    timeline.append(item);
+  });
+
+  document.querySelector('#empty-employee-profile-timeline').hidden = records.length !== 0;
 }
 
 function openEmployeeJobHistory(employee) {
