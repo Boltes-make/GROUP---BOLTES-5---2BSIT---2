@@ -278,13 +278,46 @@
           </section>
 
           <section class="app-view" id="customer-view" aria-labelledby="customer-title" hidden>
-            <div class="page-heading">
-              <span class="section-label">COMMUNITY PORTAL</span>
-              <h1 id="customer-title">Customer</h1>
+            <div class="page-heading management-heading">
+              <div>
+                <span class="section-label">COMMUNITY PORTAL</span>
+                <h1 id="customer-title">Customers</h1>
+              </div>
             </div>
-            <div class="dashboard-welcome">
-              <h2>Customer workspace</h2>
-              <p>This module is ready for customer workflows; data operations are not connected yet.</p>
+            <div class="user-list-heading">
+              <h2>Customer List</h2>
+              <span id="customer-count" aria-live="polite"></span>
+            </div>
+            <div class="customer-controls">
+              <label class="visually-hidden" for="customer-search">Search customers</label>
+              <input class="user-search" id="customer-search" type="search" maxlength="100"
+                placeholder="Search by name, email, or phone...">
+              <label class="visually-hidden" for="customer-status-filter">Filter customers by status</label>
+              <select class="customer-filter" id="customer-status-filter">
+                <option value="all">All statuses</option>
+                <option value="active">Active</option>
+                <option value="inactive">Inactive</option>
+              </select>
+            </div>
+            <p class="form-message" id="customers-message" role="status" aria-live="polite" hidden></p>
+            <div class="table-scroll">
+              <table class="user-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Name</th>
+                    <th scope="col">Email</th>
+                    <th scope="col">Phone</th>
+                    <th scope="col">Status</th>
+                  </tr>
+                </thead>
+                <tbody id="customers-table-body"></tbody>
+              </table>
+              <p class="empty-users" id="empty-customers" hidden>No customers found. Try changing your search or filter.</p>
+            </div>
+            <nav class="customer-pagination" id="customer-pagination" aria-label="Customer list pages" hidden>
+              <button class="row-action" id="customer-previous-page" type="button">Previous</button>
+              <span id="customer-page-label" aria-live="polite"></span>
+              <button class="row-action" id="customer-next-page" type="button">Next</button>
             </div>
           </section>
 

@@ -13,3 +13,7 @@
 3. Open `http://localhost:3000`. The backend serves the frontend and API from the same origin. Check that the backend is responding at `http://localhost:3000/api/health`.
 
 If you use VS Code Live Server instead, keep the backend running on port 3000 while using the preview.
+
+### Customer list
+
+Apply `supabase/migrations/202612080001_create_customers.sql` in the Supabase SQL Editor before using the Customers page. It creates the customers table and the server-side search function. Add customer records to `public.customers` through the Supabase Dashboard; only the backend service role can access the table, and the customer list API checks each signed-in user's `customer.view` permission.
