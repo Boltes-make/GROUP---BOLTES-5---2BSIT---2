@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Product Catalog — Hi-fi Mockup & Handoff</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #1d2b40;
+      --muted: #718096;
+      --line: #e3eaf3;
+      --paper: #ffffff;
+      --canvas: #f4f8fd;
+      --blue: #2563eb;
+      --blue-dark: #1749a3;
+      --blue-soft: #eaf2ff;
+      --amber: #99621b;
+      --amber-soft: #fff3dc;
+      --red: #a54b43;
+      --red-soft: #fff0ed;
+      --shadow: 0 16px 42px rgba(32, 42, 53, .07);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      color: var(--ink);
+      background: var(--canvas);
+    }
+
+    * { box-sizing: border-box; }
+
+    body { margin: 0; min-width: 320px; background: var(--canvas); }
+
+    .app-shell { max-width: 1440px; margin: 0 auto; padding: 28px 42px 40px; }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      padding-bottom: 25px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .brand { display: flex; align-items: center; gap: 11px; font-size: 15px; font-weight: 750; letter-spacing: -.02em; }
+    .brand-mark {
+      display: grid;
+      width: 34px;
+      height: 34px;
+      place-items: center;
+      border-radius: 11px;
+      background: var(--blue);
+      color: white;
+      font-size: 17px;
+      font-weight: 800;
+    }
+
+    .top-context { color: var(--muted); font-size: 13px; }
+    main { padding-top: 30px; }
+    .eyebrow { color: var(--blue); font-size: 11px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
+    .page-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; margin: 8px 0 24px; }
+    h1 { margin: 0; font-size: clamp(27px, 3vw, 35px); letter-spacing: -.045em; line-height: 1.15; }
+    .subtitle { margin: 8px 0 0; color: var(--muted); font-size: 14px; }
+    .button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 42px;
+      padding: 0 16px;
+      border: 1px solid transparent;
+      border-radius: 9px;
+      background: var(--blue);
+      color: white;
+      font: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .button .plus { font-size: 18px; font-weight: 400; line-height: 1; }
+
+    .workspace {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 354px;
+      align-items: start;
+      gap: 20px;
+    }
+    .catalog, .detail, .handoff { border: 1px solid var(--line); border-radius: 14px; background: var(--paper); box-shadow: var(--shadow); }
+    .catalog { min-width: 0; overflow: hidden; }
+    .catalog-head { display: flex; justify-content: space-between; align-items: center; padding: 20px 22px 14px; }
+    h2 { margin: 0; font-size: 16px; letter-spacing: -.02em; }
+    .record-count { color: var(--muted); font-size: 12px; }
+    .filters { display: flex; gap: 9px; padding: 0 22px 17px; }
+    .search {
+      display: flex;
+      flex: 1;
+      align-items: center;
+      gap: 9px;
+      min-width: 160px;
+      height: 39px;
+      padding: 0 12px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+    .search-icon { width: 14px; height: 14px; border: 1.7px solid currentColor; border-radius: 50%; position: relative; }
+    .search-icon::after { position: absolute; right: -4px; bottom: -3px; width: 6px; height: 1.7px; background: currentColor; content: ""; transform: rotate(45deg); }
+    .filter-chip { display: flex; align-items: center; gap: 14px; min-height: 39px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; color: #53606a; font-size: 12px; white-space: nowrap; }
+    .chevron { width: 7px; height: 7px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg) translateY(-2px); }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; text-align: left; }
+    thead { background: #f7faff; }
+    th { height: 39px; padding: 0 12px; color: #818b92; font-size: 10px; font-weight: 750; letter-spacing: .07em; text-transform: uppercase; white-space: nowrap; }
+    th:first-child, td:first-child { padding-left: 22px; }
+    th:last-child, td:last-child { padding-right: 22px; }
+    td { height: 68px; padding: 9px 12px; border-top: 1px solid #edf1f7; color: #48566a; font-size: 12px; white-space: nowrap; }
+    tr.selected { background: #eef5ff; }
+    tr.selected td:first-child { box-shadow: inset 3px 0 var(--blue); }
+    .product-cell { display: flex; align-items: center; gap: 11px; }
+    .product-thumb { display: grid; width: 38px; height: 38px; flex: 0 0 38px; place-items: center; border-radius: 9px; background: #edf3fd; color: #6e5031; }
+    .product-thumb svg { width: 22px; height: 24px; }
+    .product-thumb.mug { background: #edf5fb; color: #47656a; }
+    .product-thumb.tote { background: #f0f4fc; color: #876341; }
+    .product-thumb.tea { background: #eef5ff; color: #587448; }
+    .product-name { color: var(--ink); font-size: 12px; font-weight: 700; }
+    .sku { margin-top: 4px; color: #8a949a; font-size: 10px; }
+    .price { color: var(--ink); font-weight: 700; }
+    .stock { color: var(--ink); font-weight: 650; }
+    .status { display: inline-flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 99px; font-size: 10px; font-weight: 700; }
+    .status::before { width: 6px; height: 6px; border-radius: 50%; background: currentColor; content: ""; }
+    .in-stock { background: var(--blue-soft); color: var(--blue-dark); }
+    .low-stock { background: var(--amber-soft); color: var(--amber); }
+    .out-stock { background: var(--red-soft); color: var(--red); }
+    .row-more { color: #929ba1; font-size: 18px; text-align: right; }
+    .table-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 15px 22px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; }
+    .pagination { display: flex; align-items: center; gap: 7px; }
+    .page-number { display: grid; width: 27px; height: 27px; place-items: center; border: 1px solid var(--line); border-radius: 7px; color: var(--ink); }
+    .page-current { border-color: var(--blue); background: var(--blue); color: white; }
+
+    .detail { overflow: hidden; }
+    .detail-top { display: flex; justify-content: space-between; align-items: center; padding: 17px 18px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 11px; }
+    .detail-top strong { color: var(--ink); font-size: 12px; }
+    .icon-button { display: grid; width: 27px; height: 27px; place-items: center; border: 1px solid var(--line); border-radius: 7px; color: #647078; font-size: 17px; line-height: 1; }
+    .detail-body { padding: 20px 20px 18px; }
+    .hero-product { display: flex; min-height: 128px; align-items: center; justify-content: center; margin-bottom: 17px; border-radius: 11px; background: linear-gradient(140deg, #eef5ff, #e2edfb); }
+    .hero-product svg { width: 72px; height: 88px; filter: drop-shadow(0 8px 7px rgba(70, 53, 32, .14)); }
+    .detail-title-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+    .detail-title { margin: 0; font-size: 17px; letter-spacing: -.03em; line-height: 1.25; }
+    .detail-sku { margin-top: 6px; color: var(--muted); font-size: 11px; }
+    .edit-label { color: var(--blue); font-size: 11px; font-weight: 700; }
+    .detail-price { margin: 18px 0 16px; font-size: 25px; font-weight: 760; letter-spacing: -.04em; }
+    .detail-price small { margin-left: 5px; color: var(--muted); font-size: 11px; font-weight: 500; letter-spacing: 0; }
+    .detail-rule { height: 1px; margin: 16px 0; background: var(--line); }
+    .detail-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 17px 12px; }
+    .field-label { color: #89939a; font-size: 10px; }
+    .field-value { margin-top: 5px; color: var(--ink); font-size: 12px; font-weight: 650; }
+    .stock-summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 13px; border: 1px solid #e1eaf6; border-radius: 9px; background: #f7faff; }
+    .stock-quantity { color: var(--ink); font-size: 19px; font-weight: 760; letter-spacing: -.03em; }
+    .stock-quantity span { color: var(--muted); font-size: 11px; font-weight: 500; letter-spacing: 0; }
+    .reorder { margin-top: 4px; color: var(--muted); font-size: 10px; }
+    .recent-change { color: #657287; font-size: 10px; line-height: 1.6; }
+    .recent-change b { color: var(--ink); }
+    .detail-actions { display: flex; gap: 8px; margin-top: 18px; }
+    .detail-actions .button { flex: 1; min-height: 38px; padding: 0 10px; font-size: 11px; }
+    .button-secondary { border-color: var(--line); background: white; color: #48535d; }
+
+    .handoff { margin-top: 22px; padding: 20px 22px; box-shadow: none; }
+    .handoff-heading { display: flex; align-items: baseline; gap: 11px; margin-bottom: 15px; }
+    .handoff-heading span { color: var(--muted); font-size: 11px; }
+    .handoff-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; }
+    .handoff-item h3 { margin: 0 0 6px; color: #3c4851; font-size: 11px; }
+    .handoff-item p { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.65; }
+    .handoff-item code { color: var(--blue-dark); font-family: inherit; font-size: 10px; font-weight: 700; }
+
+    @media (max-width: 1080px) {
+      .app-shell { padding-right: 25px; padding-left: 25px; }
+      .workspace { grid-template-columns: minmax(0, 1fr) 320px; gap: 14px; }
+      .filters { flex-wrap: wrap; }
+      .search { flex-basis: 100%; }
+      th, td { padding-right: 8px; padding-left: 8px; }
+      th:first-child, td:first-child { padding-left: 15px; }
+      th:last-child, td:last-child { padding-right: 15px; }
+    }
+    @media (max-width: 800px) {
+      .app-shell { padding: 20px 16px 28px; }
+      .topbar { padding-bottom: 17px; }
+      main { padding-top: 23px; }
+      .workspace { grid-template-columns: 1fr; }
+      .detail { display: grid; grid-template-columns: minmax(190px, .75fr) 1fr; }
+      .detail-top { grid-column: 1 / -1; }
+      .hero-product { height: 100%; min-height: 260px; margin: 0; border-radius: 10px; }
+      .detail-body { padding: 17px; }
+      .handoff-grid { grid-template-columns: 1fr 1fr; }
+    }
+    @media (max-width: 540px) {
+      .app-shell { padding-right: 12px; padding-left: 12px; }
+      .top-context { display: none; }
+      .page-heading { align-items: flex-start; flex-direction: column; gap: 16px; }
+      .page-heading .button { width: 100%; }
+      .catalog-head { padding-right: 15px; padding-left: 15px; }
+      .filters { padding-right: 15px; padding-left: 15px; }
+      .filter-chip { flex: 1; justify-content: space-between; }
+      .catalog table { min-width: 610px; }
+      .table-foot { padding-right: 15px; padding-left: 15px; }
+      .detail { display: block; }
+      .hero-product { min-height: 150px; margin-bottom: 17px; }
+      .handoff { padding: 17px; }
+      .handoff-grid { grid-template-columns: 1fr; gap: 15px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">P</span><span>PRODUCTS</span></div>
+      <div class="top-context">Product management</div>
+    </header>
+
+    <main>
+      <div class="eyebrow">Catalog</div>
+      <div class="page-heading">
+        <div>
+          <h1>Product catalog</h1>
+          <p class="subtitle">Manage product details, pricing, and stock in one place.</p>
+        </div>
+        <div class="button"><span class="plus" aria-hidden="true">+</span> Add product</div>
+      </div>
+
+      <div class="workspace">
+        <section class="catalog" aria-labelledby="catalog-title">
+          <div class="catalog-head">
+            <h2 id="catalog-title">All products</h2>
+            <span class="record-count">128 products</span>
+          </div>
+          <div class="filters" aria-label="Product filters">
+            <div class="search"><span class="search-icon" aria-hidden="true"></span><span>Search product name or SKU</span></div>
+            <div class="filter-chip">All categories <span class="chevron" aria-hidden="true"></span></div>
+            <div class="filter-chip">Any stock status <span class="chevron" aria-hidden="true"></span></div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Product</th>
+                  <th scope="col">Category</th>
+                  <th scope="col">Unit price</th>
+                  <th scope="col">On hand</th>
+                  <th scope="col">Status</th>
+                  <th scope="col" aria-label="More"></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr class="selected">
+                  <td>
+                    <div class="product-cell">
+                      <span class="product-thumb" aria-hidden="true">
+                        <svg viewBox="0 0 24 26" fill="none"><path d="M7 4h10l2 19H5L7 4Z" fill="#9A7045"/><path d="M8 4c0-2 1.6-3 4-3s4 1 4 3" stroke="#60452E" stroke-width="1.7"/><path d="M8 11h8" stroke="#E8D9BE" stroke-width="1.5"/><path d="M10 15h4" stroke="#E8D9BE" stroke-width="1.2"/></svg>
+                      </span>
+                      <span><span class="product-name">Arabica Coffee Beans 250g</span><span class="sku">COF-025</span></span>
+                    </div>
+                  </td>
+                  <td>Grocery</td><td class="price">₱250.00</td><td class="stock">18</td><td><span class="status in-stock">In stock</span></td><td class="row-more">···</td>
+                </tr>
+                <tr>
+                  <td>
+                    <div class="product-cell">
+                      <span class="product-thumb mug" aria-hidden="true">
+                        <svg viewBox="0 0 24 26" fill="none"><path d="M5 5h12v15H5z" fill="#B8C6C5"/><path d="M17 8h2.5a2.5 2.5 0 0 1 0 5H17" stroke="#526E70" stroke-width="1.7"/><path d="M8 3h7" stroke="#526E70" stroke-width="1.5"/></svg>
+                      </span>
+                      <span><span class="product-name">Ceramic Travel Mug</span><span class="sku">HOM-112</span></span>
+                    </div>
+                  </td>
+                  <td>Home</td><td class="price">₱480.00</td><td class="stock">4</td><td><span class="status low-stock">Low stock</span></td><td class="row-more">···</td>
+                </tr>
+                <tr>
+                  <td>
+                    <div class="product-cell">
+                      <span class="product-thumb tote" aria-hidden="true">
+                        <svg viewBox="0 0 24 26" fill="none"><path d="M5 9h14l-1 14H6L5 9Z" fill="#C5A27F"/><path d="M8 10V7a4 4 0 0 1 8 0v3" stroke="#806044" stroke-width="1.8"/></svg>
+                      </span>
+                      <span><span class="product-name">Cotton Tote Bag</span><span class="sku">ACC-031</span></span>
+                    </div>
+                  </td>
+                  <td>Accessories</td><td class="price">₱180.00</td><td class="stock">42</td><td><span class="status in-stock">In stock</span></td><td class="row-more">···</td>
+                </tr>
+                <tr>
+                  <td>
+                    <div class="product-cell">
+                      <span class="product-thumb tea" aria-hidden="true">
+                        <svg viewBox="0 0 24 26" fill="none"><path d="M6 4h12v18H6z" fill="#A3B68F"/><path d="M9 4V2h6v2" stroke="#536B45" stroke-width="1.5"/><path d="M9 11h6M9 14h6" stroke="#EAF0E4" stroke-width="1.4"/></svg>
+                      </span>
+                      <span><span class="product-name">Green Tea Sachets 20s</span><span class="sku">BEV-020</span></span>
+                    </div>
+                  </td>
+                  <td>Beverages</td><td class="price">₱145.00</td><td class="stock">0</td><td><span class="status out-stock">Out of stock</span></td><td class="row-more">···</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="table-foot">
+            <span>Showing 1–4 of 128 products</span>
+            <div class="pagination" aria-label="Pagination">
+              <span class="page-number page-current">1</span><span class="page-number">2</span><span class="page-number">3</span><span aria-hidden="true">…</span><span class="page-number">›</span>
+            </div>
+          </div>
+        </section>
+
+        <aside class="detail" aria-labelledby="detail-title">
+          <div class="detail-top"><strong>Product details</strong><span class="icon-button" aria-hidden="true">×</span></div>
+          <div class="detail-body">
+            <div class="hero-product" role="img" aria-label="Illustration of a kraft coffee pouch">
+              <svg viewBox="0 0 72 88" fill="none" aria-hidden="true">
+                <path d="M17 15h38l5 65H12l5-65Z" fill="#A87B4E"/>
+                <path d="M19 15c0-7 6-11 17-11s17 4 17 11" stroke="#654A32" stroke-width="4" stroke-linecap="round"/>
+                <path d="M16 28h40" stroke="#775638" stroke-width="2"/>
+                <path d="M18 61h36" stroke="#775638" stroke-width="1.5"/>
+                <rect x="22" y="36" width="28" height="19" rx="2" fill="#E8D9BE"/>
+                <path d="M29 43h14M31 47h10" stroke="#785A3E" stroke-width="1.5" stroke-linecap="round"/>
+                <circle cx="36" cy="40" r="2" fill="#785A3E"/>
+              </svg>
+            </div>
+            <div class="detail-title-row">
+              <div><h2 class="detail-title" id="detail-title">Arabica Coffee Beans 250g</h2><div class="detail-sku">SKU COF-025</div></div>
+              <span class="edit-label">Edit</span>
+            </div>
+            <div class="detail-price">₱250.00 <small>per unit</small></div>
+            <div class="detail-rule"></div>
+            <div class="detail-grid">
+              <div><div class="field-label">Category</div><div class="field-value">Grocery</div></div>
+              <div><div class="field-label">Unit</div><div class="field-value">Pack · 250 g</div></div>
+              <div><div class="field-label">Barcode</div><div class="field-value">4800000000258</div></div>
+              <div><div class="field-label">Product status</div><div class="field-value"><span class="status in-stock">Active</span></div></div>
+            </div>
+            <div class="detail-rule"></div>
+            <div class="stock-summary">
+              <div><div class="stock-quantity">18 <span>units</span></div><div class="reorder">Reorder point: 10 units</div></div>
+              <span class="status in-stock">In stock</span>
+            </div>
+            <div class="detail-rule"></div>
+            <div class="recent-change"><b>Last updated</b><br>Dec 8, 2026 · Unit price changed from ₱240.00 to ₱250.00</div>
+            <div class="detail-actions"><div class="button button-secondary">Adjust stock</div><div class="button">Edit product</div></div>
+          </div>
+        </aside>
+      </div>
+
+      <section class="handoff" aria-labelledby="handoff-title">
+        <div class="handoff-heading"><h2 id="handoff-title">Handoff notes</h2><span>Product catalog · implementation reference</span></div>
+        <div class="handoff-grid">
+          <div class="handoff-item">
+            <h3>Layout & responsive behavior</h3>
+            <p>Keep the catalog as the primary surface, with selected product details beside it on wide screens. Stack the detail panel below the list at <code>800px</code>; keep the table horizontally scrollable on narrow screens.</p>
+          </div>
+          <div class="handoff-item">
+            <h3>Product data & states</h3>
+            <p>Show product name and SKU together. Format prices in PHP with two decimals. Stock labels use both text and color: <code>In stock</code>, <code>Low stock</code>, and <code>Out of stock</code>.</p>
+          </div>
+          <div class="handoff-item">
+            <h3>Selection & actions</h3>
+            <p>Selected row opens its matching detail panel. Add, edit, and stock-adjust actions should retain product identity and surface validation or save errors next to the affected product fields.</p>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+</body>
+</html>
