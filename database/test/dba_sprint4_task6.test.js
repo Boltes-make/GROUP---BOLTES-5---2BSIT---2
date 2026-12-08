@@ -34,3 +34,9 @@ test('Task 6 backup refuses overwrite and restore requires confirmation', () => 
   assert.match(restoreScript, /--clean --if-exists --exit-on-error/i);
   assert.match(restoreScript, /RESTORE_DATABASE_URL/i);
 });
+
+test('Task 6 backup and restore preserve database grants', () => {
+  assert.doesNotMatch(backupScript, /--no-acl/i);
+  assert.doesNotMatch(restoreScript, /--no-acl/i);
+  assert.match(finalReview, /preserves object grants/i);
+});

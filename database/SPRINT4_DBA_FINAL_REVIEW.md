@@ -39,6 +39,7 @@ Set `DATABASE_URL` from the team's secret manager or local environment, then cre
 ```
 
 The script writes timestamped backups under `database/backups/`, refuses to overwrite a file, and checks the archive with `pg_restore --list`.
+The backup preserves object grants. The restore target must already have the database roles referenced by those grants, including Supabase roles such as `anon`, `authenticated`, and `service_role`.
 
 For a restore rehearsal, set `RESTORE_DATABASE_URL` to a separate disposable database and explicitly confirm the restore:
 

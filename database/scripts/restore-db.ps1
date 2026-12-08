@@ -26,7 +26,7 @@ try {
 }
 
 if ($PSCmdlet.ShouldProcess($target, "Replace database objects from $resolvedBackupPath")) {
-    & $pgRestore.Source --clean --if-exists --exit-on-error --no-owner --no-acl "--dbname=$DatabaseUrl" $resolvedBackupPath
+    & $pgRestore.Source --clean --if-exists --exit-on-error --no-owner "--dbname=$DatabaseUrl" $resolvedBackupPath
     if ($LASTEXITCODE -ne 0) {
         throw "pg_restore failed with exit code $LASTEXITCODE."
     }

@@ -23,7 +23,7 @@ if (Test-Path -LiteralPath $backupPath) {
     throw "Backup already exists and will not be overwritten: $backupPath"
 }
 
-& $pgDump.Source --format=custom --no-owner --no-acl "--file=$backupPath" "--dbname=$DatabaseUrl"
+& $pgDump.Source --format=custom --no-owner "--file=$backupPath" "--dbname=$DatabaseUrl"
 if ($LASTEXITCODE -ne 0) {
     if (Test-Path -LiteralPath $backupPath -PathType Leaf) {
         Remove-Item -LiteralPath $backupPath -Force
