@@ -968,6 +968,7 @@ test('employee directory requires HR view permission and supports search, status
         });
         assert.equal((await request('/api/employees?status=unknown', 'user')).status, 400);
         assert.equal((await request('/api/employees?page=0', 'user')).status, 400);
+        assert.equal((await request('/api/employees?deleted=maybe', 'user')).status, 400);
         assert.equal((await request(`/api/employees?search=${'x'.repeat(101)}`, 'user')).status, 400);
         assert.equal((await request('/api/employees', 'pending')).status, 403);
 
@@ -1059,6 +1060,56 @@ test('employee create and edit enforce HR rights, validate fields, and keep empl
             body: { ...employee, firstName: 'Missing' }
         })).status, 404);
         assert.equal((await request('/api/employees/notvalid', 'user')).status, 400);
+
+        const separatedUpdate = await request('/api/employees/00999', 'user', {
+            method: 'PATCH',
+            body: { ...employee, firstName: 'Updated', separationDate: '2025-01-15' }
+        });
+        assert.equal(separatedUpdate.status, 200);
+        assert.equal(updatedEmployee.sepdate, '2025-01-15');
+        assert.equal(updatedEmployee.is_deleted, false);
+        users.get('user').app_metadata.permissions = rights({ hr: ['view', 'edit'] });
+        const separatedResult = await request('/api/employees?search=00999&status=separated', 'user');
+        assert.equal(separatedResult.status, 200);
+        assert.equal(separatedResult.body.total, 1);
+        assert.equal(separatedResult.body.employees[0].status, 'Separated');
+    } finally {
+        employeeRecords.splice(0, employeeRecords.length, ...originalEmployees);
+        users.get('user').app_metadata.permissions = rights();
+    }
+});
+
+test('employee soft delete and restore require HR delete permission and use the archive filter', async () => {
+    const originalEmployees = structuredClone(employeeRecords);
+    try {
+        users.get('user').app_metadata.permissions = rights({ hr: ['view'] });
+        assert.equal((await request('/api/employees?deleted=true', 'user')).status, 403);
+        assert.equal((await request('/api/employees/00001', 'user', { method: 'DELETE' })).status, 403);
+        assert.equal((await request('/api/employees/00017/restore', 'user', { method: 'POST' })).status, 403);
+
+        users.get('user').app_metadata.permissions = rights({ hr: ['view', 'delete'] });
+        const archiveResult = await request('/api/employees/00001', 'user', { method: 'DELETE' });
+        assert.equal(archiveResult.status, 200);
+        assert.equal(employeeRecords.find((employee) => employee.empno === '00001').is_deleted, true);
+
+        const activeEmployees = await request('/api/employees?search=00001', 'user');
+        assert.equal(activeEmployees.status, 200);
+        assert.equal(activeEmployees.body.total, 0);
+        const archivedEmployees = await request('/api/employees?deleted=true', 'user');
+        assert.equal(archivedEmployees.status, 200);
+        assert.deepEqual(
+            archivedEmployees.body.employees.map((employee) => employee.employeeNo),
+            ['00017', '00001']
+        );
+
+        const restoreResult = await request('/api/employees/00001/restore', 'user', { method: 'POST' });
+        assert.equal(restoreResult.status, 200);
+        assert.equal(employeeRecords.find((employee) => employee.empno === '00001').is_deleted, false);
+        assert.equal((await request('/api/employees?deleted=true', 'user')).body.employees.some(
+            (employee) => employee.employeeNo === '00001'
+        ), false);
+        assert.equal((await request('/api/employees/notvalid', 'user', { method: 'DELETE' })).status, 400);
+        assert.equal((await request('/api/employees/00001/restore', 'user', { method: 'POST' })).status, 404);
     } finally {
         employeeRecords.splice(0, employeeRecords.length, ...originalEmployees);
         users.get('user').app_metadata.permissions = rights();
