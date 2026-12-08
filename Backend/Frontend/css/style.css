@@ -668,6 +668,55 @@ input {
   overflow-wrap: anywhere;
 }
 
+.audit-log-table {
+  min-width: 880px;
+}
+
+.audit-log-status.pending {
+  background: #fff7e6;
+  color: #825b12;
+}
+
+.audit-log-status.succeeded {
+  background: #e8f6ed;
+  color: #21643b;
+}
+
+.audit-log-status.failed {
+  background: #fff0f1;
+  color: var(--error);
+}
+
+.audit-log-details summary {
+  color: var(--blue);
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.audit-log-details pre {
+  max-width: 280px;
+  margin: 6px 0 12px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.audit-log-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.audit-log-pagination[hidden] {
+  display: none;
+}
+
+.audit-log-pagination span {
+  color: var(--caption);
+  font-size: 11px;
+}
+
 .product-current-price {
   font-weight: 700;
   white-space: nowrap;

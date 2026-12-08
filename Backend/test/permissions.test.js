@@ -110,6 +110,8 @@ const priceHistoryRecords = [
 ];
 const sentAuthEmails = [];
 let auditUnavailable = false;
+let auditReadUnavailable = false;
+let auditReadLegacySchema = false;
 let createUserError = null;
 let productUpdateError = null;
 let sendAuthEmailError = null;
@@ -1246,6 +1248,39 @@ require.cache[require.resolve('../src/config/supabaseAdmin')] = {
             }
             assert.equal(table, 'audit_log');
             return {
+                select: (columns) => {
+                    const orderFields = [];
+                    const query = {
+                        order: (field, options = {}) => {
+                            orderFields.push({ field, ascending: options.ascending !== false });
+                            return query;
+                        },
+                        range: async (start, end) => {
+                            if (auditReadUnavailable) {
+                                return { data: null, count: null, error: new Error('audit table unavailable') };
+                            }
+                            if (auditReadLegacySchema && columns.includes('created_at')) {
+                                return {
+                                    data: null,
+                                    count: null,
+                                    error: Object.assign(new Error('column audit_log.created_at does not exist'), { code: '42703' })
+                                };
+                            }
+                            const sourceRows = auditReadLegacySchema
+                                ? auditLog.map(({ created_at: actionAt, ...entry }) => ({ ...entry, action_at: actionAt }))
+                                : auditLog;
+                            const rows = sourceRows.slice().sort((left, right) => {
+                                for (const { field, ascending } of orderFields) {
+                                    const result = String(left[field] || '').localeCompare(String(right[field] || ''));
+                                    if (result) return ascending ? result : -result;
+                                }
+                                return 0;
+                            }).slice(start, end + 1);
+                            return { data: structuredClone(rows), count: auditLog.length, error: null };
+                        }
+                    };
+                    return query;
+                },
                 insert: (entry) => {
                     return {
                         select: () => ({
@@ -2803,6 +2838,59 @@ test('registration creates a pending Supabase user without email; approval confi
     assert.equal(dashboard.status, 200);
     assert.equal(dashboard.body.module, 'dashboard');
     assert.equal((await request('/api/admin/users', user.id)).status, 403);
+});
+
+test('audit log is Superadmin-only, paginated, and reports read failures', async () => {
+    const existingEntries = auditLog.splice(0, auditLog.length);
+    const entries = Array.from({ length: 26 }, (_, index) => ({
+        id: `audit-viewer-${String(index).padStart(2, '0')}`,
+        actor_email: 'super@example.test',
+        target_email: 'user@example.test',
+        event_type: 'role_changed',
+        before_state: { role: 'User' },
+        after_state: { role: 'Admin' },
+        status: 'succeeded',
+        created_at: new Date(Date.UTC(2026, 11, 9, 0, index)).toISOString()
+    }));
+    auditLog.push(...entries);
+
+    try {
+        assert.equal((await request('/api/modules/audit-log', 'user')).status, 403);
+        assert.equal((await request('/api/modules/audit-log', 'admin')).status, 403);
+        assert.equal((await request('/api/admin/audit-log', 'admin')).status, 403);
+        assert.equal((await request('/api/modules/audit-log', 'super')).status, 200);
+
+        const result = await request('/api/admin/audit-log?page=1', 'super');
+        assert.equal(result.status, 200);
+        assert.equal(result.body.entries.length, 25);
+        assert.equal(result.body.entries[0].id, entries[25].id);
+        assert.equal(result.body.total, 26);
+        assert.equal(result.body.page, 1);
+        assert.equal(result.body.pageSize, 25);
+
+        const secondPage = await request('/api/admin/audit-log?page=2', 'super');
+        assert.equal(secondPage.status, 200);
+        assert.deepEqual(secondPage.body.entries, [entries[0]]);
+        assert.equal(secondPage.body.page, 2);
+
+        auditReadLegacySchema = true;
+        const legacyResult = await request('/api/admin/audit-log?page=1', 'super');
+        assert.equal(legacyResult.status, 200);
+        assert.equal(legacyResult.body.entries[0].id, entries[25].id);
+        assert.equal(legacyResult.body.entries[0].created_at, entries[25].created_at);
+        auditReadLegacySchema = false;
+
+        assert.equal((await request('/api/admin/audit-log?page=0', 'super')).status, 400);
+
+        auditReadUnavailable = true;
+        const unavailable = await request('/api/admin/audit-log', 'super');
+        assert.equal(unavailable.status, 503);
+        assert.match(unavailable.body.message, /could not load the audit log/i);
+    } finally {
+        auditReadUnavailable = false;
+        auditReadLegacySchema = false;
+        auditLog.splice(0, auditLog.length, ...existingEntries);
+    }
 });
 
 test('registration reports Supabase transport failures as service unavailable', async () => {
