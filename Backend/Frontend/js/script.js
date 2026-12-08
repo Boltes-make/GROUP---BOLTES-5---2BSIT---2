@@ -21,6 +21,7 @@ const rightsMessage = document.querySelector('#rights-message');
 const customersMessage = document.querySelector('#customers-message');
 const productsMessage = document.querySelector('#products-message');
 const salesMessage = document.querySelector('#sales-message');
+const reportsMessage = document.querySelector('#reports-message');
 const departmentsMessage = document.querySelector('#departments-message');
 const jobsMessage = document.querySelector('#jobs-message');
 const employeesMessage = document.querySelector('#employees-message');
@@ -39,6 +40,7 @@ const employeeStatusFilter = document.querySelector('#employee-status-filter');
 const employeeViewFilter = document.querySelector('#employee-view-filter');
 const customerViewFilter = document.querySelector('#customer-view-filter');
 const productViewFilter = document.querySelector('#product-view-filter');
+const reportOutput = document.querySelector('#report-output');
 const customerDialog = document.querySelector('#customer-dialog');
 const customerForm = document.querySelector('#customer-form');
 const customerFormMessage = document.querySelector('#customer-form-message');
@@ -93,7 +95,68 @@ const moduleDefinitions = [
 ];
 const permissionActions = ['view', 'create', 'edit', 'delete'];
 const hrPermissionActions = [...permissionActions, 'view_job_history'];
-const permissionActionColumns = [...permissionActions, 'view_job_history'];
+const reportPermissionActions = [
+  'view_product_master_list',
+  'view_active_employees',
+  'view_all_employees',
+  'view_employee_job_history'
+];
+const permissionActionColumns = [...permissionActions, 'view_job_history', ...reportPermissionActions];
+const reportDefinitions = [
+  {
+    id: 'product_master_list',
+    permission: 'view_product_master_list',
+    title: 'Product Master List',
+    description: 'Current and inactive products with their latest effective prices.',
+    columns: [
+      ['Product code', 'code'],
+      ['Description', 'description'],
+      ['Unit', 'unit'],
+      ['Current price', 'currentPrice'],
+      ['Price effective date', 'currentPriceEffectiveDate'],
+      ['Status', 'status']
+    ]
+  },
+  {
+    id: 'active_employees',
+    permission: 'view_active_employees',
+    title: 'Active Employees',
+    description: 'Employees who have not been separated.',
+    columns: [
+      ['Employee no.', 'employeeNo'],
+      ['Employee name', 'fullName'],
+      ['Hire date', 'hireDate'],
+      ['Status', 'status']
+    ]
+  },
+  {
+    id: 'all_employees',
+    permission: 'view_all_employees',
+    title: 'All Employees',
+    description: 'Active and separated employees, excluding archived records.',
+    columns: [
+      ['Employee no.', 'employeeNo'],
+      ['Employee name', 'fullName'],
+      ['Hire date', 'hireDate'],
+      ['Separation date', 'separationDate'],
+      ['Status', 'status']
+    ]
+  },
+  {
+    id: 'employee_job_history',
+    permission: 'view_employee_job_history',
+    title: 'Employee Job History',
+    description: 'Employee assignments, departments, effective dates, and salary.',
+    columns: [
+      ['Employee no.', 'employeeNo'],
+      ['Employee name', 'fullName'],
+      ['Effective date', 'effectiveDate'],
+      ['Job', 'jobDescription'],
+      ['Department', 'departmentName'],
+      ['Salary', 'salary']
+    ]
+  }
+];
 const isLocalPreview = window.location.protocol === 'file:' ||
   ['localhost', '127.0.0.1'].includes(window.location.hostname);
 const apiBaseUrl = window.location.protocol === 'file:' ? 'http://localhost:3000' : window.location.origin;
@@ -117,6 +180,7 @@ let selectedHistoryEmployee = null;
 let employeeProfileRequestId = 0;
 let priceHistory = [];
 let selectedPriceProduct = null;
+let reportRequestId = 0;
 let customerPage = 1;
 const customerPageSize = 25;
 let productPage = 1;
@@ -230,6 +294,14 @@ appPanel.addEventListener('click', async (event) => {
     await setAppView(button.dataset.appView);
   }
 });
+
+document.querySelector('#report-cards').addEventListener('click', (event) => {
+  const button = event.target.closest('[data-report-id]');
+  if (button) {
+    void loadReport(button.dataset.reportId);
+  }
+});
+document.querySelector('#report-print-button').addEventListener('click', () => window.print());
 
 document.querySelector('#add-user-button').addEventListener('click', () => openUserEditor());
 document.querySelector('#cancel-user-button').addEventListener('click', closeUserEditor);
@@ -1048,13 +1120,26 @@ document.querySelector('#rights-table-body').addEventListener('change', (event) 
     document.querySelectorAll(`[data-module="${moduleId}"]`).forEach((action) => {
       action.checked = input.checked;
     });
+    if (moduleId === 'hr') {
+      syncReportsModuleView();
+      updateModuleToggle('reports');
+    }
   } else if (input.matches('[data-module-action]')) {
-    const { module: moduleId } = input.dataset;
-    const moduleToggle = document.querySelector(`[data-module-toggle="${moduleId}"]`);
-    const moduleActions = [...document.querySelectorAll(`[data-module="${moduleId}"]`)];
-    moduleToggle.checked = moduleActions.some((action) => action.checked);
-    moduleToggle.indeterminate = moduleActions.some((action) => action.checked) &&
-      moduleActions.some((action) => !action.checked);
+    const { module: moduleId, moduleAction } = input.dataset;
+    if (moduleId === 'reports' && moduleAction === 'view' && !input.checked) {
+      reportPermissionActions.forEach((action) => {
+        document.querySelector(`[data-module="reports"][data-module-action="${action}"]`).checked = false;
+      });
+    } else if (
+      (moduleId === 'reports' && reportPermissionActions.includes(moduleAction)) ||
+      (moduleId === 'hr' && moduleAction === 'view_job_history')
+    ) {
+      syncReportsModuleView();
+    }
+    updateModuleToggle(moduleId);
+    if (moduleId === 'hr' && moduleAction === 'view_job_history') {
+      updateModuleToggle('reports');
+    }
   }
 });
 
@@ -1513,6 +1598,9 @@ function showSignedIn(user) {
   document.querySelectorAll('.module-nav').forEach((button) => {
     button.hidden = !hasModuleRight(user, button.dataset.appView, 'view');
   });
+  reportRequestId += 1;
+  renderReportCards(user);
+  clearReportOutput();
   renderModuleTiles(user);
   showAppView('dashboard');
   clearMessage(sessionMessage);
@@ -1576,6 +1664,9 @@ function showAuthForms() {
   employeeViewFilter.value = 'active';
   document.querySelector('#employees-table-body').replaceChildren();
   document.querySelector('#employee-count').textContent = '';
+  reportRequestId += 1;
+  document.querySelector('#report-cards').replaceChildren();
+  clearReportOutput();
   closeUserEditor();
 }
 
@@ -2601,6 +2692,126 @@ function renderCustomers(total) {
   document.querySelector('#customer-page-label').textContent = `Page ${customerPage} of ${pageCount}`;
 }
 
+function renderReportCards(user) {
+  const container = document.querySelector('#report-cards');
+  container.replaceChildren();
+  const availableReports = reportDefinitions.filter((report) =>
+    hasModuleRight(user, 'reports', report.permission) &&
+    (report.id !== 'employee_job_history' || hasModuleRight(user, 'hr', 'view_job_history'))
+  );
+
+  if (!availableReports.length) {
+    const empty = document.createElement('p');
+    empty.className = 'empty-users';
+    empty.textContent = 'No reports are assigned to your account. Ask an administrator to grant report access.';
+    container.append(empty);
+    return;
+  }
+
+  availableReports.forEach((report) => {
+    const card = document.createElement('article');
+    card.className = 'report-card';
+    const title = document.createElement('h2');
+    title.textContent = report.title;
+    const description = document.createElement('p');
+    description.textContent = report.description;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'secondary-button';
+    button.dataset.reportId = report.id;
+    button.textContent = 'Generate report';
+    card.append(title, description, button);
+    container.append(card);
+  });
+}
+
+async function loadReport(reportId) {
+  const report = reportDefinitions.find((item) => item.id === reportId);
+  if (!report || !hasModuleRight(currentUser, 'reports', report.permission) ||
+      (reportId === 'employee_job_history' && !hasModuleRight(currentUser, 'hr', 'view_job_history'))) {
+    showMessage(reportsMessage, 'error', 'You do not have permission to view this report.');
+    return;
+  }
+
+  const requestId = ++reportRequestId;
+  reportOutput.hidden = true;
+  clearMessage(reportsMessage);
+  reportsMessage.textContent = `Loading ${report.title}...`;
+  reportsMessage.hidden = false;
+  document.querySelectorAll('#report-cards button').forEach((button) => {
+    button.disabled = true;
+  });
+
+  try {
+    const result = await apiRequest(`/api/reports/${encodeURIComponent(reportId)}`, {
+      accessToken: readSession()?.accessToken
+    });
+    if (requestId !== reportRequestId) return;
+    if (!Array.isArray(result.rows) || typeof result.generatedAt !== 'string') {
+      throw new Error('The server returned an invalid report.');
+    }
+
+    renderReport(report, result.rows, result.generatedAt);
+    clearMessage(reportsMessage);
+  } catch (error) {
+    if (requestId === reportRequestId) {
+      showMessage(reportsMessage, 'error', error.message);
+    }
+  } finally {
+    if (requestId === reportRequestId) {
+      document.querySelectorAll('#report-cards button').forEach((button) => {
+        button.disabled = false;
+      });
+    }
+  }
+}
+
+function renderReport(report, rows, generatedAt) {
+  const head = document.querySelector('#report-table-head');
+  const body = document.querySelector('#report-table-body');
+  const headerRow = document.createElement('tr');
+  report.columns.forEach(([label]) => {
+    const cell = document.createElement('th');
+    cell.scope = 'col';
+    cell.textContent = label;
+    headerRow.append(cell);
+  });
+  head.replaceChildren(headerRow);
+  body.replaceChildren();
+
+  rows.forEach((reportRow) => {
+    const row = document.createElement('tr');
+    report.columns.forEach(([, key]) => {
+      const cell = document.createElement('td');
+      const value = reportRow[key];
+      if (key === 'currentPrice' || key === 'salary') {
+        cell.textContent = value === null || value === undefined ? '—' : formatCurrency(value);
+      } else {
+        cell.textContent = value === null || value === undefined || value === '' ? '—' : String(value);
+      }
+      row.append(cell);
+    });
+    body.append(row);
+  });
+
+  document.querySelector('#report-output-title').textContent = report.title;
+  const generatedDate = new Date(generatedAt);
+  document.querySelector('#report-generated-at').textContent =
+    `Generated ${Number.isNaN(generatedDate.getTime()) ? generatedAt : generatedDate.toLocaleString()} · ${rows.length} records`;
+  document.querySelector('#empty-report').hidden = rows.length > 0;
+  reportOutput.hidden = false;
+}
+
+function clearReportOutput() {
+  reportOutput.hidden = true;
+  document.querySelector('#report-table-head').replaceChildren();
+  document.querySelector('#report-table-body').replaceChildren();
+  document.querySelector('#report-output-title').textContent = '';
+  document.querySelector('#report-generated-at').textContent = '';
+  document.querySelector('#empty-report').hidden = true;
+  clearMessage(reportsMessage);
+}
+
 function canManageCustomer(action) {
   return currentUser?.role === 'Admin' ||
     currentUser?.role === 'Superadmin' ||
@@ -3417,14 +3628,24 @@ function normalizePermissions(value) {
 }
 
 function hasModuleRight(user, moduleId, action) {
-  if (user?.role === 'Superadmin') {
+  if (['Admin', 'Superadmin'].includes(user?.role)) {
     return true;
   }
-  return normalizePermissions(user?.permissions)[moduleId]?.[action] === true;
+  const permissions = normalizePermissions(user?.permissions);
+  if (permissions[moduleId]?.[action] === true) {
+    return true;
+  }
+  return moduleId === 'reports' && action === 'view' &&
+    reportPermissionActions.some((reportAction) =>
+      permissions.reports[reportAction] === true &&
+      (reportAction !== 'view_employee_job_history' || permissions.hr.view_job_history === true)
+    );
 }
 
 function permissionActionsFor(moduleId) {
-  return moduleId === 'hr' ? hrPermissionActions : permissionActions;
+  if (moduleId === 'hr') return hrPermissionActions;
+  if (moduleId === 'reports') return [...permissionActions, ...reportPermissionActions];
+  return permissionActions;
 }
 
 function buildRightsMatrix() {
@@ -3454,10 +3675,14 @@ function buildRightsMatrix() {
       checkbox.type = 'checkbox';
       checkbox.dataset.module = id;
       checkbox.dataset.moduleAction = action;
-      checkbox.setAttribute(
-        'aria-label',
-        `${title}: ${action === 'view_job_history' ? 'View Job History' : action}`
-      );
+      const actionLabel = {
+        view_job_history: 'View Job History',
+        view_product_master_list: 'Product Master List',
+        view_active_employees: 'Active Employees',
+        view_all_employees: 'All Employees',
+        view_employee_job_history: 'Employee Job History'
+      }[action] || action;
+      checkbox.setAttribute('aria-label', `${title}: ${actionLabel}`);
       cell.append(checkbox);
       row.append(cell);
     });
@@ -3484,12 +3709,36 @@ function readRightsMatrix() {
   return permissions;
 }
 
+function hasAccessibleReportRight(permissions) {
+  return reportPermissionActions.some((action) =>
+    permissions.reports[action] === true &&
+    (action !== 'view_employee_job_history' || permissions.hr.view_job_history === true)
+  );
+}
+
+function syncReportsModuleView() {
+  const permissions = readRightsMatrix();
+  document.querySelector('[data-module="reports"][data-module-action="view"]').checked =
+    hasAccessibleReportRight(permissions);
+}
+
+function updateModuleToggle(moduleId) {
+  const moduleToggle = document.querySelector(`[data-module-toggle="${moduleId}"]`);
+  const moduleActions = [...document.querySelectorAll(`[data-module="${moduleId}"]`)];
+  moduleToggle.checked = moduleActions.some((action) => action.checked);
+  moduleToggle.indeterminate = moduleActions.some((action) => action.checked) &&
+    moduleActions.some((action) => !action.checked);
+}
+
 function openRightsDialog(user) {
   clearMessage(rightsMessage);
   rightsForm.dataset.userId = user.id;
   document.querySelector('#rights-user-label').textContent =
     `${user.fullName || user.email} · ${user.role}`;
   const permissions = normalizePermissions(user.permissions);
+  if (hasAccessibleReportRight(permissions)) {
+    permissions.reports.view = true;
+  }
   moduleDefinitions.forEach(({ id }) => {
     permissionActionsFor(id).forEach((action) => {
       document.querySelector(
