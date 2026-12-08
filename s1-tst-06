@@ -1,0 +1,18 @@
+Bug Reports and Fix Verification
+
+Bug Report Fields
+- Bug ID: Unique identifier for the reported issue (for example, BUG-01).
+- Title / Summary: Short, clear description of what failed.
+- Environment / Branch: Branch name, build or commit, browser or OS, and test account role used.
+- Steps to Reproduce: Exact sequence of actions that triggers the defect.
+- Expected Result: Behavior defined by the specification or test case.
+- Actual Result: Observed behavior, error message, status code, or broken UI state.
+- Severity / Priority: Impact level (for example, Critical, High, Medium, Low).
+- Status: Open, In Progress, Fixed / Ready for Verification, Verified / Closed, or Reopened.
+
+Fix Verification Process
+1. Confirm Fix Context: Check the linked bug ID, commit or pull request reference, and target branch before testing.
+2. Reproduce Baseline Behavior: Verify that the original issue or failing scenario is understood clearly.
+3. Execute Fix Check: Re-run the exact steps from the bug report along with related positive and negative cases.
+4. Check Side Effects and Logs: Inspect browser console, server logs, UI state, and database or session changes for regressions.
+5. Update Status: Mark the bug as Verified / Closed if all checks pass, or mark as Reopened with new details if the issue still occurs.

@@ -1,0 +1,21 @@
+S1-sm-04: Mid-sprint check notes and impediment log
+
+Overview
+- Task / Branch: S1-sm-04
+- Repository: GROUP---BOLTES-5---2BSIT---2
+- Target Branch: main
+- Focus: Mid-sprint check notes and impediment log
+
+Mid-Sprint Check Notes
+- Current Progress: Reviewed ongoing work and alignment for S1-sm-04 against sprint goals.
+- Completed / In-Progress Items: Documented mid-sprint status and verified what still needs completion before review.
+- Upcoming Priorities: Finalize remaining tasks for S1-sm-04, check related project files, and prepare the branch for a Pull Request into main.
+
+Impediment Log
+- Impediment 1: [Describe blocker or dependency, if any] | Owner: [Name] | Status: Open / Blocked / Resolved
+- Impediment 2: [Describe workflow, testing, or environment issue, if any] | Owner: [Name] | Status: Open / Blocked / Resolved
+- No Active Blockers (if none): No blockers currently preventing progress on S1-sm-04.
+
+Action Items and Next Steps
+- Update impediment statuses once blockers are addressed or confirmed clear.
+- Commit final updates and open a Pull Request into main via the Pull requests tab for review.

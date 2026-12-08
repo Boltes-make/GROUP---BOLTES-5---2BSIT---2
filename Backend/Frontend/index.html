@@ -15,27 +15,12 @@
         <span>HOPE<span class="brand-light"> COMMUNITY</span></span>
       </a>
 
-      <div class="auth-grid">
-        <section class="auth-card" aria-labelledby="login-title">
-      <div class="auth-grid" id="auth-grid">
-        <section class="auth-card" aria-labelledby="login-title">
-        <section class="auth-card login-card" aria-labelledby="login-title">
+      <div class="auth-grid single-mode" id="auth-grid">
+        <section class="auth-card login-card" id="login-card" aria-labelledby="login-title">
           <div class="card-heading">
             <span class="section-label">WELCOME BACK</span>
             <h1 id="login-title">Login</h1>
           </div>
-          <form>
-            <div class="field">
-              <label for="login-email">Email address</label>
-              <input id="login-email" type="email" placeholder="Enter email" autocomplete="email" disabled>
-            </div>
-            <div class="field">
-              <label for="login-password">Password</label>
-              <input id="login-password" type="password" placeholder="Enter password" autocomplete="current-password" disabled>
-            </div>
-            <button class="submit-button" type="button" disabled>Sign in</button>
-            <p class="card-note">Login is not connected yet.</p>
-            <a class="text-link" href="#password-reset" aria-disabled="true">Forgot password?</a>
           <form id="login-form">
             <div class="field">
               <label for="login-email">Email address</label>
@@ -53,28 +38,13 @@
               <span>Sign in</span>
               <span class="button-arrow" aria-hidden="true">→</span>
             </button>
-            <p class="card-note">Sign in after your account has been approved.</p>
-            <p class="card-note">Register for an account, then sign in with the password you created.</p>
+            <p class="card-note">Your account must be approved by a Superadmin before you can sign in.</p>
             <a class="text-link" id="forgot-password-link" href="#password-reset">Forgot password?</a>
-            <p class="card-note">Register first. A Superadmin must approve your account before you can sign in.</p>
-            <a class="text-link" id="forgot-password-link" href="#password-reset">Forgot password?</a>
-            <div class="demo-entry">
-              <span class="demo-divider">OR TRY A SAFE DEMO</span>
-              <div class="field">
-                <label for="demo-role">Choose a demo role</label>
-                <select id="demo-role" name="demoRole">
-                  <option value="Superadmin">Superadmin</option>
-                  <option value="Admin">Admin</option>
-                  <option value="User">User</option>
-                </select>
-              </div>
-              <button class="secondary-button" id="demo-login-button" type="button">Enter demo mode</button>
-              <p class="card-note">Demo actions only change sample data in this browser. They do not affect real accounts.</p>
-            </div>
+            <p class="card-note">Need an account? <a class="text-link" id="show-register-link" href="#register">Create account</a></p>
           </form>
         </section>
 
-        <section class="auth-card register-card" aria-labelledby="register-title">
+        <section class="auth-card register-card" id="register-card" aria-labelledby="register-title" hidden>
           <div class="card-heading">
             <span class="section-label">REQUEST ACCESS</span>
             <h2 id="register-title">Register</h2>
@@ -107,33 +77,8 @@
               <span>Create account</span>
               <span class="button-arrow" aria-hidden="true">→</span>
             </button>
-            <p class="card-note">New accounts start pending approval.</p>
-          </form>
-        </section>
-
-        <section class="auth-card" id="password-reset" aria-labelledby="reset-title">
-          <div class="card-heading">
-            <span class="section-label">ACCOUNT SECURITY</span>
-            <h2 id="reset-title">Set / Reset Password</h2>
-          </div>
-          <form>
-            <div class="field">
-              <label for="reset-email">Email address</label>
-              <input id="reset-email" type="email" placeholder="Enter your email" autocomplete="email" disabled>
-            </div>
-            <div class="field">
-              <label for="new-password">New password</label>
-              <input id="new-password" type="password" placeholder="Enter new password" autocomplete="new-password" disabled>
-            </div>
-            <div class="field">
-              <label for="repeat-new-password">Confirm new password</label>
-              <input id="repeat-new-password" type="password" placeholder="Repeat new password" autocomplete="new-password" disabled>
-            </div>
-            <button class="submit-button" type="button" disabled>Update password</button>
-            <button class="secondary-button" type="reset" disabled>Cancel</button>
-            <p class="card-note">Password reset is not connected yet.</p>
-            <p class="card-note">New accounts are ready to use after registration.</p>
-            <p class="card-note">Your account will be available after Superadmin approval.</p>
+            <p class="card-note">After a Superadmin approves your registration, we’ll email you that your account is ready.</p>
+            <a class="text-link" href="#login" data-return-login>Back to Login</a>
           </form>
         </section>
 
@@ -143,21 +88,26 @@
             <h2 id="reset-title">Reset password</h2>
           </div>
           <form id="reset-request-form">
-            <p class="card-description">Enter your email and we’ll send you a secure password reset link.</p>
+            <p class="card-description">Enter your email and we’ll send a 6-digit password reset code.</p>
             <div class="field">
               <label for="reset-email">Email address</label>
               <input id="reset-email" name="email" type="email" placeholder="Enter your email" autocomplete="email" required maxlength="254">
             </div>
             <p class="form-message" id="reset-request-message" role="status" aria-live="polite" hidden></p>
             <button class="submit-button" id="reset-request-button" type="submit">
-              <span>Send reset link</span>
+              <span>Send OTP Code</span>
               <span class="button-arrow" aria-hidden="true">→</span>
             </button>
             <a class="text-link" href="#" data-return-login>Back to Login</a>
           </form>
 
           <form id="reset-password-form" hidden>
-            <p class="card-description">Choose a new password for your account.</p>
+            <p class="card-description">Enter the code we emailed you, then choose a new password.</p>
+            <div class="field">
+              <label for="reset-otp">6-digit OTP code</label>
+              <input id="reset-otp" name="otp" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="Enter 6-digit code" required pattern="[0-9]{6}" minlength="6" maxlength="6">
+              <button class="text-link" id="resend-otp-button" type="button" disabled>Resend OTP</button>
+            </div>
             <div class="field">
               <label for="new-password">New password</label>
               <div class="password-control">
@@ -174,7 +124,7 @@
             </div>
             <p class="form-message" id="reset-password-message" role="status" aria-live="polite" hidden></p>
             <button class="submit-button" id="reset-password-button" type="submit">
-              <span>Update password</span>
+              <span>Verify &amp; Update Password</span>
               <span class="button-arrow" aria-hidden="true">→</span>
             </button>
             <a class="text-link" href="#" data-return-login>Back to Login</a>
@@ -182,55 +132,7 @@
         </section>
       </div>
 
-      <section class="auth-card session-card" id="session-panel" aria-live="polite" hidden>
-        <div class="session-copy">
-          <span class="section-label">SIGNED IN</span>
-          <h1 id="session-title">Welcome</h1>
-          <p id="session-email"></p>
-        </div>
-        <button class="secondary-button logout-button" id="logout-button" type="button">Log out</button>
-        <p class="form-message" id="session-message" role="status" aria-live="polite" hidden></p>
-      </section>
-
       <section class="app-panel" id="app-panel" hidden>
-        <header class="app-header">
-          <a class="app-name" href="#" data-app-view="dashboard">HOPE Community</a>
-          <nav class="app-nav" aria-label="Main navigation">
-            <button class="nav-button active" type="button" data-app-view="dashboard">Dashboard</button>
-            <button class="nav-button" id="users-nav-button" type="button" data-app-view="users" hidden>Users</button>
-            <button class="nav-button" type="button" data-app-view="settings">Settings</button>
-            <button class="nav-button nav-logout" id="logout-button" type="button">Logout</button>
-          </nav>
-        </header>
-        <p class="form-message app-message" id="session-message" role="status" aria-live="polite" hidden></p>
-
-        <section class="app-view" id="dashboard-view" aria-labelledby="dashboard-title">
-          <div class="page-heading">
-            <span class="section-label">COMMUNITY PORTAL</span>
-            <h1 id="dashboard-title">Welcome, <span id="session-title">member</span></h1>
-            <p id="session-email"></p>
-          </div>
-          <div class="dashboard-welcome">
-            <h2>System overview</h2>
-            <p>System overview and quick actions appear here.</p>
-          </div>
-          <div class="quick-actions" aria-label="Quick actions">
-            <div class="quick-action">Dashboard</div>
-            <div class="quick-action">Reports</div>
-          </div>
-          <button class="submit-button user-management-link" id="open-users-button" type="button" data-app-view="users" hidden>
-            Go to User Management
-          </button>
-        </section>
-
-        <section class="app-view" id="users-view" aria-labelledby="users-title" hidden>
-          <div class="page-heading management-heading">
-            <div>
-              <span class="section-label">ADMINISTRATION</span>
-              <h1 id="users-title">User Management</h1>
-            </div>
-            <button class="submit-button add-user-button" id="add-user-button" type="button">+ Add User</button>
-          </div>
         <aside class="app-sidebar">
           <a class="app-name" href="#" data-app-view="dashboard">
             <span class="brand-mark" aria-hidden="true">H</span>
@@ -255,13 +157,6 @@
         </aside>
 
         <div class="app-content">
-          <div class="demo-banner" id="demo-banner" hidden>
-            <div>
-              <strong>Demo mode</strong>
-              <span>Only sample data is being changed. Real accounts are not affected.</span>
-            </div>
-            <button class="secondary-button" id="reset-demo-button" type="button">Reset demo data</button>
-          </div>
           <p class="form-message app-message" id="session-message" role="status" aria-live="polite" hidden></p>
 
           <section class="app-view" id="dashboard-view" aria-labelledby="dashboard-title">
@@ -278,24 +173,222 @@
           </section>
 
           <section class="app-view" id="customer-view" aria-labelledby="customer-title" hidden>
-            <div class="page-heading">
-              <span class="section-label">COMMUNITY PORTAL</span>
-              <h1 id="customer-title">Customer</h1>
+            <div class="page-heading management-heading">
+              <div>
+                <span class="section-label">COMMUNITY PORTAL</span>
+                <h1 id="customer-title">Customers</h1>
+              </div>
+              <button class="submit-button add-user-button" id="add-customer-button" type="button">+ Add Customer</button>
             </div>
-            <div class="dashboard-welcome">
-              <h2>Customer workspace</h2>
-              <p>This module is ready for customer workflows; data operations are not connected yet.</p>
+            <div class="user-list-heading">
+              <h2 id="customer-list-heading">Customer List</h2>
+              <span id="customer-count" aria-live="polite"></span>
             </div>
+            <div class="department-controls">
+              <label class="visually-hidden" for="customer-search">Search customers</label>
+              <input class="user-search" id="customer-search" type="search" maxlength="100"
+                placeholder="Search by name, email, or phone...">
+              <label class="visually-hidden" for="customer-status-filter">Filter customers by status</label>
+              <select class="customer-filter" id="customer-status-filter">
+                <option value="all">All statuses</option>
+                <option value="active">Active</option>
+                <option value="inactive">Inactive</option>
+              </select>
+              <label class="visually-hidden" for="customer-view-filter">Choose customer records to view</label>
+              <select class="customer-filter" id="customer-view-filter">
+                <option value="active">Current customers</option>
+                <option value="deleted">Archived customers</option>
+              </select>
+            </div>
+            <p class="form-message" id="customers-message" role="status" aria-live="polite" hidden></p>
+            <div class="table-scroll">
+              <table class="user-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Name</th>
+                    <th scope="col">Email</th>
+                    <th scope="col">Phone</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="customers-table-body"></tbody>
+              </table>
+              <p class="empty-users" id="empty-customers" hidden>No customers found. Try changing your search or filter.</p>
+            </div>
+            <nav class="customer-pagination" id="customer-pagination" aria-label="Customer list pages" hidden>
+              <button class="row-action" id="customer-previous-page" type="button">Previous</button>
+              <span id="customer-page-label" aria-live="polite"></span>
+              <button class="row-action" id="customer-next-page" type="button">Next</button>
+            </nav>
           </section>
 
           <section class="app-view" id="product-view" aria-labelledby="product-title" hidden>
-            <div class="page-heading"><span class="section-label">COMMUNITY PORTAL</span><h1 id="product-title">Product</h1></div>
-            <div class="dashboard-welcome"><h2>Product workspace</h2><p>This module is ready for product workflows; data operations are not connected yet.</p></div>
+            <div class="page-heading management-heading">
+              <div><span class="section-label">COMMUNITY PORTAL</span><h1 id="product-title">Products</h1></div>
+              <button class="submit-button add-user-button" id="add-product-button" type="button" hidden>+ Add Product</button>
+            </div>
+            <div class="user-list-heading">
+              <h2 id="product-list-heading">Product List</h2>
+              <span id="product-count" aria-live="polite"></span>
+            </div>
+            <div class="product-controls">
+              <label class="visually-hidden" for="product-search">Search products</label>
+              <input class="user-search" id="product-search" type="search" maxlength="100"
+                placeholder="Search by product code or description...">
+              <label class="visually-hidden" for="product-unit-filter">Filter products by unit</label>
+              <select class="product-filter" id="product-unit-filter">
+                <option value="all">All units</option>
+              </select>
+              <label class="visually-hidden" for="product-status-filter">Filter products by status</label>
+              <select class="product-filter" id="product-status-filter">
+                <option value="all">All statuses</option>
+              </select>
+              <label class="visually-hidden" for="product-view-filter">Choose product records to view</label>
+              <select class="product-filter" id="product-view-filter">
+                <option value="active">Current products</option>
+                <option value="deleted">Archived products</option>
+              </select>
+            </div>
+            <p class="form-message" id="products-message" role="status" aria-live="polite" hidden></p>
+            <div class="table-scroll">
+              <table class="user-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Product code</th>
+                    <th scope="col">Description</th>
+                    <th scope="col">Unit</th>
+                    <th scope="col">Current price</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="products-table-body"></tbody>
+              </table>
+              <p class="empty-users" id="empty-products" hidden>No products found. Try changing your search or filters.</p>
+            </div>
+            <nav class="product-pagination" id="product-pagination" aria-label="Product list pages" hidden>
+              <button class="row-action" id="product-previous-page" type="button">Previous</button>
+              <span id="product-page-label" aria-live="polite"></span>
+              <button class="row-action" id="product-next-page" type="button">Next</button>
+            </nav>
           </section>
 
           <section class="app-view" id="hr-view" aria-labelledby="hr-title" hidden>
-            <div class="page-heading"><span class="section-label">COMMUNITY PORTAL</span><h1 id="hr-title">Human Resources</h1></div>
-            <div class="dashboard-welcome"><h2>Human Resources workspace</h2><p>This module is ready for HR workflows; data operations are not connected yet.</p></div>
+            <div class="page-heading management-heading">
+              <div><span class="section-label">COMMUNITY PORTAL</span><h1 id="hr-title">Human Resources</h1></div>
+              <button class="submit-button add-user-button" id="add-department-button" type="button" hidden>+ Add Department</button>
+            </div>
+            <div class="user-list-heading">
+              <h2 id="department-list-heading">Departments</h2>
+              <span id="department-count" aria-live="polite"></span>
+            </div>
+            <div class="department-controls">
+              <label class="visually-hidden" for="department-search">Search departments</label>
+              <input class="user-search" id="department-search" type="search" maxlength="100"
+                placeholder="Search by department code or name...">
+              <label class="visually-hidden" for="department-view-filter">Choose departments to view</label>
+              <select class="customer-filter" id="department-view-filter" hidden>
+                <option value="active">Current departments</option>
+                <option value="deleted">Archived departments</option>
+              </select>
+            </div>
+            <p class="form-message" id="departments-message" role="status" aria-live="polite" hidden></p>
+            <div class="table-scroll">
+              <table class="user-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Department code</th>
+                    <th scope="col">Department name</th>
+                    <th scope="col">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="departments-table-body"></tbody>
+              </table>
+              <p class="empty-users" id="empty-departments" hidden>No departments found. Try changing your search.</p>
+            </div>
+            <nav class="customer-pagination" id="department-pagination" aria-label="Department list pages" hidden>
+              <button class="row-action" id="department-previous-page" type="button">Previous</button>
+              <span id="department-page-label" aria-live="polite"></span>
+              <button class="row-action" id="department-next-page" type="button">Next</button>
+            </nav>
+            <div class="user-list-heading">
+              <h2 id="job-list-heading">Jobs</h2>
+              <span id="job-count" aria-live="polite"></span>
+              <button class="row-action" id="add-job-button" type="button" hidden>+ Add Job</button>
+            </div>
+            <div class="department-controls">
+              <label class="visually-hidden" for="job-search">Search jobs</label>
+              <input class="user-search" id="job-search" type="search" maxlength="100"
+                placeholder="Search by job code or description...">
+              <label class="visually-hidden" for="job-view-filter">Choose jobs to view</label>
+              <select class="customer-filter" id="job-view-filter" hidden>
+                <option value="active">Current jobs</option>
+                <option value="deleted">Archived jobs</option>
+              </select>
+            </div>
+            <p class="form-message" id="jobs-message" role="status" aria-live="polite" hidden></p>
+            <div class="table-scroll">
+              <table class="user-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Job code</th>
+                    <th scope="col">Description</th>
+                    <th scope="col">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="jobs-table-body"></tbody>
+              </table>
+              <p class="empty-users" id="empty-jobs" hidden>No jobs found. Try changing your search.</p>
+            </div>
+            <nav class="customer-pagination" id="job-pagination" aria-label="Job list pages" hidden>
+              <button class="row-action" id="job-previous-page" type="button">Previous</button>
+              <span id="job-page-label" aria-live="polite"></span>
+              <button class="row-action" id="job-next-page" type="button">Next</button>
+            </nav>
+            <div class="user-list-heading">
+              <h2 id="employee-list-heading">Employee List</h2>
+              <span id="employee-count" aria-live="polite"></span>
+              <button class="row-action" id="add-employee-button" type="button" hidden>+ Add Employee</button>
+            </div>
+            <div class="department-controls">
+              <label class="visually-hidden" for="employee-search">Search employees</label>
+              <input class="user-search" id="employee-search" type="search" maxlength="100"
+                placeholder="Search by employee number or name...">
+              <label class="visually-hidden" for="employee-status-filter">Filter employees by status</label>
+              <select class="customer-filter" id="employee-status-filter">
+                <option value="all">All employees</option>
+                <option value="active">Active</option>
+                <option value="separated">Separated</option>
+              </select>
+              <label class="visually-hidden" for="employee-view-filter">Choose employee records to view</label>
+              <select class="customer-filter" id="employee-view-filter">
+                <option value="active">Active employees</option>
+                <option value="deleted">Archived employees</option>
+              </select>
+            </div>
+            <p class="form-message" id="employees-message" role="status" aria-live="polite" hidden></p>
+            <div class="table-scroll">
+              <table class="user-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Employee no.</th>
+                    <th scope="col">Employee name</th>
+                    <th scope="col">Hire date</th>
+                    <th scope="col">Separation date</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="employees-table-body"></tbody>
+              </table>
+              <p class="empty-users" id="empty-employees" hidden>No employees found. Try changing your search or filter.</p>
+            </div>
+            <nav class="customer-pagination" id="employee-pagination" aria-label="Employee list pages" hidden>
+              <button class="row-action" id="employee-previous-page" type="button">Previous</button>
+              <span id="employee-page-label" aria-live="polite"></span>
+              <button class="row-action" id="employee-next-page" type="button">Next</button>
+            </nav>
           </section>
 
           <section class="app-view" id="sales-view" aria-labelledby="sales-title" hidden>
@@ -351,16 +444,6 @@
               <label for="user-email">Email address</label>
               <input id="user-email" name="email" type="email" autocomplete="email" required maxlength="254">
             </div>
-            <div class="field">
-              <label for="user-role">Role</label>
-              <select id="user-role" name="role" required>
-              <div id="user-role-field" hidden>
-                <label for="user-role">Role</label>
-                <select id="user-role" name="role">
-                  <option value="User">User</option>
-                  <option value="Admin">Admin</option>
-                </select>
-              </div>
             <div class="field" id="user-role-field" hidden>
               <label for="user-role">Role</label>
               <select id="user-role" name="role">
@@ -379,9 +462,6 @@
               <button class="secondary-button" id="cancel-user-button" type="button">Cancel</button>
             </div>
           </form>
-        </section>
-
-        <section class="app-view" id="settings-view" aria-labelledby="settings-title" hidden>
           </section>
 
           <section class="app-view" id="settings-view" aria-labelledby="settings-title" hidden>
@@ -394,9 +474,6 @@
             <p id="settings-email"></p>
             <p>Role: <strong id="settings-role"></strong></p>
           </div>
-        </section>
-      </section>
-
           </section>
         </div>
       </section>
@@ -429,6 +506,285 @@
             <button class="secondary-button" id="cancel-rights-button" type="button">Cancel</button>
           </div>
         </form>
+      </dialog>
+
+      <dialog class="rights-dialog customer-dialog" id="customer-dialog" aria-labelledby="customer-dialog-title">
+        <form id="customer-form">
+          <div class="card-heading">
+            <span class="section-label" id="customer-form-label">CUSTOMER DETAILS</span>
+            <h2 id="customer-dialog-title">Add Customer</h2>
+          </div>
+          <div class="field">
+            <label for="customer-full-name">Full name</label>
+            <input id="customer-full-name" name="fullName" type="text" autocomplete="name" required maxlength="150">
+          </div>
+          <div class="field">
+            <label for="customer-email">Email address</label>
+            <input id="customer-email" name="email" type="email" autocomplete="email" maxlength="254">
+          </div>
+          <div class="field">
+            <label for="customer-phone">Phone</label>
+            <input id="customer-phone" name="phone" type="tel" autocomplete="tel" maxlength="40">
+          </div>
+          <div class="field">
+            <label for="customer-form-status">Status</label>
+            <select id="customer-form-status" name="status" required>
+              <option value="active">Active</option>
+              <option value="inactive">Inactive</option>
+            </select>
+          </div>
+          <p class="form-message" id="customer-form-message" role="status" aria-live="polite" hidden></p>
+          <div class="editor-actions">
+            <button class="submit-button" id="save-customer-button" type="submit"><span>Add Customer</span></button>
+            <button class="secondary-button" id="cancel-customer-button" type="button">Cancel</button>
+          </div>
+        </form>
+      </dialog>
+
+      <dialog class="rights-dialog customer-dialog" id="department-dialog" aria-labelledby="department-dialog-title">
+        <form id="department-form">
+          <div class="card-heading">
+            <span class="section-label" id="department-form-label">DEPARTMENT DETAILS</span>
+            <h2 id="department-dialog-title">Add Department</h2>
+          </div>
+          <div class="field">
+            <label for="department-form-code">Department code</label>
+            <input id="department-form-code" name="code" type="text" required maxlength="3"
+              pattern="[A-Za-z0-9]{1,3}" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="department-form-name">Department name</label>
+            <input id="department-form-name" name="name" type="text" required maxlength="20">
+          </div>
+          <p class="form-message" id="department-form-message" role="status" aria-live="polite" hidden></p>
+          <div class="editor-actions">
+            <button class="submit-button" id="save-department-button" type="submit"><span>Add Department</span></button>
+            <button class="secondary-button" id="cancel-department-button" type="button">Cancel</button>
+          </div>
+        </form>
+      </dialog>
+
+      <dialog class="rights-dialog customer-dialog" id="job-dialog" aria-labelledby="job-dialog-title">
+        <form id="job-form">
+          <div class="card-heading">
+            <span class="section-label" id="job-form-label">JOB DETAILS</span>
+            <h2 id="job-dialog-title">Add Job</h2>
+          </div>
+          <div class="field">
+            <label for="job-form-code">Job code</label>
+            <input id="job-form-code" name="code" type="text" required maxlength="4"
+              pattern="[A-Za-z0-9]{1,4}" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="job-form-description">Description</label>
+            <input id="job-form-description" name="description" type="text" required maxlength="20">
+          </div>
+          <p class="form-message" id="job-form-message" role="status" aria-live="polite" hidden></p>
+          <div class="editor-actions">
+            <button class="submit-button" id="save-job-button" type="submit"><span>Add Job</span></button>
+            <button class="secondary-button" id="cancel-job-button" type="button">Cancel</button>
+          </div>
+        </form>
+      </dialog>
+
+      <dialog class="rights-dialog customer-dialog" id="employee-dialog" aria-labelledby="employee-dialog-title">
+        <form id="employee-form">
+          <div class="card-heading">
+            <span class="section-label" id="employee-form-label">EMPLOYEE DETAILS</span>
+            <h2 id="employee-dialog-title">Add Employee</h2>
+          </div>
+          <div class="field">
+            <label for="employee-form-number">Employee number</label>
+            <input id="employee-form-number" name="employeeNo" type="text" required maxlength="5"
+              pattern="[0-9]{5}" inputmode="numeric" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="employee-form-first-name">First name</label>
+            <input id="employee-form-first-name" name="firstName" type="text" required maxlength="15"
+              autocomplete="given-name">
+          </div>
+          <div class="field">
+            <label for="employee-form-last-name">Last name</label>
+            <input id="employee-form-last-name" name="lastName" type="text" required maxlength="15"
+              autocomplete="family-name">
+          </div>
+          <div class="field">
+            <label for="employee-form-gender">Gender</label>
+            <select id="employee-form-gender" name="gender">
+              <option value="">Not specified</option>
+              <option value="M">Male</option>
+              <option value="F">Female</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="employee-form-birth-date">Birth date</label>
+            <input id="employee-form-birth-date" name="birthDate" type="date">
+          </div>
+          <div class="field">
+            <label for="employee-form-hire-date">Hire date</label>
+            <input id="employee-form-hire-date" name="hireDate" type="date" required>
+          </div>
+          <div class="field">
+            <label for="employee-form-separation-date">Separation date</label>
+            <input id="employee-form-separation-date" name="separationDate" type="date">
+            <small>Leave blank while the employee is active.</small>
+          </div>
+          <p class="form-message" id="employee-form-message" role="status" aria-live="polite" hidden></p>
+          <div class="editor-actions">
+            <button class="submit-button" id="save-employee-button" type="submit"><span>Add Employee</span></button>
+            <button class="secondary-button" id="cancel-employee-button" type="button">Cancel</button>
+          </div>
+        </form>
+      </dialog>
+
+      <dialog class="rights-dialog price-history-dialog" id="employee-job-history-dialog"
+        aria-labelledby="employee-job-history-dialog-title">
+        <div class="card-heading">
+          <span class="section-label">HUMAN RESOURCES</span>
+          <h2 id="employee-job-history-dialog-title">Job History</h2>
+          <p class="card-note" id="employee-job-history-employee-label"></p>
+        </div>
+        <div class="user-list-heading">
+          <h2>Promotion and transfer records</h2>
+          <span id="employee-job-history-count" aria-live="polite"></span>
+          <button class="row-action" id="add-job-history-button" type="button" hidden>+ Add Record</button>
+        </div>
+        <p class="form-message" id="employee-job-history-message" role="status" aria-live="polite" hidden></p>
+        <div class="table-scroll">
+          <table class="user-table">
+            <thead>
+              <tr>
+                <th scope="col">Effective date</th>
+                <th scope="col">Job</th>
+                <th scope="col">Department</th>
+                <th scope="col">Salary</th>
+                <th scope="col">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="employee-job-history-table-body"></tbody>
+          </table>
+          <p class="empty-users" id="empty-employee-job-history" hidden>No job history records found.</p>
+        </div>
+        <p class="card-note price-history-note">Deleting a record keeps it in the audit history; its employee/job/date key cannot be reused.</p>
+        <form class="price-editor" id="job-history-form" hidden>
+          <div class="card-heading">
+            <span class="section-label" id="job-history-form-label">JOB HISTORY DETAILS</span>
+            <h2 id="job-history-form-title">Add Record</h2>
+          </div>
+          <div class="field">
+            <label for="job-history-effective-date">Effective date</label>
+            <input id="job-history-effective-date" name="effectiveDate" type="date" required>
+          </div>
+          <div class="field">
+            <label for="job-history-job-code">Job</label>
+            <select id="job-history-job-code" name="jobCode" required></select>
+          </div>
+          <div class="field">
+            <label for="job-history-department-code">Department</label>
+            <select id="job-history-department-code" name="departmentCode"></select>
+          </div>
+          <div class="field">
+            <label for="job-history-salary">Salary</label>
+            <input id="job-history-salary" name="salary" type="number" min="0" max="99999999.99" step="0.01" required>
+          </div>
+          <p class="form-message" id="job-history-form-message" role="status" aria-live="polite" hidden></p>
+          <div class="editor-actions">
+            <button class="submit-button" id="save-job-history-button" type="submit"><span>Add Record</span></button>
+            <button class="secondary-button" id="cancel-job-history-button" type="button">Cancel</button>
+          </div>
+        </form>
+        <div class="editor-actions price-history-close">
+          <button class="secondary-button" id="close-employee-job-history-button" type="button">Close</button>
+        </div>
+      </dialog>
+
+      <dialog class="rights-dialog customer-dialog product-dialog" id="product-dialog" aria-labelledby="product-dialog-title">
+        <form id="product-form">
+          <div class="card-heading">
+            <span class="section-label" id="product-form-label">PRODUCT DETAILS</span>
+            <h2 id="product-dialog-title">Add Product</h2>
+          </div>
+          <div class="field">
+            <label for="product-form-code">Product code</label>
+            <input id="product-form-code" name="code" type="text" required maxlength="6" pattern="[A-Za-z0-9]{1,6}" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="product-form-description">Description</label>
+            <input id="product-form-description" name="description" type="text" required maxlength="30">
+          </div>
+          <div class="field">
+            <label for="product-form-unit">Unit</label>
+            <select id="product-form-unit" name="unit" required>
+              <option value="pc">PC</option>
+              <option value="ea">EA</option>
+              <option value="mtr">MTR</option>
+              <option value="pkg">PKG</option>
+              <option value="ltr">LTR</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="product-form-status">Status</label>
+            <select id="product-form-status" name="status" required>
+              <option value="Active">Active</option>
+              <option value="Inactive">Inactive</option>
+            </select>
+          </div>
+          <p class="form-message" id="product-form-message" role="status" aria-live="polite" hidden></p>
+          <div class="editor-actions">
+            <button class="submit-button" id="save-product-button" type="submit"><span>Add Product</span></button>
+            <button class="secondary-button" id="cancel-product-button" type="button">Cancel</button>
+          </div>
+        </form>
+      </dialog>
+
+      <dialog class="rights-dialog price-history-dialog" id="price-history-dialog" aria-labelledby="price-history-dialog-title">
+        <div class="card-heading">
+          <span class="section-label">PRODUCT PRICING</span>
+          <h2 id="price-history-dialog-title">Price History</h2>
+          <p class="card-note" id="price-history-product-label"></p>
+        </div>
+        <div class="user-list-heading">
+          <h2>Price records</h2>
+          <span id="price-history-count" aria-live="polite"></span>
+          <button class="row-action" id="add-price-button" type="button" hidden>+ Add Price</button>
+        </div>
+        <p class="form-message" id="price-history-message" role="status" aria-live="polite" hidden></p>
+        <div class="table-scroll">
+          <table class="user-table">
+            <thead>
+              <tr>
+                <th scope="col">Effective date</th>
+                <th scope="col">Unit price</th>
+                <th scope="col">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="price-history-table-body"></tbody>
+          </table>
+          <p class="empty-users" id="empty-price-history" hidden>No price history found.</p>
+        </div>
+        <p class="card-note price-history-note">Each product can have one price record per effective date. Deleted records are retained for audit.</p>
+        <form class="price-editor" id="price-editor-form" hidden>
+          <div class="card-heading">
+            <span class="section-label" id="price-editor-label">PRICE DETAILS</span>
+            <h2 id="price-editor-title">Add Price</h2>
+          </div>
+          <div class="field">
+            <label for="price-effective-date">Effective date</label>
+            <input id="price-effective-date" name="effectiveDate" type="date" required>
+          </div>
+          <div class="field">
+            <label for="price-unit-price">Unit price</label>
+            <input id="price-unit-price" name="unitPrice" type="number" min="0.01" max="99999999.99" step="0.01" required>
+          </div>
+          <p class="form-message" id="price-form-message" role="status" aria-live="polite" hidden></p>
+          <div class="editor-actions">
+            <button class="submit-button" id="save-price-button" type="submit"><span>Add Price</span></button>
+            <button class="secondary-button" id="cancel-price-editor-button" type="button">Cancel</button>
+          </div>
+        </form>
+        <div class="editor-actions price-history-close">
+          <button class="secondary-button" id="close-price-history-button" type="button">Close</button>
+        </div>
       </dialog>
 
       <footer class="page-footer">

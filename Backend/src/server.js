@@ -1,54 +1,39 @@
-
-console.log('SERVER FILE:', __filename);
-console.log('WORKING DIRECTORY:', process.cwd());
-
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
-const supabase = require('./config/supabase');
-const createSupabaseClient = require('./config/supabase');
-const createSupabaseAdminClient = require('./config/supabaseAdmin');
-
-const app = express();
-const PORT = process.env.APP_PORT || 3000;
-const frontendPath = path.resolve(__dirname, '../Frontend');
-
-app.use(cors());
-app.use(express.json());
-app.use(express.static(frontendPath, { index: false }));
-
-const express = require('express');
-const cors = require('cors');
-const path = require('path');
+const { createHmac, randomInt } = require('crypto');
 const { createSupabaseClient } = require('./config/supabase');
 const createSupabaseAdminClient = require('./config/supabaseAdmin');
+const { sendAuthEmail } = require('./services/email');
 
 const app = express();
-const PORT = Number(process.env.APP_PORT) || 3000;
+const PORT = Number(process.env.PORT || process.env.APP_PORT) || 3000;
 const frontendPath = path.resolve(__dirname, '../Frontend');
 const permissionModules = ['customer', 'product', 'hr', 'sales', 'reports'];
 const permissionActions = ['view', 'create', 'edit', 'delete'];
+const productPageSize = 25;
+const productFetchPageSize = 500;
+const priceHistoryFetchPageSize = 500;
+const jobHistoryFetchPageSize = 500;
+
+app.use(cors());
+app.use(express.json({ limit: '16kb' }));
+app.use(express.static(frontendPath, { index: false }));
 
 function emptyPermissions() {
-    return Object.fromEntries(permissionModules.map((module) => [
+    return Object.fromEntries(permissionModules.map(module => [
         module,
-        Object.fromEntries(permissionActions.map((action) => [action, false]))
+        Object.fromEntries(permissionActions.map(action => [action, false]))
     ]));
 }
 
 function normalizePermissions(value) {
     const permissions = emptyPermissions();
-    if (!value || typeof value !== 'object' || Array.isArray(value)) {
-        return permissions;
-    }
-
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return permissions;
     for (const module of permissionModules) {
-        const modulePermissions = value[module];
-        if (!modulePermissions || typeof modulePermissions !== 'object' || Array.isArray(modulePermissions)) {
-            continue;
-        }
+        if (!value[module] || typeof value[module] !== 'object') continue;
         for (const action of permissionActions) {
-            permissions[module][action] = modulePermissions[action] === true;
+            permissions[module][action] = value[module][action] === true;
         }
     }
     return permissions;
@@ -56,10 +41,9 @@ function normalizePermissions(value) {
 
 function validPermissions(value) {
     return value && typeof value === 'object' && !Array.isArray(value) &&
-        permissionModules.every((module) =>
-            value[module] && typeof value[module] === 'object' && !Array.isArray(value[module]) &&
-            permissionActions.every((action) => typeof value[module][action] === 'boolean')
-        );
+        permissionModules.every(module =>
+            value[module] && typeof value[module] === 'object' &&
+            permissionActions.every(action => typeof value[module][action] === 'boolean'));
 }
 
 app.use(cors());
@@ -71,31 +55,45 @@ app.get('/api/health', (req, res) => {
 });
 
 app.get('/', (req, res) => {
-    res.sendFile(path.join(frontendPath, 'index.html'));
+    res.redirect('/index.html');
 });
 
 function getBearerToken(req) {
-    const authorization = req.get('authorization') || '';
-    const match = authorization.match(/^Bearer\s+(.+)$/i);
-    return match ? match[1] : '';
-}
-
-function publicUser(user) {
     const match = (req.get('authorization') || '').match(/^Bearer\s+(.+)$/i);
     return match ? match[1] : '';
 }
 
 function configuredEmails(name) {
-    return (process.env[name] || '')
-        .split(',')
-        .map((value) => value.trim().toLowerCase())
-        .filter(Boolean);
+    return (process.env[name] || '').split(',').map(value => value.trim().toLowerCase()).filter(Boolean);
+}
+
+function hashPasswordResetOtp(userId, otp) {
+    const secret = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+    if (!secret) throw new Error('SUPABASE_SERVICE_ROLE_KEY is required to hash password reset OTPs.');
+    return createHmac('sha256', secret).update(`${userId}:${otp}`).digest('hex');
+}
+
+async function findUserByEmail(adminClient, email) {
+    let page = 1;
+    const perPage = 1000;
+    while (true) {
+        const { data, error } = await adminClient.auth.admin.listUsers({ page, perPage });
+        if (error) throw error;
+        const user = data.users.find((candidate) => (candidate.email || '').toLowerCase() === email);
+        if (user) return user;
+        if (data.users.length < perPage) return null;
+        page += 1;
+    }
 }
 
 function isSuperAdmin(user) {
     const configured = configuredEmails('SUPERADMIN_EMAILS');
-    const bootstrapSuperAdmin = configured.length ? configured : configuredEmails('ADMIN_EMAILS').slice(0, 1);
-    return bootstrapSuperAdmin.includes((user.email || '').toLowerCase());
+    const bootstrap = configured.length ? configured : configuredEmails('ADMIN_EMAILS').slice(0, 1);
+    return bootstrap.includes((user.email || '').toLowerCase());
+}
+
+function isPending(user) {
+    return user.app_metadata?.status !== 'approved' && !isSuperAdmin(user);
 }
 
 function publicUser(user) {
@@ -110,13 +108,12 @@ function publicUser(user) {
         id: user.id,
         email: user.email,
         fullName: user.user_metadata?.full_name || '',
-        role: user.app_metadata?.role || 'User'
         role,
         permissions: role === 'User'
             ? normalizePermissions(user.app_metadata?.permissions)
-            : Object.fromEntries(permissionModules.map((module) => [
+            : Object.fromEntries(permissionModules.map(module => [
                 module,
-                Object.fromEntries(permissionActions.map((action) => [action, true]))
+                Object.fromEntries(permissionActions.map(action => [action, true]))
             ])),
         status: user.app_metadata?.blocked === true
             ? 'blocked'
@@ -133,48 +130,40 @@ function isBlocked(user) {
 }
 
 function isPending(user) {
-    return user.app_metadata?.status !== 'approved' && !isSuperAdmin(user);
+    return user.app_metadata?.status === 'pending' ||
+        user.user_metadata?.registration_request_status === 'pending';
 }
 
 function requireRole(requiredRole) {
     return (req, res, next) => {
-        const accessToken = getBearerToken(req);
-        if (!accessToken) {
-            return res.status(401).json({ success: false, message: 'Please sign in to continue.' });
-        }
+        const token = getBearerToken(req);
+        if (!token) return res.status(401).json({ success: false, message: 'Please sign in to continue.' });
 
         (async () => {
             const client = createSupabaseClient();
-            const { data, error } = await client.auth.getUser(accessToken);
-
+            const { data, error } = await client.auth.getUser(token);
             if (error || !data.user) {
                 return res.status(401).json({ success: false, message: 'Your session has expired. Please sign in again.' });
             }
-
             if (isBlocked(data.user) || isPending(data.user)) {
+
+            if (isBlocked(data.user)) {
                 return res.status(403).json({
                     success: false,
-                    message: isBlocked(data.user)
-                        ? 'Your account has been blocked. Contact an administrator.'
-                        : 'Your account is pending approval.'
+                    message: 'Your account has been blocked. Contact an administrator.'
                 });
             }
-
             if (requiredRole === 'Superadmin' && !isSuperAdmin(data.user)) {
                 return res.status(403).json({ success: false, message: 'Superadmin access is required.' });
             }
             if (requiredRole === 'Admin' && !isAdmin(data.user)) {
                 return res.status(403).json({ success: false, message: 'Administrator access is required.' });
             }
-
             req.adminUser = data.user;
             return next();
-        })().catch((error) => {
+        })().catch(error => {
             console.error('ADMIN AUTHORIZATION ERROR:', error.message);
-            return res.status(503).json({
-                success: false,
-                message: 'Could not verify administrator access. Please try again.'
-            });
+            return res.status(503).json({ success: false, message: 'Could not verify administrator access. Please try again.' });
         });
     };
 }
@@ -183,52 +172,42 @@ const requireAdmin = requireRole('Admin');
 const requireSuperAdmin = requireRole('Superadmin');
 
 async function writeAuditEntry(adminClient, actor, target, eventType, beforeState, afterState) {
-    const { data, error } = await adminClient
-        .from('audit_log')
-        .insert({
-            actor_user_id: actor.id,
-            actor_email: actor.email || '',
-            target_user_id: target.id,
-            target_email: target.email || '',
-            event_type: eventType,
-            before_state: beforeState,
-            after_state: afterState,
-            status: 'pending'
-        })
-        .select('id')
-        .single();
+    const { data, error } = await adminClient.from('application_audit_log').insert({
+        actor_user_id: actor.id,
+        actor_email: actor.email || '',
+        target_user_id: target.id,
+        target_email: target.email || '',
+        event_type: eventType,
+        before_state: beforeState,
+        after_state: afterState,
+        status: 'pending'
+    }).select('id').single();
 
     if (error || !data?.id) {
-        console.error('AUDIT LOG WRITE ERROR:', error?.message || 'Audit entry was not returned.');
         return { error: error || new Error('Audit entry was not returned.') };
     }
     return { id: data.id };
 }
 
 async function updateAuditStatus(adminClient, auditId, status) {
-    const { error } = await adminClient
-        .from('audit_log')
-        .update({ status })
-        .eq('id', auditId);
-    if (error) {
-        console.error('AUDIT LOG STATUS ERROR:', error.message);
-        return error;
-    }
-    return null;
+    const { error } = await adminClient.from('application_audit_log').update({ status }).eq('id', auditId);
+    return error;
 }
 
 function sessionResponse(session) {
-    return {
-        accessToken: session.access_token,
-        refreshToken: session.refresh_token,
-        expiresAt: session.expires_at
-    };
+    return { accessToken: session.access_token, refreshToken: session.refresh_token, expiresAt: session.expires_at };
 }
+
+app.get('/api/health', (req, res) => res.json({ success: true, service: 'HOPE ERP Backend' }));
+app.get('/', (req, res) => res.sendFile(path.join(frontendPath, 'index.html')));
 
 app.post('/api/register', async (req, res) => {
     const fullName = typeof req.body?.fullName === 'string' ? req.body.fullName.trim() : '';
     const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    if (!fullName || fullName.length > 100) return res.status(400).json({ success: false, message: 'Enter a name up to 100 characters.' });
+    if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ success: false, message: 'Enter a valid email address.' });
+    if (password.length < 8 || password.length > 128) return res.status(400).json({ success: false, message: 'Password must be between 8 and 128 characters.' });
 
     if (!fullName || fullName.length > 100) {
         return res.status(400).json({
@@ -243,82 +222,135 @@ app.post('/api/register', async (req, res) => {
             message: 'Please enter a valid email address.'
         });
     }
-
-    if (password.length < 8 || password.length > 128) {
-        return res.status(400).json({
-            success: false,
-            message: 'Your password must be between 8 and 128 characters.'
-        });
-    }
-
-    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
-    if (!serviceRoleKey || serviceRoleKey.startsWith('sb_publishable_')) {
-        return res.status(503).json({
-            success: false,
-            message: 'Registration needs a valid Supabase secret or service_role key in the server .env file.'
     if ([...configuredEmails('ADMIN_EMAILS'), ...configuredEmails('SUPERADMIN_EMAILS')].includes(email)) {
-        return res.status(409).json({
-            success: false,
-            message: 'This administrator email is reserved. Contact the Superadmin to set up its account.'
-        });
+        return res.status(409).json({ success: false, message: 'This administrator email is reserved.' });
     }
 
-    if (password.length < 8 || password.length > 128) {
-        return res.status(400).json({
-            success: false,
-            message: 'Your password must be between 8 and 128 characters.'
-        });
-    }
-
+    let createdUser;
+    let adminClient;
     try {
-        const adminClient = createSupabaseAdminClient();
-        const { error } = await adminClient.auth.admin.createUser({
+        adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient.auth.admin.createUser({
             email,
             password,
             email_confirm: true,
+            user_metadata: { full_name: fullName },
+            app_metadata: { status: 'pending', role: 'User', blocked: false, permissions: emptyPermissions() }
+            email_confirm: false,
             user_metadata: {
-                full_name: fullName
-            },
-            app_metadata: {
-                status: 'pending',
-                role: 'User'
+                full_name: fullName,
+                registration_request_status: 'pending'
             }
         });
+        if (error) return res.status(400).json({ success: false, message: error.message || 'Could not register this account.' });
+        return res.status(201).json({ success: true, status: 'pending', message: 'Your account request is pending approval.' });
+    } catch (error) {
+        console.error('REGISTRATION SERVER ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Registration is temporarily unavailable.' });
+    }
+});
 
+app.post('/api/auth/login', async (req, res) => {
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    if (!email || !password) return res.status(400).json({ success: false, message: 'Enter your email and password.' });
+    try {
+        const client = createSupabaseClient();
+        const { data, error } = await client.auth.signInWithPassword({ email, password });
+        if (error || !data.user || !data.session) return res.status(401).json({ success: false, message: 'Email or password is incorrect.' });
+        if (isBlocked(data.user) || isPending(data.user)) {
+            await client.auth.signOut({ scope: 'global' });
+            return res.status(403).json({
+                success: false,
+                message: isBlocked(data.user) ? 'Your account has been blocked. Contact an administrator.' : 'Your account is pending approval.'
+            });
+        }
+        return res.json({ success: true, session: sessionResponse(data.session), user: publicUser(data.user) });
+    } catch (error) {
+        console.error('LOGIN SERVER ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Login is temporarily unavailable.' });
+    }
+});
+
+app.post('/api/auth/password-reset/request', async (req, res) => {
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    if (!email) return res.status(400).json({ success: false, message: 'Enter a valid email address.' });
+    try {
+        const client = createSupabaseClient();
+        const redirectTo = process.env.AUTH_REDIRECT_URL?.trim() || `http://localhost:${PORT}/`;
+        const { error } = await client.auth.resetPasswordForEmail(email, { redirectTo });
+        if (error) return res.status(error.status === 429 ? 429 : 400).json({
+            success: false,
+            message: 'Could not request a password reset.'
+        });
+        return res.json({ success: true, message: 'If an account exists for that email, a reset link has been sent.' });
+    } catch (error) {
+        console.error('PASSWORD RESET REQUEST ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Password reset is temporarily unavailable.' });
+    }
+});
+
+app.post('/api/auth/password-reset/confirm', async (req, res) => {
+    const accessToken = typeof req.body?.accessToken === 'string' ? req.body.accessToken : '';
+    const refreshToken = typeof req.body?.refreshToken === 'string' ? req.body.refreshToken : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    if (!accessToken || !refreshToken) return res.status(400).json({ success: false, message: 'The reset link is invalid or expired.' });
+    if (password.length < 8 || password.length > 128) return res.status(400).json({ success: false, message: 'Password must be between 8 and 128 characters.' });
+    try {
+        const client = createSupabaseClient();
+        const { data: sessionData, error: sessionError } = await client.auth.setSession({ access_token: accessToken, refresh_token: refreshToken });
+        if (sessionError || !sessionData.user) return res.status(401).json({ success: false, message: 'The reset link is invalid or expired.' });
+        const { error } = await client.auth.updateUser({ password });
+        if (error) return res.status(400).json({ success: false, message: 'Could not update the password.' });
+        await client.auth.signOut({ scope: 'local' });
+        return res.json({ success: true, message: 'Your password has been updated.' });
+    } catch (error) {
+        console.error('PASSWORD RESET CONFIRM ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Password reset is temporarily unavailable.' });
         if (error) {
             console.error('REGISTRATION ERROR:', {
                 message: error.message,
                 status: error.status,
                 code: error.code
             });
-            return res.status(400).json({
-            return res.status(error.status && error.status >= 400 && error.status < 500 ? error.status : 400).json({
+            const upstreamStatus = error.status && error.status >= 400 && error.status < 500
+                ? error.status
+                : 503;
+            return res.status(upstreamStatus).json({
                 success: false,
-                message: error.message
+                message: upstreamStatus === 503
+                    ? 'Could not connect to Supabase Auth. Check the server internet connection and Supabase configuration, then try again.'
+                    : error.message || 'Could not create your account. Please try again.'
             });
         }
 
+        if (!data.user) {
+            console.error('REGISTRATION ERROR: Supabase did not return a user after signup.');
+            return res.status(503).json({
+                success: false,
+                message: 'Could not confirm account creation. Please try again later.'
+            });
+        }
+
+        createdUser = data.user;
         return res.status(201).json({
             success: true,
             status: 'pending',
-            message: 'Your account request was received. It is now pending approval.'
-        });
-    } catch (error) {
-        console.error('REGISTRATION SERVER ERROR:', error);
-        return res.status(500).json({
-            success: false,
-            message: 'We could not create your account right now. Please try again later.'
-        });
-    }
-});
-
-            message: 'Your account request was received and is pending Superadmin approval.'
+            message: 'Registration successful. Your account is waiting for Superadmin approval. We will email you after it is approved.'
         });
     } catch (error) {
         console.error('REGISTRATION SERVER ERROR:', error.message);
+        if (createdUser && adminClient) {
+            try {
+                const { error: deleteError } = await adminClient.auth.admin.deleteUser(createdUser.id);
+                if (deleteError) console.error('REGISTRATION CLEANUP ERROR:', deleteError.message);
+            } catch (cleanupError) {
+                console.error('REGISTRATION CLEANUP ERROR:', cleanupError.message);
+            }
+        }
         return res.status(503).json({
             success: false,
-            message: 'Registration is unavailable. Check the Supabase server configuration.'
+            message: 'Registration is unavailable. Check the Supabase connection and try again.'
         });
     }
 });
@@ -328,95 +360,2066 @@ app.get('/api/admin/users', requireAdmin, async (req, res) => {
         const adminClient = createSupabaseAdminClient();
         const users = [];
         let page = 1;
-        const perPage = 1000;
-
         while (true) {
-            const { data, error } = await adminClient.auth.admin.listUsers({ page, perPage });
-            if (error) {
-                console.error('USER LIST ERROR:', error.message);
-                return res.status(503).json({
-                    success: false,
-                    message: 'Could not load users. Please try again.'
-                });
-            }
-
+            const { data, error } = await adminClient.auth.admin.listUsers({ page, perPage: 1000 });
+            if (error) return res.status(503).json({ success: false, message: 'Could not load users.' });
             users.push(...data.users);
-            if (data.users.length < perPage) {
-                break;
-            }
+            if (data.users.length < 1000) break;
             page += 1;
         }
-
         return res.json({ success: true, users: users.map(publicUser) });
     } catch (error) {
         console.error('USER LIST SERVER ERROR:', error.message);
-        return res.status(503).json({
-            success: false,
-            message: 'User management is temporarily unavailable.'
-        });
+        return res.status(503).json({ success: false, message: 'User management is temporarily unavailable.' });
     }
 });
 
 app.get('/api/modules/:module', async (req, res) => {
-    const accessToken = getBearerToken(req);
-    if (!accessToken) {
-        return res.status(401).json({ success: false, message: 'Please sign in to continue.' });
-    }
+    const token = getBearerToken(req);
+    if (!token) return res.status(401).json({ success: false, message: 'Please sign in to continue.' });
     const module = req.params.module;
     if (!['dashboard', 'users', 'settings', ...permissionModules].includes(module)) {
         return res.status(404).json({ success: false, message: 'Module not found.' });
     }
-
     try {
         const client = createSupabaseClient();
+        const { data, error } = await client.auth.getUser(token);
+        if (error || !data.user) return res.status(401).json({ success: false, message: 'Your session has expired. Please sign in again.' });
+        if (isBlocked(data.user) || isPending(data.user)) return res.status(403).json({ success: false, message: 'Account access is not active.' });
+        if (module === 'users' && !isAdmin(data.user)) return res.status(403).json({ success: false, message: 'Administrator access is required.' });
+        if (permissionModules.includes(module) && !normalizePermissions(data.user.app_metadata?.permissions)[module].view) {
         const { data, error } = await client.auth.getUser(accessToken);
         if (error || !data.user) {
             return res.status(401).json({ success: false, message: 'Your session has expired. Please sign in again.' });
         }
-        if (isBlocked(data.user) || isPending(data.user)) {
+        if (isBlocked(data.user)) {
             return res.status(403).json({
                 success: false,
-                message: isBlocked(data.user)
-                    ? 'Your account has been blocked. Contact an administrator.'
-                    : 'Your account is pending approval.'
+                message: 'Your account has been blocked. Contact an administrator.'
             });
         }
         if (module === 'users' && !isAdmin(data.user)) {
             return res.status(403).json({ success: false, message: 'Administrator access is required.' });
         }
         if (permissionModules.includes(module) &&
-            !normalizePermissions(data.user.app_metadata?.permissions)[module].view) {
+            !normalizePermissions(data.user.app_metadata?.permissions)[module].view &&
+            !isAdmin(data.user)) {
             return res.status(403).json({ success: false, message: 'You do not have permission to view this module.' });
         }
         return res.json({ success: true, module });
     } catch (error) {
-        console.error('MODULE ACCESS ERROR:', error.message);
-        return res.status(503).json({ success: false, message: 'Could not verify module access. Please try again.' });
+        return res.status(503).json({ success: false, message: 'Could not verify module permissions.' });
     }
 });
 
-app.post('/api/modules/:module/authorize/:action', async (req, res) => {
+function requireHRPermission(action, resource = 'departments') {
+    return async (req, res, next) => {
+        const accessToken = getBearerToken(req);
+        if (!accessToken) {
+            return res.status(401).json({ success: false, message: 'Please sign in to continue.' });
+        }
+
+        try {
+            const client = createSupabaseClient();
+            const { data, error } = await client.auth.getUser(accessToken);
+            if (error || !data.user) {
+                return res.status(401).json({ success: false, message: 'Your session has expired. Please sign in again.' });
+            }
+            if (isBlocked(data.user) || isPending(data.user)) {
+                return res.status(403).json({
+                    success: false,
+                    message: isBlocked(data.user)
+                        ? 'Your account has been blocked. Contact an administrator.'
+                        : 'Your account is pending approval.'
+                });
+            }
+            if (!normalizePermissions(data.user.app_metadata?.permissions).hr[action] &&
+                !isAdmin(data.user)) {
+                return res.status(403).json({
+                    success: false,
+                    message: `You do not have permission to ${action} ${resource}.`
+                });
+            }
+            req.hrUser = data.user;
+            return next();
+        } catch (error) {
+            console.error('HR AUTHORIZATION ERROR:', error.message);
+            return res.status(503).json({
+                success: false,
+                message: 'Could not verify Human Resources permissions. Please try again.'
+            });
+        }
+    };
+}
+
+function parseDepartmentInput(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+        return null;
+    }
+
+    const code = typeof value.code === 'string' ? value.code.trim().toUpperCase() : '';
+    const name = typeof value.name === 'string' ? value.name.trim() : '';
+    if (!/^[A-Z0-9]{1,3}$/.test(code) || !name || name.length > 20) {
+        return null;
+    }
+    return { deptcode: code, deptname: name };
+}
+
+function parseDepartmentName(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+        return null;
+    }
+    const name = typeof value.name === 'string' ? value.name.trim() : '';
+    return name && name.length <= 20 ? name : null;
+}
+
+function departmentResponse(department) {
+    return { code: department.deptcode, name: department.deptname };
+}
+
+function parseJobInput(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+        return null;
+    }
+
+    const code = typeof value.code === 'string' ? value.code.trim().toUpperCase() : '';
+    const description = typeof value.description === 'string' ? value.description.trim() : '';
+    if (!/^[A-Z0-9]{1,4}$/.test(code) || !description || description.length > 20) {
+        return null;
+    }
+    return { jobcode: code, jobdesc: description };
+}
+
+function parseJobDescription(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+        return null;
+    }
+    const description = typeof value.description === 'string' ? value.description.trim() : '';
+    return description && description.length <= 20 ? description : null;
+}
+
+function jobResponse(job) {
+    return { code: job.jobcode, description: job.jobdesc || '' };
+}
+
+function employeeResponse(employee) {
+    const fullName = [employee.firstname, employee.lastname]
+        .filter((name) => typeof name === 'string' && name.trim())
+        .map((name) => name.trim())
+        .join(' ');
+    return {
+        employeeNo: employee.empno,
+        fullName,
+        hireDate: employee.hiredate,
+        separationDate: employee.sepdate,
+        status: employee.sepdate === null ? 'Active' : 'Separated'
+    };
+}
+
+function validEmployeeDate(value) {
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+        return false;
+    }
+
+    const [year, month, day] = value.split('-').map(Number);
+    const date = new Date(0);
+    date.setUTCHours(0, 0, 0, 0);
+    date.setUTCFullYear(year, month - 1, day);
+    return year > 0 && date.getUTCFullYear() === year &&
+        date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+function parseEmployeeFields(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+        return null;
+    }
+    if (['gender', 'birthDate', 'separationDate'].some((field) =>
+        value[field] !== undefined && value[field] !== null && typeof value[field] !== 'string')) {
+        return null;
+    }
+
+    const firstName = typeof value.firstName === 'string' ? value.firstName.trim() : '';
+    const lastName = typeof value.lastName === 'string' ? value.lastName.trim() : '';
+    const gender = typeof value.gender === 'string' ? value.gender.trim().toUpperCase() : '';
+    const birthDate = typeof value.birthDate === 'string' ? value.birthDate.trim() : '';
+    const hireDate = typeof value.hireDate === 'string' ? value.hireDate.trim() : '';
+    const separationDate = typeof value.separationDate === 'string' ? value.separationDate.trim() : '';
+
+    if (!firstName || firstName.length > 15 || !lastName || lastName.length > 15 ||
+        (gender && !['M', 'F'].includes(gender)) ||
+        (birthDate && !validEmployeeDate(birthDate)) ||
+        !validEmployeeDate(hireDate) ||
+        (separationDate && !validEmployeeDate(separationDate)) ||
+        (separationDate && separationDate < hireDate)) {
+        return null;
+    }
+
+    return {
+        firstname: firstName,
+        lastname: lastName,
+        gender: gender || null,
+        birthdate: birthDate || null,
+        hiredate: hireDate,
+        sepdate: separationDate || null
+    };
+}
+
+function parseEmployeeInput(value) {
+    const employeeNo = typeof value?.employeeNo === 'string' ? value.employeeNo.trim() : '';
+    const fields = parseEmployeeFields(value);
+    if (!/^\d{5}$/.test(employeeNo) || !fields) {
+        return null;
+    }
+    return { empno: employeeNo, ...fields };
+}
+
+function employeeEditResponse(employee) {
+    return {
+        employeeNo: employee.empno,
+        firstName: employee.firstname,
+        lastName: employee.lastname,
+        gender: employee.gender,
+        birthDate: employee.birthdate,
+        hireDate: employee.hiredate,
+        separationDate: employee.sepdate
+    };
+}
+
+function parseJobHistoryInput(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+        return null;
+    }
+
+    const jobCode = typeof value.jobCode === 'string' ? value.jobCode.trim().toUpperCase() : '';
+    const effectiveDate = typeof value.effectiveDate === 'string' ? value.effectiveDate.trim() : '';
+    const salaryValue = typeof value.salary === 'number' && Number.isFinite(value.salary)
+        ? String(value.salary)
+        : typeof value.salary === 'string' ? value.salary.trim() : '';
+    const departmentCode = value.departmentCode === undefined || value.departmentCode === null
+        ? ''
+        : typeof value.departmentCode === 'string' ? value.departmentCode.trim().toUpperCase() : null;
+
+    if (!/^[A-Z0-9]{1,4}$/.test(jobCode) || !validEmployeeDate(effectiveDate) ||
+        !/^\d{1,8}(?:\.\d{1,2})?$/.test(salaryValue) ||
+        Number(salaryValue) > 99999999.99 ||
+        departmentCode === null || (departmentCode && !/^[A-Z0-9]{1,4}$/.test(departmentCode))) {
+        return null;
+    }
+
+    return {
+        jobcode: jobCode,
+        effdate: effectiveDate,
+        salary: Number(salaryValue),
+        deptcode: departmentCode || null
+    };
+}
+
+function jobHistoryResponse(record) {
+    return {
+        jobCode: record.jobcode,
+        effectiveDate: record.effdate,
+        salary: record.salary === null ? null : Number(record.salary),
+        departmentCode: record.deptcode
+    };
+}
+
+async function fetchActiveJobHistoryOptions(adminClient, table, columns, orderField) {
+    const options = [];
+    for (let offset = 0; ; offset += jobHistoryFetchPageSize) {
+        const { data, error } = await adminClient
+            .from(table)
+            .select(columns)
+            .eq('is_deleted', false)
+            .order(orderField, { ascending: true })
+            .range(offset, offset + jobHistoryFetchPageSize - 1);
+        if (error || !Array.isArray(data)) {
+            return { data: null, error: error || new Error('Reference query returned an invalid response.') };
+        }
+        options.push(...data);
+        if (data.length < jobHistoryFetchPageSize) {
+            break;
+        }
+    }
+    return { data: options, error: null };
+}
+
+app.get('/api/departments', requireHRPermission('view'), async (req, res) => {
+    const searchParam = req.query.search;
+    const pageParam = req.query.page;
+    const deletedParam = req.query.deleted;
+    if ((searchParam !== undefined && typeof searchParam !== 'string') ||
+        (pageParam !== undefined && typeof pageParam !== 'string') ||
+        (deletedParam !== undefined && typeof deletedParam !== 'string')) {
+        return res.status(400).json({ success: false, message: 'Provide a valid department search, page, and archive filter.' });
+    }
+
+    const search = (searchParam || '').trim().toLowerCase();
+    const page = pageParam === undefined ? 1 : Number(pageParam);
+    const deletedOnly = deletedParam === 'true';
+    const pageSize = 25;
+    if (search.length > 100 || !Number.isSafeInteger(page) || page < 1 || page > 1000000 ||
+        (deletedParam !== undefined && !['true', 'false'].includes(deletedParam))) {
+        return res.status(400).json({ success: false, message: 'Provide a valid department search, page, and archive filter.' });
+    }
+
+    if (deletedOnly && !isAdmin(req.hrUser) &&
+        !normalizePermissions(req.hrUser?.app_metadata?.permissions).hr.delete) {
+        return res.status(403).json({ success: false, message: 'You do not have permission to view archived departments.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const allDepartments = [];
+        for (let offset = 0; ; offset += productFetchPageSize) {
+            const { data, error } = await adminClient
+                .from('department')
+                .select('deptcode,deptname,is_deleted')
+                .eq('is_deleted', deletedOnly)
+                .order('deptcode', { ascending: true })
+                .range(offset, offset + productFetchPageSize - 1);
+            if (error) {
+                console.error('DEPARTMENT LIST ERROR:', error.message);
+                return res.status(503).json({ success: false, message: 'Could not load departments. Please try again.' });
+            }
+            if (!Array.isArray(data) || data.some((department) =>
+                typeof department.deptcode !== 'string' || typeof department.deptname !== 'string')) {
+                console.error('DEPARTMENT LIST ERROR: Department query returned an invalid response.');
+                return res.status(503).json({ success: false, message: 'Could not load departments. Please try again.' });
+            }
+
+            allDepartments.push(...data);
+            if (data.length < productFetchPageSize) {
+                break;
+            }
+        }
+
+        const matches = allDepartments.filter((department) =>
+            !search || `${department.deptcode} ${department.deptname}`.toLowerCase().includes(search)
+        );
+        const offset = (page - 1) * pageSize;
+        return res.json({
+            success: true,
+            departments: matches.slice(offset, offset + pageSize).map(departmentResponse),
+            total: matches.length,
+            page,
+            pageSize
+        });
+    } catch (error) {
+        console.error('DEPARTMENT LIST ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not load departments. Please try again.' });
+    }
+});
+
+app.post('/api/departments', requireHRPermission('create'), async (req, res) => {
+    const department = parseDepartmentInput(req.body);
+    if (!department) {
+        return res.status(400).json({
+            success: false,
+            message: 'Enter a department code of up to 3 letters or numbers and a name of up to 20 characters.'
+        });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient
+            .from('department')
+            .insert(department)
+            .select('deptcode,deptname')
+            .single();
+        if (error) {
+            if (error.code === '23505') {
+                return res.status(409).json({ success: false, message: 'A department with this code already exists.' });
+            }
+            console.error('DEPARTMENT CREATE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not create the department. Please try again.' });
+        }
+        if (!data?.deptcode || !data?.deptname) {
+            console.error('DEPARTMENT CREATE ERROR: Insert returned an invalid response.');
+            return res.status(503).json({ success: false, message: 'Could not confirm the department was created. Please try again.' });
+        }
+        return res.status(201).json({ success: true, department: departmentResponse(data) });
+    } catch (error) {
+        console.error('DEPARTMENT CREATE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not create the department. Please try again.' });
+    }
+});
+
+app.patch('/api/departments/:code', requireHRPermission('edit'), async (req, res) => {
+    const code = typeof req.params.code === 'string' ? req.params.code.trim().toUpperCase() : '';
+    const name = parseDepartmentName(req.body);
+    if (!/^[A-Z0-9]{1,3}$/.test(code) || !name) {
+        return res.status(400).json({ success: false, message: 'Provide a valid department code and name.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient
+            .from('department')
+            .update({ deptname: name })
+            .eq('deptcode', code)
+            .select('deptcode,deptname')
+            .maybeSingle();
+        if (error) {
+            console.error('DEPARTMENT UPDATE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not update the department. Please try again.' });
+        }
+        if (!data) {
+            return res.status(404).json({ success: false, message: 'Department not found.' });
+        }
+        return res.json({ success: true, department: departmentResponse(data) });
+    } catch (error) {
+        console.error('DEPARTMENT UPDATE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not update the department. Please try again.' });
+    }
+});
+
+app.delete('/api/departments/:code', requireHRPermission('delete'), async (req, res) => {
+    const code = typeof req.params.code === 'string' ? req.params.code.trim().toUpperCase() : '';
+    if (!/^[A-Z0-9]{1,3}$/.test(code)) {
+        return res.status(400).json({ success: false, message: 'Provide a valid department code.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient
+            .from('department')
+            .update({ is_deleted: true })
+            .eq('deptcode', code)
+            .eq('is_deleted', false)
+            .select('deptcode')
+            .maybeSingle();
+        if (error) {
+            if (error.code === 'P0001' || error.code === '23503') {
+                return res.status(409).json({
+                    success: false,
+                    message: 'Cannot delete a department while active job history records still reference it.'
+                });
+            }
+            console.error('DEPARTMENT ARCHIVE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not delete the department. Please try again.' });
+        }
+        if (!data?.deptcode) {
+            return res.status(404).json({ success: false, message: 'Department not found.' });
+        }
+        return res.json({ success: true });
+    } catch (error) {
+        console.error('DEPARTMENT ARCHIVE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not delete the department. Please try again.' });
+    }
+});
+
+app.post('/api/departments/:code/restore', requireHRPermission('delete'), async (req, res) => {
+    const code = typeof req.params.code === 'string' ? req.params.code.trim().toUpperCase() : '';
+    if (!/^[A-Z0-9]{1,3}$/.test(code)) {
+        return res.status(400).json({ success: false, message: 'Provide a valid department code.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient
+            .from('department')
+            .update({ is_deleted: false })
+            .eq('deptcode', code)
+            .eq('is_deleted', true)
+            .select('deptcode')
+            .maybeSingle();
+        if (error) {
+            console.error('DEPARTMENT RESTORE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not restore the department. Please try again.' });
+        }
+        if (!data?.deptcode) {
+            return res.status(404).json({ success: false, message: 'Archived department not found.' });
+        }
+        return res.json({ success: true });
+    } catch (error) {
+        console.error('DEPARTMENT RESTORE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not restore the department. Please try again.' });
+    }
+});
+
+app.get('/api/jobs', requireHRPermission('view', 'jobs'), async (req, res) => {
+    const searchParam = req.query.search;
+    const pageParam = req.query.page;
+    const deletedParam = req.query.deleted;
+    if ((searchParam !== undefined && typeof searchParam !== 'string') ||
+        (pageParam !== undefined && typeof pageParam !== 'string') ||
+        (deletedParam !== undefined && typeof deletedParam !== 'string')) {
+        return res.status(400).json({ success: false, message: 'Provide a valid job search, page, and archive filter.' });
+    }
+
+    const search = (searchParam || '').trim().toLowerCase();
+    const page = pageParam === undefined ? 1 : Number(pageParam);
+    const deletedOnly = deletedParam === 'true';
+    const pageSize = 25;
+    if (search.length > 100 || !Number.isSafeInteger(page) || page < 1 || page > 1000000 ||
+        (deletedParam !== undefined && !['true', 'false'].includes(deletedParam))) {
+        return res.status(400).json({ success: false, message: 'Provide a valid job search, page, and archive filter.' });
+    }
+
+    if (deletedOnly && !isAdmin(req.hrUser) &&
+        !normalizePermissions(req.hrUser?.app_metadata?.permissions).hr.delete) {
+        return res.status(403).json({ success: false, message: 'You do not have permission to view archived jobs.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const allJobs = [];
+        for (let offset = 0; ; offset += productFetchPageSize) {
+            const { data, error } = await adminClient
+                .from('job')
+                .select('jobcode,jobdesc,is_deleted')
+                .eq('is_deleted', deletedOnly)
+                .order('jobcode', { ascending: true })
+                .range(offset, offset + productFetchPageSize - 1);
+            if (error) {
+                console.error('JOB LIST ERROR:', error.message);
+                return res.status(503).json({ success: false, message: 'Could not load jobs. Please try again.' });
+            }
+            if (!Array.isArray(data) || data.some((job) =>
+                typeof job.jobcode !== 'string' || (job.jobdesc !== null && typeof job.jobdesc !== 'string'))) {
+                console.error('JOB LIST ERROR: Job query returned an invalid response.');
+                return res.status(503).json({ success: false, message: 'Could not load jobs. Please try again.' });
+            }
+
+            allJobs.push(...data);
+            if (data.length < productFetchPageSize) {
+                break;
+            }
+        }
+
+        const matches = allJobs.filter((job) =>
+            !search || `${job.jobcode} ${job.jobdesc || ''}`.toLowerCase().includes(search)
+        );
+        const offset = (page - 1) * pageSize;
+        return res.json({
+            success: true,
+            jobs: matches.slice(offset, offset + pageSize).map(jobResponse),
+            total: matches.length,
+            page,
+            pageSize
+        });
+    } catch (error) {
+        console.error('JOB LIST ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not load jobs. Please try again.' });
+    }
+});
+
+app.post('/api/jobs', requireHRPermission('create', 'jobs'), async (req, res) => {
+    const job = parseJobInput(req.body);
+    if (!job) {
+        return res.status(400).json({
+            success: false,
+            message: 'Enter a job code of up to 4 letters or numbers and a description of up to 20 characters.'
+        });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient
+            .from('job')
+            .insert(job)
+            .select('jobcode,jobdesc')
+            .single();
+        if (error) {
+            if (error.code === '23505') {
+                return res.status(409).json({ success: false, message: 'A job with this code already exists.' });
+            }
+            console.error('JOB CREATE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not create the job. Please try again.' });
+        }
+        if (!data?.jobcode || typeof data.jobdesc !== 'string') {
+            console.error('JOB CREATE ERROR: Insert returned an invalid response.');
+            return res.status(503).json({ success: false, message: 'Could not confirm the job was created. Please try again.' });
+        }
+        return res.status(201).json({ success: true, job: jobResponse(data) });
+    } catch (error) {
+        console.error('JOB CREATE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not create the job. Please try again.' });
+    }
+});
+
+app.patch('/api/jobs/:code', requireHRPermission('edit', 'jobs'), async (req, res) => {
+    const code = typeof req.params.code === 'string' ? req.params.code.trim().toUpperCase() : '';
+    const description = parseJobDescription(req.body);
+    if (!/^[A-Z0-9]{1,4}$/.test(code) || !description) {
+        return res.status(400).json({ success: false, message: 'Provide a valid job code and description.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient
+            .from('job')
+            .update({ jobdesc: description })
+            .eq('jobcode', code)
+            .eq('is_deleted', false)
+            .select('jobcode,jobdesc')
+            .maybeSingle();
+        if (error) {
+            console.error('JOB UPDATE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not update the job. Please try again.' });
+        }
+        if (!data) {
+            return res.status(404).json({ success: false, message: 'Job not found.' });
+        }
+        return res.json({ success: true, job: jobResponse(data) });
+    } catch (error) {
+        console.error('JOB UPDATE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not update the job. Please try again.' });
+    }
+});
+
+app.delete('/api/jobs/:code', requireHRPermission('delete', 'jobs'), async (req, res) => {
+    const code = typeof req.params.code === 'string' ? req.params.code.trim().toUpperCase() : '';
+    if (!/^[A-Z0-9]{1,4}$/.test(code)) {
+        return res.status(400).json({ success: false, message: 'Provide a valid job code.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient
+            .from('job')
+            .update({ is_deleted: true })
+            .eq('jobcode', code)
+            .eq('is_deleted', false)
+            .select('jobcode')
+            .maybeSingle();
+        if (error) {
+            if (error.code === 'P0001' || error.code === '23503') {
+                return res.status(409).json({
+                    success: false,
+                    message: 'Cannot archive a job while active job history records still reference it.'
+                });
+            }
+            console.error('JOB ARCHIVE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not archive the job. Please try again.' });
+        }
+        if (!data?.jobcode) {
+            return res.status(404).json({ success: false, message: 'Job not found.' });
+        }
+        return res.json({ success: true });
+    } catch (error) {
+        console.error('JOB ARCHIVE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not archive the job. Please try again.' });
+    }
+});
+
+app.post('/api/jobs/:code/restore', requireHRPermission('delete', 'jobs'), async (req, res) => {
+    const code = typeof req.params.code === 'string' ? req.params.code.trim().toUpperCase() : '';
+    if (!/^[A-Z0-9]{1,4}$/.test(code)) {
+        return res.status(400).json({ success: false, message: 'Provide a valid job code.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient
+            .from('job')
+            .update({ is_deleted: false })
+            .eq('jobcode', code)
+            .eq('is_deleted', true)
+            .select('jobcode')
+            .maybeSingle();
+        if (error) {
+            console.error('JOB RESTORE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not restore the job. Please try again.' });
+        }
+        if (!data?.jobcode) {
+            return res.status(404).json({ success: false, message: 'Archived job not found.' });
+        }
+        return res.json({ success: true });
+    } catch (error) {
+        console.error('JOB RESTORE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not restore the job. Please try again.' });
+    }
+});
+
+app.get('/api/employees', requireHRPermission('view', 'employees'), async (req, res) => {
+    const searchParam = req.query.search;
+    const statusParam = req.query.status;
+    const pageParam = req.query.page;
+    const deletedParam = req.query.deleted;
+    if ((searchParam !== undefined && typeof searchParam !== 'string') ||
+        (statusParam !== undefined && typeof statusParam !== 'string') ||
+        (pageParam !== undefined && typeof pageParam !== 'string') ||
+        (deletedParam !== undefined && typeof deletedParam !== 'string')) {
+        return res.status(400).json({ success: false, message: 'Provide a valid employee search, status, page, and archive filter.' });
+    }
+
+    const search = (searchParam || '').trim().toLowerCase();
+    const status = statusParam || 'all';
+    const page = pageParam === undefined ? 1 : Number(pageParam);
+    const deletedOnly = deletedParam === 'true';
+    const pageSize = 25;
+    if (search.length > 100 || !['all', 'active', 'separated'].includes(status) ||
+        !Number.isSafeInteger(page) || page < 1 || page > 1000000 ||
+        (deletedParam !== undefined && !['true', 'false'].includes(deletedParam))) {
+        return res.status(400).json({ success: false, message: 'Provide a valid employee search, status, page, and archive filter.' });
+    }
+
+    if (deletedOnly && !isAdmin(req.hrUser) &&
+        !normalizePermissions(req.hrUser?.app_metadata?.permissions).hr.delete) {
+        return res.status(403).json({ success: false, message: 'You do not have permission to view archived employees.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const allEmployees = [];
+        for (let offset = 0; ; offset += productFetchPageSize) {
+            const { data, error } = await adminClient
+                .from('employee')
+                .select('empno,firstname,lastname,hiredate,sepdate,is_deleted')
+                .eq('is_deleted', deletedOnly)
+                .order('lastname', { ascending: true })
+                .order('firstname', { ascending: true })
+                .order('empno', { ascending: true })
+                .range(offset, offset + productFetchPageSize - 1);
+            if (error) {
+                console.error('EMPLOYEE LIST ERROR:', error.message);
+                return res.status(503).json({ success: false, message: 'Could not load employees. Please try again.' });
+            }
+            if (!Array.isArray(data) || data.some((employee) =>
+                typeof employee.empno !== 'string' ||
+                (employee.firstname !== null && typeof employee.firstname !== 'string') ||
+                (employee.lastname !== null && typeof employee.lastname !== 'string') ||
+                (employee.hiredate !== null && typeof employee.hiredate !== 'string') ||
+                (employee.sepdate !== null && typeof employee.sepdate !== 'string'))) {
+                console.error('EMPLOYEE LIST ERROR: Employee query returned an invalid response.');
+                return res.status(503).json({ success: false, message: 'Could not load employees. Please try again.' });
+            }
+
+            allEmployees.push(...data);
+            if (data.length < productFetchPageSize) {
+                break;
+            }
+        }
+
+        const matches = allEmployees.filter((employee) => {
+            const separated = employee.sepdate !== null;
+            const matchesStatus = status === 'all' || (status === 'separated' ? separated : !separated);
+            const searchable = `${employee.empno} ${employee.firstname || ''} ${employee.lastname || ''}`.toLowerCase();
+            return matchesStatus && (!search || searchable.includes(search));
+        });
+        const offset = (page - 1) * pageSize;
+        return res.json({
+            success: true,
+            employees: matches.slice(offset, offset + pageSize).map(employeeResponse),
+            total: matches.length,
+            page,
+            pageSize
+        });
+    } catch (error) {
+        console.error('EMPLOYEE LIST ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not load employees. Please try again.' });
+    }
+});
+
+app.get('/api/employees/:employeeNo', requireHRPermission('edit', 'employees'), async (req, res) => {
+    const employeeNo = typeof req.params.employeeNo === 'string' ? req.params.employeeNo.trim() : '';
+    if (!/^\d{5}$/.test(employeeNo)) {
+        return res.status(400).json({ success: false, message: 'Provide a valid employee number.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient
+            .from('employee')
+            .select('empno,firstname,lastname,gender,birthdate,hiredate,sepdate')
+            .eq('empno', employeeNo)
+            .eq('is_deleted', false)
+            .maybeSingle();
+        if (error) {
+            console.error('EMPLOYEE DETAILS ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not load employee details. Please try again.' });
+        }
+        if (!data) {
+            return res.status(404).json({ success: false, message: 'Active employee not found.' });
+        }
+        return res.json({ success: true, employee: employeeEditResponse(data) });
+    } catch (error) {
+        console.error('EMPLOYEE DETAILS ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not load employee details. Please try again.' });
+    }
+});
+
+app.post('/api/employees', requireHRPermission('create', 'employees'), async (req, res) => {
+    const employee = parseEmployeeInput(req.body);
+    if (!employee) {
+        return res.status(400).json({
+            success: false,
+            message: 'Enter a five-digit employee number, valid names, gender, and hire date.'
+        });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient
+            .from('employee')
+            .insert(employee)
+            .select('empno')
+            .single();
+        if (error) {
+            if (error.code === '23505') {
+                return res.status(409).json({ success: false, message: 'An employee with this number already exists.' });
+            }
+            console.error('EMPLOYEE CREATE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not add the employee. Please try again.' });
+        }
+        if (!data?.empno) {
+            console.error('EMPLOYEE CREATE ERROR: Insert returned an invalid response.');
+            return res.status(503).json({ success: false, message: 'Could not confirm the employee was added. Please try again.' });
+        }
+        return res.status(201).json({ success: true, employeeNo: data.empno });
+    } catch (error) {
+        console.error('EMPLOYEE CREATE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not add the employee. Please try again.' });
+    }
+});
+
+app.patch('/api/employees/:employeeNo', requireHRPermission('edit', 'employees'), async (req, res) => {
+    const employeeNo = typeof req.params.employeeNo === 'string' ? req.params.employeeNo.trim() : '';
+    const employee = parseEmployeeFields(req.body);
+    if (!/^\d{5}$/.test(employeeNo) || !employee) {
+        return res.status(400).json({
+            success: false,
+            message: 'Provide a valid employee number, names, gender, and hire date.'
+        });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient
+            .from('employee')
+            .update(employee)
+            .eq('empno', employeeNo)
+            .eq('is_deleted', false)
+            .select('empno')
+            .maybeSingle();
+        if (error) {
+            console.error('EMPLOYEE UPDATE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not update the employee. Please try again.' });
+        }
+        if (!data?.empno) {
+            return res.status(404).json({ success: false, message: 'Active employee not found.' });
+        }
+        return res.json({ success: true, employeeNo: data.empno });
+    } catch (error) {
+        console.error('EMPLOYEE UPDATE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not update the employee. Please try again.' });
+    }
+});
+
+app.delete('/api/employees/:employeeNo', requireHRPermission('delete', 'employees'), async (req, res) => {
+    const employeeNo = typeof req.params.employeeNo === 'string' ? req.params.employeeNo.trim() : '';
+    if (!/^\d{5}$/.test(employeeNo)) {
+        return res.status(400).json({ success: false, message: 'Provide a valid employee number.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient
+            .from('employee')
+            .update({ is_deleted: true })
+            .eq('empno', employeeNo)
+            .eq('is_deleted', false)
+            .select('empno')
+            .maybeSingle();
+        if (error) {
+            console.error('EMPLOYEE ARCHIVE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not archive the employee. Please try again.' });
+        }
+        if (!data?.empno) {
+            return res.status(404).json({ success: false, message: 'Active employee not found.' });
+        }
+        return res.json({ success: true });
+    } catch (error) {
+        console.error('EMPLOYEE ARCHIVE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not archive the employee. Please try again.' });
+    }
+});
+
+app.post('/api/employees/:employeeNo/restore', requireHRPermission('delete', 'employees'), async (req, res) => {
+    const employeeNo = typeof req.params.employeeNo === 'string' ? req.params.employeeNo.trim() : '';
+    if (!/^\d{5}$/.test(employeeNo)) {
+        return res.status(400).json({ success: false, message: 'Provide a valid employee number.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient
+            .from('employee')
+            .update({ is_deleted: false })
+            .eq('empno', employeeNo)
+            .eq('is_deleted', true)
+            .select('empno')
+            .maybeSingle();
+        if (error) {
+            console.error('EMPLOYEE RESTORE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not restore the employee. Please try again.' });
+        }
+        if (!data?.empno) {
+            return res.status(404).json({ success: false, message: 'Archived employee not found.' });
+        }
+        return res.json({ success: true });
+    } catch (error) {
+        console.error('EMPLOYEE RESTORE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not restore the employee. Please try again.' });
+    }
+});
+
+async function validateJobHistoryReferences(adminClient, employeeNo, record, action) {
+    const { data: employee, error: employeeError } = await adminClient
+        .from('employee')
+        .select('empno,hiredate,sepdate')
+        .eq('empno', employeeNo)
+        .eq('is_deleted', false)
+        .maybeSingle();
+    if (employeeError) {
+        console.error('JOB HISTORY EMPLOYEE LOOKUP ERROR:', employeeError.message);
+        return { failure: { status: 503, message: `Could not ${action} job history. Please try again.` } };
+    }
+    if (!employee) {
+        return { failure: { status: 404, message: 'Active employee not found.' } };
+    }
+    if ((employee.hiredate && record.effdate < employee.hiredate) ||
+        (employee.sepdate && record.effdate > employee.sepdate)) {
+        return { failure: { status: 400, message: 'Effective date must fall within the employee employment dates.' } };
+    }
+
+    const { data: job, error: jobError } = await adminClient
+        .from('job')
+        .select('jobcode')
+        .eq('jobcode', record.jobcode)
+        .eq('is_deleted', false)
+        .maybeSingle();
+    if (jobError) {
+        console.error('JOB HISTORY JOB LOOKUP ERROR:', jobError.message);
+        return { failure: { status: 503, message: `Could not ${action} job history. Please try again.` } };
+    }
+    if (!job) {
+        return { failure: { status: 400, message: 'Select an active job.' } };
+    }
+
+    if (record.deptcode) {
+        const { data: department, error: departmentError } = await adminClient
+            .from('department')
+            .select('deptcode')
+            .eq('deptcode', record.deptcode)
+            .eq('is_deleted', false)
+            .maybeSingle();
+        if (departmentError) {
+            console.error('JOB HISTORY DEPARTMENT LOOKUP ERROR:', departmentError.message);
+            return { failure: { status: 503, message: `Could not ${action} job history. Please try again.` } };
+        }
+        if (!department) {
+            return { failure: { status: 400, message: 'Select an active department.' } };
+        }
+    }
+
+    return { employee, failure: null };
+}
+
+app.get('/api/employees/:employeeNo/job-history', requireHRPermission('view', 'job history'), async (req, res) => {
+    const employeeNo = typeof req.params.employeeNo === 'string' ? req.params.employeeNo.trim() : '';
+    if (!/^\d{5}$/.test(employeeNo)) {
+        return res.status(400).json({ success: false, message: 'Provide a valid employee number.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data: employee, error: employeeError } = await adminClient
+            .from('employee')
+            .select('empno')
+            .eq('empno', employeeNo)
+            .eq('is_deleted', false)
+            .maybeSingle();
+        if (employeeError) {
+            console.error('JOB HISTORY EMPLOYEE LOOKUP ERROR:', employeeError.message);
+            return res.status(503).json({ success: false, message: 'Could not load job history. Please try again.' });
+        }
+        if (!employee) {
+            return res.status(404).json({ success: false, message: 'Active employee not found.' });
+        }
+
+        const records = [];
+        for (let offset = 0; ; offset += priceHistoryFetchPageSize) {
+            const { data, error } = await adminClient
+                .from('jobhistory')
+                .select('empno,jobcode,effdate,salary,deptcode,is_deleted')
+                .eq('empno', employeeNo)
+                .eq('is_deleted', false)
+                .order('effdate', { ascending: false })
+                .order('jobcode', { ascending: true })
+                .range(offset, offset + priceHistoryFetchPageSize - 1);
+            if (error) {
+                console.error('JOB HISTORY LIST ERROR:', error.message);
+                return res.status(503).json({ success: false, message: 'Could not load job history. Please try again.' });
+            }
+            if (!Array.isArray(data) || data.some((record) =>
+                typeof record.jobcode !== 'string' ||
+                typeof record.effdate !== 'string' ||
+                (record.salary !== null && !Number.isFinite(Number(record.salary))) ||
+                (record.deptcode !== null && typeof record.deptcode !== 'string'))) {
+                console.error('JOB HISTORY LIST ERROR: Job history query returned an invalid response.');
+                return res.status(503).json({ success: false, message: 'Could not load job history. Please try again.' });
+            }
+
+            records.push(...data);
+            if (data.length < priceHistoryFetchPageSize) {
+                break;
+            }
+        }
+
+        const [jobOptionsResult, departmentOptionsResult] = await Promise.all([
+            fetchActiveJobHistoryOptions(adminClient, 'job', 'jobcode,jobdesc', 'jobcode'),
+            fetchActiveJobHistoryOptions(adminClient, 'department', 'deptcode,deptname', 'deptcode')
+        ]);
+        if (jobOptionsResult.error) {
+            console.error('JOB HISTORY JOB OPTIONS ERROR:', jobOptionsResult.error.message);
+            return res.status(503).json({ success: false, message: 'Could not load job history options. Please try again.' });
+        }
+        if (departmentOptionsResult.error) {
+            console.error('JOB HISTORY DEPARTMENT OPTIONS ERROR:', departmentOptionsResult.error.message);
+            return res.status(503).json({ success: false, message: 'Could not load job history options. Please try again.' });
+        }
+        if (jobOptionsResult.data.some((job) =>
+            typeof job.jobcode !== 'string' || (job.jobdesc !== null && typeof job.jobdesc !== 'string')) ||
+            departmentOptionsResult.data.some((department) =>
+                typeof department.deptcode !== 'string' ||
+                (department.deptname !== null && typeof department.deptname !== 'string'))) {
+            console.error('JOB HISTORY OPTIONS ERROR: Reference query returned invalid records.');
+            return res.status(503).json({ success: false, message: 'Could not load job history options. Please try again.' });
+        }
+        return res.json({
+            success: true,
+            records: records.map(jobHistoryResponse),
+            jobs: jobOptionsResult.data.map((job) => ({ code: job.jobcode, description: job.jobdesc || '' })),
+            departments: departmentOptionsResult.data.map((department) => ({
+                code: department.deptcode,
+                name: department.deptname || ''
+            }))
+        });
+    } catch (error) {
+        console.error('JOB HISTORY LIST ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not load job history. Please try again.' });
+    }
+});
+
+app.post('/api/employees/:employeeNo/job-history', requireHRPermission('create', 'job history'), async (req, res) => {
+    const employeeNo = typeof req.params.employeeNo === 'string' ? req.params.employeeNo.trim() : '';
+    const record = parseJobHistoryInput(req.body);
+    if (!/^\d{5}$/.test(employeeNo) || !record) {
+        return res.status(400).json({
+            success: false,
+            message: 'Enter a valid job, effective date, non-negative salary, and optional department.'
+        });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const validation = await validateJobHistoryReferences(adminClient, employeeNo, record, 'add');
+        if (validation.failure) {
+            return res.status(validation.failure.status).json({ success: false, message: validation.failure.message });
+        }
+
+        const { data, error } = await adminClient
+            .from('jobhistory')
+            .insert({ empno: employeeNo, ...record })
+            .select('empno,jobcode,effdate,salary,deptcode')
+            .single();
+        if (error) {
+            if (error.code === '23505') {
+                return res.status(409).json({ success: false, message: 'A job history record already exists for this employee, job, and effective date.' });
+            }
+            console.error('JOB HISTORY CREATE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not add job history. Please try again.' });
+        }
+        if (!data?.jobcode || !data?.effdate) {
+            console.error('JOB HISTORY CREATE ERROR: Insert returned an invalid response.');
+            return res.status(503).json({ success: false, message: 'Could not confirm the job history was added. Please try again.' });
+        }
+        return res.status(201).json({ success: true, record: jobHistoryResponse(data) });
+    } catch (error) {
+        console.error('JOB HISTORY CREATE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not add job history. Please try again.' });
+    }
+});
+
+app.patch('/api/employees/:employeeNo/job-history/:jobCode/:effectiveDate', requireHRPermission('edit', 'job history'), async (req, res) => {
+    const employeeNo = typeof req.params.employeeNo === 'string' ? req.params.employeeNo.trim() : '';
+    const jobCode = typeof req.params.jobCode === 'string' ? req.params.jobCode.trim().toUpperCase() : '';
+    const effectiveDate = req.params.effectiveDate;
+    const record = parseJobHistoryInput(req.body);
+    if (!/^\d{5}$/.test(employeeNo) || !/^[A-Z0-9]{1,4}$/.test(jobCode) ||
+        !validEmployeeDate(effectiveDate) || !record) {
+        return res.status(400).json({ success: false, message: 'Provide a valid employee, history key, and updated job history details.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const validation = await validateJobHistoryReferences(adminClient, employeeNo, record, 'update');
+        if (validation.failure) {
+            return res.status(validation.failure.status).json({ success: false, message: validation.failure.message });
+        }
+
+        const { data, error } = await adminClient
+            .from('jobhistory')
+            .update(record)
+            .eq('empno', employeeNo)
+            .eq('jobcode', jobCode)
+            .eq('effdate', effectiveDate)
+            .eq('is_deleted', false)
+            .select('empno,jobcode,effdate,salary,deptcode')
+            .maybeSingle();
+        if (error) {
+            if (error.code === '23505') {
+                return res.status(409).json({ success: false, message: 'A job history record already exists for this employee, job, and effective date.' });
+            }
+            console.error('JOB HISTORY UPDATE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not update job history. Please try again.' });
+        }
+        if (!data?.jobcode || !data?.effdate) {
+            return res.status(404).json({ success: false, message: 'Job history record not found.' });
+        }
+        return res.json({ success: true, record: jobHistoryResponse(data) });
+    } catch (error) {
+        console.error('JOB HISTORY UPDATE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not update job history. Please try again.' });
+    }
+});
+
+app.delete('/api/employees/:employeeNo/job-history/:jobCode/:effectiveDate', requireHRPermission('delete', 'job history'), async (req, res) => {
+    const employeeNo = typeof req.params.employeeNo === 'string' ? req.params.employeeNo.trim() : '';
+    const jobCode = typeof req.params.jobCode === 'string' ? req.params.jobCode.trim().toUpperCase() : '';
+    const effectiveDate = req.params.effectiveDate;
+    if (!/^\d{5}$/.test(employeeNo) || !/^[A-Z0-9]{1,4}$/.test(jobCode) ||
+        !validEmployeeDate(effectiveDate)) {
+        return res.status(400).json({ success: false, message: 'Provide a valid employee number, job code, and effective date.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data: employee, error: employeeError } = await adminClient
+            .from('employee')
+            .select('empno')
+            .eq('empno', employeeNo)
+            .eq('is_deleted', false)
+            .maybeSingle();
+        if (employeeError) {
+            console.error('JOB HISTORY EMPLOYEE LOOKUP ERROR:', employeeError.message);
+            return res.status(503).json({ success: false, message: 'Could not delete job history. Please try again.' });
+        }
+        if (!employee) {
+            return res.status(404).json({ success: false, message: 'Active employee not found.' });
+        }
+
+        const { data, error } = await adminClient
+            .from('jobhistory')
+            .update({ is_deleted: true })
+            .eq('empno', employeeNo)
+            .eq('jobcode', jobCode)
+            .eq('effdate', effectiveDate)
+            .eq('is_deleted', false)
+            .select('effdate')
+            .maybeSingle();
+        if (error) {
+            console.error('JOB HISTORY DELETE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not delete job history. Please try again.' });
+        }
+        if (!data?.effdate) {
+            return res.status(404).json({ success: false, message: 'Job history record not found.' });
+        }
+        return res.json({ success: true });
+    } catch (error) {
+        console.error('JOB HISTORY DELETE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not delete job history. Please try again.' });
+    }
+});
+
+app.get('/api/customers', async (req, res) => {
     const accessToken = getBearerToken(req);
     if (!accessToken) {
         return res.status(401).json({ success: false, message: 'Please sign in to continue.' });
     }
-    const { module, action } = req.params;
-    if (!permissionModules.includes(module) || !permissionActions.includes(action)) {
-        return res.status(404).json({ success: false, message: 'Module action not found.' });
+
+    const searchParam = req.query.search;
+    const statusParam = req.query.status;
+    const pageParam = req.query.page;
+    const deletedParam = req.query.deleted;
+    if ((searchParam !== undefined && typeof searchParam !== 'string') ||
+        (statusParam !== undefined && typeof statusParam !== 'string') ||
+        (pageParam !== undefined && typeof pageParam !== 'string') ||
+        (deletedParam !== undefined && typeof deletedParam !== 'string')) {
+        return res.status(400).json({ success: false, message: 'Provide a valid customer search, status, and page.' });
+    }
+
+    const search = (searchParam || '').trim();
+    const status = statusParam || 'all';
+    const page = pageParam === undefined ? 1 : Number(pageParam);
+    const deletedOnly = deletedParam === 'true';
+    if (search.length > 100 || !['all', 'active', 'inactive'].includes(status) ||
+        !Number.isSafeInteger(page) || page < 1 || page > 1000000 ||
+        (deletedParam !== undefined && !['true', 'false'].includes(deletedParam))) {
+        return res.status(400).json({ success: false, message: 'Provide a valid customer search, status, and page.' });
     }
 
     try {
         const client = createSupabaseClient();
+        const { data: userData, error: userError } = await client.auth.getUser(accessToken);
+        if (userError || !userData.user) {
+            return res.status(401).json({ success: false, message: 'Your session has expired. Please sign in again.' });
+        }
+        if (isBlocked(userData.user)) {
+            return res.status(403).json({
+                success: false,
+                message: 'Your account has been blocked. Contact an administrator.'
+            });
+        }
+        const customerPermissions = normalizePermissions(userData.user.app_metadata?.permissions).customer;
+        if (!customerPermissions.view &&
+            !isAdmin(userData.user)) {
+            return res.status(403).json({ success: false, message: 'You do not have permission to view customers.' });
+        }
+        if (deletedOnly && !customerPermissions.delete && !isAdmin(userData.user)) {
+            return res.status(403).json({ success: false, message: 'You do not have permission to view archived customers.' });
+        }
+
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient.rpc(
+            deletedOnly ? 'search_deleted_customers' : 'search_customers',
+            {
+                p_search: search,
+                p_status: status === 'all' ? null : status,
+                p_limit: 25,
+                p_offset: (page - 1) * 25
+            }
+        );
+        if (error) {
+            console.error('CUSTOMER LIST ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not load customers. Please try again.' });
+        }
+        if (!Array.isArray(data)) {
+            console.error('CUSTOMER LIST ERROR: Search function returned an invalid response.');
+            return res.status(503).json({ success: false, message: 'Could not load customers. Please try again.' });
+        }
+
+        const rows = data;
+        return res.json({
+            success: true,
+            customers: rows.map((customer) => ({
+                id: customer.id,
+                fullName: customer.full_name,
+                email: customer.email,
+                phone: customer.phone,
+                status: customer.status,
+                createdAt: customer.created_at
+            })),
+            total: Number(rows[0]?.total_count || 0),
+            page,
+            pageSize: 25
+        });
+    } catch (error) {
+        console.error('CUSTOMER LIST ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not load customers. Please try again.' });
+    }
+});
+
+app.get('/api/products', async (req, res) => {
+    const accessToken = getBearerToken(req);
+    if (!accessToken) {
+        return res.status(401).json({ success: false, message: 'Please sign in to continue.' });
+    }
+
+    const searchParam = req.query.search;
+    const statusParam = req.query.status;
+    const unitParam = req.query.unit;
+    const pageParam = req.query.page;
+    const deletedParam = req.query.deleted;
+    if ((searchParam !== undefined && typeof searchParam !== 'string') ||
+        (statusParam !== undefined && typeof statusParam !== 'string') ||
+        (unitParam !== undefined && typeof unitParam !== 'string') ||
+        (pageParam !== undefined && typeof pageParam !== 'string') ||
+        (deletedParam !== undefined && typeof deletedParam !== 'string')) {
+        return res.status(400).json({ success: false, message: 'Provide a valid product search, status, unit, page, and archive filter.' });
+    }
+
+    const search = (searchParam || '').trim();
+    const status = (statusParam || 'all').trim().toLowerCase();
+    const unit = (unitParam || 'all').trim().toLowerCase();
+    const page = pageParam === undefined ? 1 : Number(pageParam);
+    const deletedOnly = deletedParam === 'true';
+    const validFilter = (value, maxLength) =>
+        value === 'all' || (value.length > 0 && value.length <= maxLength && /^[a-z0-9 _-]+$/.test(value));
+    if (search.length > 100 || !validFilter(status, 30) || !validFilter(unit, 20) ||
+        !Number.isSafeInteger(page) || page < 1 || page > 1000000 ||
+        (deletedParam !== undefined && !['true', 'false'].includes(deletedParam))) {
+        return res.status(400).json({ success: false, message: 'Provide a valid product search, status, unit, page, and archive filter.' });
+    }
+
+    try {
+        const client = createSupabaseClient();
+        const { data: userData, error: userError } = await client.auth.getUser(accessToken);
+        if (userError || !userData.user) {
+            return res.status(401).json({ success: false, message: 'Your session has expired. Please sign in again.' });
+        }
+        if (isBlocked(userData.user) || isPending(userData.user)) {
+            return res.status(403).json({
+                success: false,
+                message: isBlocked(userData.user)
+                    ? 'Your account has been blocked. Contact an administrator.'
+                    : 'Your account is pending approval.'
+            });
+        }
+        const productPermissions = normalizePermissions(userData.user.app_metadata?.permissions).product;
+        if (!productPermissions.view && !isAdmin(userData.user)) {
+            return res.status(403).json({ success: false, message: 'You do not have permission to view products.' });
+        }
+        if (deletedOnly && !productPermissions.delete && !isAdmin(userData.user)) {
+            return res.status(403).json({ success: false, message: 'You do not have permission to view archived products.' });
+        }
+
+        const adminClient = createSupabaseAdminClient();
+        const allProducts = [];
+        for (let offset = 0; ; offset += productFetchPageSize) {
+            const { data, error } = await adminClient
+                .from('product')
+                .select('prodcode,description,unit,status,is_deleted')
+                .eq('is_deleted', deletedOnly)
+                .order('prodcode', { ascending: true })
+                .range(offset, offset + productFetchPageSize - 1);
+            if (error) {
+                console.error('PRODUCT LIST ERROR:', error.message);
+                return res.status(503).json({ success: false, message: 'Could not load products. Please try again.' });
+            }
+            if (!Array.isArray(data)) {
+                console.error('PRODUCT LIST ERROR: Product query returned an invalid response.');
+                return res.status(503).json({ success: false, message: 'Could not load products. Please try again.' });
+            }
+
+            allProducts.push(...data);
+            if (data.length < productFetchPageSize) {
+                break;
+            }
+        }
+
+        const matches = allProducts.filter((product) => {
+            const searchableText = `${product.prodcode || ''} ${product.description || ''}`.toLowerCase();
+            return (!search || searchableText.includes(search.toLowerCase())) &&
+                (status === 'all' || String(product.status || '').trim().toLowerCase() === status) &&
+                (unit === 'all' || String(product.unit || '').trim().toLowerCase() === unit);
+        });
+        const units = [...new Set(allProducts
+            .map((product) => String(product.unit || '').trim())
+            .filter(Boolean))]
+            .sort((left, right) => left.localeCompare(right));
+        const statuses = [...new Set(allProducts
+            .map((product) => String(product.status || '').trim())
+            .filter(Boolean))]
+            .sort((left, right) => left.localeCompare(right));
+        const pageProducts = matches.slice((page - 1) * productPageSize, page * productPageSize);
+        const currentPriceByCode = new Map();
+        let unresolvedProductCodes = deletedOnly ? [] : pageProducts.map((product) => product.prodcode);
+        const today = new Date().toISOString().slice(0, 10);
+        while (unresolvedProductCodes.length) {
+            const { data, error } = await adminClient
+                .from('pricehist')
+                .select('prodcode,effdate,unitprice')
+                .in('prodcode', unresolvedProductCodes)
+                .eq('is_deleted', false)
+                .lte('effdate', today)
+                .order('effdate', { ascending: false })
+                .order('prodcode', { ascending: true })
+                .range(0, priceHistoryFetchPageSize - 1);
+            if (error) {
+                console.error('CURRENT PRODUCT PRICE ERROR:', error.message);
+                return res.status(503).json({ success: false, message: 'Could not load current product prices. Please try again.' });
+            }
+            if (!Array.isArray(data)) {
+                console.error('CURRENT PRODUCT PRICE ERROR: Price query returned an invalid response.');
+                return res.status(503).json({ success: false, message: 'Could not load current product prices. Please try again.' });
+            }
+
+            const requestedProductCodes = new Set(unresolvedProductCodes);
+            for (const price of data) {
+                if (!requestedProductCodes.has(price.prodcode)) {
+                    console.error('CURRENT PRODUCT PRICE ERROR: Price query returned an invalid product code.');
+                    return res.status(503).json({ success: false, message: 'Could not load current product prices. Please try again.' });
+                }
+                if (currentPriceByCode.has(price.prodcode)) {
+                    continue;
+                }
+                const unitPrice = Number(price.unitprice);
+                if (!price.effdate || !Number.isFinite(unitPrice) || unitPrice <= 0) {
+                    console.error('CURRENT PRODUCT PRICE ERROR: Price query returned an invalid price record.');
+                    return res.status(503).json({ success: false, message: 'Could not load current product prices. Please try again.' });
+                }
+                currentPriceByCode.set(price.prodcode, {
+                    effectiveDate: price.effdate,
+                    unitPrice
+                });
+            }
+            if (data.length < priceHistoryFetchPageSize) {
+                break;
+            }
+            unresolvedProductCodes = unresolvedProductCodes.filter((code) => !currentPriceByCode.has(code));
+        }
+
+        return res.json({
+            success: true,
+            products: pageProducts.map((product) => ({
+                code: product.prodcode,
+                description: product.description,
+                unit: product.unit,
+                status: product.status,
+                currentPrice: currentPriceByCode.get(product.prodcode)?.unitPrice ?? null,
+                currentPriceEffectiveDate: currentPriceByCode.get(product.prodcode)?.effectiveDate ?? null
+            })),
+            units,
+            statuses,
+            total: matches.length,
+            page,
+            pageSize: productPageSize
+        });
+    } catch (error) {
+        console.error('PRODUCT LIST ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not load products. Please try again.' });
+    }
+});
+
+function requireProductPermission(action) {
+    return async (req, res, next) => {
+        const accessToken = getBearerToken(req);
+        if (!accessToken) {
+            return res.status(401).json({ success: false, message: 'Please sign in to continue.' });
+        }
+
+        try {
+            const client = createSupabaseClient();
+            const { data, error } = await client.auth.getUser(accessToken);
+            if (error || !data.user) {
+                return res.status(401).json({ success: false, message: 'Your session has expired. Please sign in again.' });
+            }
+            if (isBlocked(data.user) || isPending(data.user)) {
+                return res.status(403).json({
+                    success: false,
+                    message: isBlocked(data.user)
+                        ? 'Your account has been blocked. Contact an administrator.'
+                        : 'Your account is pending approval.'
+                });
+            }
+            if (!normalizePermissions(data.user.app_metadata?.permissions).product[action] &&
+                !isAdmin(data.user)) {
+                return res.status(403).json({ success: false, message: `You do not have permission to ${action} products.` });
+            }
+
+            return next();
+        } catch (error) {
+            console.error('PRODUCT AUTHORIZATION ERROR:', error.message);
+            return res.status(503).json({
+                success: false,
+                message: 'Could not verify product permissions. Please try again.'
+            });
+        }
+    };
+}
+
+const productUnits = ['pc', 'ea', 'mtr', 'pkg', 'ltr'];
+
+function parseProductDetails(value) {
+    const description = typeof value?.description === 'string' ? value.description.trim() : '';
+    const unit = typeof value?.unit === 'string' ? value.unit.trim().toLowerCase() : '';
+    const status = typeof value?.status === 'string' ? value.status.trim().toLowerCase() : '';
+    if (!description || description.length > 30 ||
+        !productUnits.includes(unit) ||
+        !['active', 'inactive'].includes(status)) {
+        return null;
+    }
+
+    return {
+        description,
+        unit,
+        status: status === 'active' ? 'Active' : 'Inactive'
+    };
+}
+
+app.post('/api/products', requireProductPermission('create'), async (req, res) => {
+    const code = typeof req.body?.code === 'string' ? req.body.code.trim().toUpperCase() : '';
+    const details = parseProductDetails(req.body);
+    if (!/^[A-Z0-9]{1,6}$/.test(code) || !details) {
+        return res.status(400).json({
+            success: false,
+            message: 'Enter a product code of up to 6 letters or numbers, a description of up to 30 characters, a valid unit, and a product status.'
+        });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient
+            .from('product')
+            .insert({ prodcode: code, ...details })
+            .select('prodcode,description,unit,status')
+            .single();
+        if (error) {
+            if (error.code === '23505') {
+                return res.status(409).json({ success: false, message: 'That product code already exists.' });
+            }
+            console.error('PRODUCT CREATE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not create the product. Please try again.' });
+        }
+        if (!data?.prodcode) {
+            console.error('PRODUCT CREATE ERROR: Insert returned an invalid response.');
+            return res.status(503).json({ success: false, message: 'Could not confirm product creation. Please try again.' });
+        }
+        return res.status(201).json({
+            success: true,
+            product: { code: data.prodcode, description: data.description, unit: data.unit, status: data.status }
+        });
+    } catch (error) {
+        console.error('PRODUCT CREATE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not create the product. Please try again.' });
+    }
+});
+
+app.patch('/api/products/:code', requireProductPermission('edit'), async (req, res) => {
+    const code = typeof req.params.code === 'string' ? req.params.code.trim().toUpperCase() : '';
+    const submittedCode = req.body?.code;
+    if (!/^[A-Z0-9]{1,6}$/.test(code) ||
+        (submittedCode !== undefined &&
+            (typeof submittedCode !== 'string' || submittedCode.trim().toUpperCase() !== code))) {
+        return res.status(400).json({ success: false, message: 'Provide a valid product code. Product codes cannot be changed.' });
+    }
+    const details = parseProductDetails(req.body);
+    if (!details) {
+        return res.status(400).json({
+            success: false,
+            message: 'Enter a description of up to 30 characters, a valid unit, and a product status.'
+        });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient
+            .from('product')
+            .update(details)
+            .eq('prodcode', code)
+            .eq('is_deleted', false)
+            .select('prodcode,description,unit,status')
+            .maybeSingle();
+        if (error) {
+            console.error('PRODUCT UPDATE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not update the product. Please try again.' });
+        }
+        if (!data) {
+            return res.status(404).json({ success: false, message: 'Product not found.' });
+        }
+        if (!data.prodcode) {
+            console.error('PRODUCT UPDATE ERROR: Update returned an invalid response.');
+            return res.status(503).json({ success: false, message: 'Could not confirm the product update. Please try again.' });
+        }
+        return res.json({
+            success: true,
+            product: { code: data.prodcode, description: data.description, unit: data.unit, status: data.status }
+        });
+    } catch (error) {
+        console.error('PRODUCT UPDATE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not update the product. Please try again.' });
+    }
+});
+
+app.delete('/api/products/:code', requireProductPermission('delete'), async (req, res) => {
+    const code = typeof req.params.code === 'string' ? req.params.code.trim().toUpperCase() : '';
+    if (!/^[A-Z0-9]{1,6}$/.test(code)) {
+        return res.status(400).json({ success: false, message: 'Provide a valid product code.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient
+            .from('product')
+            .update({ is_deleted: true })
+            .eq('prodcode', code)
+            .eq('is_deleted', false)
+            .select('prodcode')
+            .maybeSingle();
+        if (error) {
+            if (error.code === 'P0001') {
+                return res.status(409).json({
+                    success: false,
+                    message: 'Cannot archive this product while active sales or price history records still reference it.'
+                });
+            }
+            console.error('PRODUCT ARCHIVE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not archive the product. Please try again.' });
+        }
+        if (!data?.prodcode) {
+            return res.status(404).json({ success: false, message: 'Active product not found.' });
+        }
+        return res.json({ success: true });
+    } catch (error) {
+        console.error('PRODUCT ARCHIVE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not archive the product. Please try again.' });
+    }
+});
+
+app.post('/api/products/:code/restore', requireProductPermission('delete'), async (req, res) => {
+    const code = typeof req.params.code === 'string' ? req.params.code.trim().toUpperCase() : '';
+    if (!/^[A-Z0-9]{1,6}$/.test(code)) {
+        return res.status(400).json({ success: false, message: 'Provide a valid product code.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient
+            .from('product')
+            .update({ is_deleted: false })
+            .eq('prodcode', code)
+            .eq('is_deleted', true)
+            .select('prodcode')
+            .maybeSingle();
+        if (error) {
+            console.error('PRODUCT RESTORE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not restore the product. Please try again.' });
+        }
+        if (!data?.prodcode) {
+            return res.status(404).json({ success: false, message: 'Archived product not found.' });
+        }
+        return res.json({ success: true });
+    } catch (error) {
+        console.error('PRODUCT RESTORE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not restore the product. Please try again.' });
+    }
+});
+
+function validEffectiveDate(value) {
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+        return false;
+    }
+
+    const [year, month, day] = value.split('-').map(Number);
+    const date = new Date(0);
+    date.setUTCHours(0, 0, 0, 0);
+    date.setUTCFullYear(year, month - 1, day);
+    return year > 0 && date.getUTCFullYear() === year &&
+        date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+function parsePriceHistoryInput(value) {
+    const effectiveDate = typeof value?.effectiveDate === 'string' ? value.effectiveDate.trim() : '';
+    const unitPriceText = typeof value?.unitPrice === 'number'
+        ? String(value.unitPrice)
+        : typeof value?.unitPrice === 'string' ? value.unitPrice.trim() : '';
+    if (!validEffectiveDate(effectiveDate) || !/^\d{1,8}(?:\.\d{1,2})?$/.test(unitPriceText)) {
+        return null;
+    }
+
+    const unitPrice = Number(unitPriceText);
+    if (!Number.isFinite(unitPrice) || unitPrice <= 0) {
+        return null;
+    }
+    return { effdate: effectiveDate, unitprice: unitPrice };
+}
+
+async function findActiveProduct(adminClient, code) {
+    return adminClient
+        .from('product')
+        .select('prodcode')
+        .eq('prodcode', code)
+        .eq('is_deleted', false)
+        .maybeSingle();
+}
+
+function publicPriceHistoryEntry(price) {
+    return {
+        effectiveDate: price.effdate,
+        unitPrice: Number(price.unitprice)
+    };
+}
+
+app.get('/api/products/:code/prices', requireProductPermission('view'), async (req, res) => {
+    const code = typeof req.params.code === 'string' ? req.params.code.trim().toUpperCase() : '';
+    if (!/^[A-Z0-9]{1,6}$/.test(code)) {
+        return res.status(400).json({ success: false, message: 'Provide a valid product code.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data: product, error: productError } = await findActiveProduct(adminClient, code);
+        if (productError) {
+            console.error('PRICE HISTORY PRODUCT LOOKUP ERROR:', productError.message);
+            return res.status(503).json({ success: false, message: 'Could not load price history. Please try again.' });
+        }
+        if (!product) {
+            return res.status(404).json({ success: false, message: 'Active product not found.' });
+        }
+
+        const prices = [];
+        for (let offset = 0; ; offset += priceHistoryFetchPageSize) {
+            const { data, error } = await adminClient
+                .from('pricehist')
+                .select('prodcode,effdate,unitprice,is_deleted')
+                .eq('prodcode', code)
+                .eq('is_deleted', false)
+                .order('effdate', { ascending: false })
+                .range(offset, offset + priceHistoryFetchPageSize - 1);
+            if (error) {
+                console.error('PRICE HISTORY LIST ERROR:', error.message);
+                return res.status(503).json({ success: false, message: 'Could not load price history. Please try again.' });
+            }
+            if (!Array.isArray(data)) {
+                console.error('PRICE HISTORY LIST ERROR: Price query returned an invalid response.');
+                return res.status(503).json({ success: false, message: 'Could not load price history. Please try again.' });
+            }
+
+            prices.push(...data);
+            if (data.length < priceHistoryFetchPageSize) {
+                break;
+            }
+        }
+        return res.json({ success: true, prices: prices.map(publicPriceHistoryEntry) });
+    } catch (error) {
+        console.error('PRICE HISTORY LIST ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not load price history. Please try again.' });
+    }
+});
+
+app.post('/api/products/:code/prices', requireProductPermission('create'), async (req, res) => {
+    const code = typeof req.params.code === 'string' ? req.params.code.trim().toUpperCase() : '';
+    const price = parsePriceHistoryInput(req.body);
+    if (!/^[A-Z0-9]{1,6}$/.test(code) || !price) {
+        return res.status(400).json({
+            success: false,
+            message: 'Enter a valid effective date and a price greater than zero with up to two decimal places.'
+        });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data: product, error: productError } = await findActiveProduct(adminClient, code);
+        if (productError) {
+            console.error('PRICE HISTORY PRODUCT LOOKUP ERROR:', productError.message);
+            return res.status(503).json({ success: false, message: 'Could not add the price. Please try again.' });
+        }
+        if (!product) {
+            return res.status(404).json({ success: false, message: 'Active product not found.' });
+        }
+
+        const { data, error } = await adminClient
+            .from('pricehist')
+            .insert({ prodcode: code, ...price })
+            .select('prodcode,effdate,unitprice')
+            .single();
+        if (error) {
+            if (error.code === '23505') {
+                return res.status(409).json({
+                    success: false,
+                    message: 'A price record already exists for this product and effective date.'
+                });
+            }
+            console.error('PRICE HISTORY CREATE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not add the price. Please try again.' });
+        }
+        if (!data?.effdate) {
+            console.error('PRICE HISTORY CREATE ERROR: Insert returned an invalid response.');
+            return res.status(503).json({ success: false, message: 'Could not confirm the price was added. Please try again.' });
+        }
+        return res.status(201).json({ success: true, price: publicPriceHistoryEntry(data) });
+    } catch (error) {
+        console.error('PRICE HISTORY CREATE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not add the price. Please try again.' });
+    }
+});
+
+app.patch('/api/products/:code/prices/:effectiveDate', requireProductPermission('edit'), async (req, res) => {
+    const code = typeof req.params.code === 'string' ? req.params.code.trim().toUpperCase() : '';
+    const effectiveDate = req.params.effectiveDate;
+    const price = parsePriceHistoryInput(req.body);
+    if (!/^[A-Z0-9]{1,6}$/.test(code) || !validEffectiveDate(effectiveDate) || !price) {
+        return res.status(400).json({
+            success: false,
+            message: 'Provide a valid product code, existing effective date, and updated price details.'
+        });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient
+            .from('pricehist')
+            .update(price)
+            .eq('prodcode', code)
+            .eq('effdate', effectiveDate)
+            .eq('is_deleted', false)
+            .select('prodcode,effdate,unitprice')
+            .maybeSingle();
+        if (error) {
+            if (error.code === '23505') {
+                return res.status(409).json({
+                    success: false,
+                    message: 'A price record already exists for this product and effective date.'
+                });
+            }
+            console.error('PRICE HISTORY UPDATE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not update the price. Please try again.' });
+        }
+        if (!data?.effdate) {
+            return res.status(404).json({ success: false, message: 'Price history record not found.' });
+        }
+        return res.json({ success: true, price: publicPriceHistoryEntry(data) });
+    } catch (error) {
+        console.error('PRICE HISTORY UPDATE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not update the price. Please try again.' });
+    }
+});
+
+app.delete('/api/products/:code/prices/:effectiveDate', requireProductPermission('delete'), async (req, res) => {
+    const code = typeof req.params.code === 'string' ? req.params.code.trim().toUpperCase() : '';
+    const effectiveDate = req.params.effectiveDate;
+    if (!/^[A-Z0-9]{1,6}$/.test(code) || !validEffectiveDate(effectiveDate)) {
+        return res.status(400).json({ success: false, message: 'Provide a valid product code and effective date.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient
+            .from('pricehist')
+            .update({ is_deleted: true })
+            .eq('prodcode', code)
+            .eq('effdate', effectiveDate)
+            .eq('is_deleted', false)
+            .select('effdate')
+            .maybeSingle();
+        if (error) {
+            console.error('PRICE HISTORY DELETE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not delete the price. Please try again.' });
+        }
+        if (!data?.effdate) {
+            return res.status(404).json({ success: false, message: 'Price history record not found.' });
+        }
+        return res.json({ success: true });
+    } catch (error) {
+        console.error('PRICE HISTORY DELETE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not delete the price. Please try again.' });
+    }
+});
+
+function requireCustomerPermission(action) {
+    return async (req, res, next) => {
+        const accessToken = getBearerToken(req);
+        if (!accessToken) {
+            return res.status(401).json({ success: false, message: 'Please sign in to continue.' });
+        }
+
+        try {
+            const client = createSupabaseClient();
+            const { data, error } = await client.auth.getUser(accessToken);
+            if (error || !data.user) {
+                return res.status(401).json({ success: false, message: 'Your session has expired. Please sign in again.' });
+            }
+            if (isBlocked(data.user) || isPending(data.user)) {
+                return res.status(403).json({
+                    success: false,
+                    message: isBlocked(data.user)
+                        ? 'Your account has been blocked. Contact an administrator.'
+                        : 'Your account is pending approval.'
+                });
+            }
+            if (!normalizePermissions(data.user.app_metadata?.permissions).customer[action] &&
+                !isAdmin(data.user)) {
+                return res.status(403).json({
+                    success: false,
+                    message: `You do not have permission to ${action} customers.`
+                });
+            }
+            return next();
+        } catch (error) {
+            console.error('CUSTOMER AUTHORIZATION ERROR:', error.message);
+            return res.status(503).json({
+                success: false,
+                message: 'Could not verify customer permissions. Please try again.'
+            });
+        }
+    };
+}
+
+function parseCustomerInput(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+        return null;
+    }
+
+    const fullName = typeof value.fullName === 'string' ? value.fullName.trim() : '';
+    const email = value.email === undefined || value.email === null
+        ? ''
+        : typeof value.email === 'string' ? value.email.trim() : null;
+    const phone = value.phone === undefined || value.phone === null
+        ? ''
+        : typeof value.phone === 'string' ? value.phone.trim() : null;
+    const status = value.status === undefined ? 'active' : value.status;
+    if (!fullName || fullName.length > 150 ||
+        email === null || email.length > 254 ||
+        (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) ||
+        phone === null || phone.length > 40 ||
+        !['active', 'inactive'].includes(status)) {
+        return null;
+    }
+
+    return {
+        full_name: fullName,
+        email: email || null,
+        phone: phone || null,
+        status
+    };
+}
+
+function customerResponse(customer) {
+    return {
+        id: customer.id,
+        fullName: customer.full_name,
+        email: customer.email,
+        phone: customer.phone,
+        status: customer.status,
+        createdAt: customer.created_at
+    };
+}
+
+app.post('/api/customers', requireCustomerPermission('create'), async (req, res) => {
+    const customer = parseCustomerInput(req.body);
+    if (!customer) {
+        return res.status(400).json({
+            success: false,
+            message: 'Enter a valid name, email, phone, and customer status.'
+        });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient
+            .from('customers')
+            .insert(customer)
+            .select('id, full_name, email, phone, status, created_at')
+            .single();
+        if (error) {
+            console.error('CUSTOMER CREATE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not create the customer. Please try again.' });
+        }
+        return res.status(201).json({ success: true, customer: customerResponse(data) });
+    } catch (error) {
+        console.error('CUSTOMER CREATE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not create the customer. Please try again.' });
+    }
+});
+
+app.patch('/api/customers/:id', requireCustomerPermission('edit'), async (req, res) => {
+    const customerId = req.params.id;
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(customerId)) {
+        return res.status(400).json({ success: false, message: 'Provide a valid customer ID.' });
+    }
+
+    const customer = parseCustomerInput(req.body);
+    if (!customer) {
+        return res.status(400).json({
+            success: false,
+            message: 'Enter a valid name, email, phone, and customer status.'
+        });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient
+            .from('customers')
+            .update(customer)
+            .eq('id', customerId)
+            .is('deleted_at', null)
+            .select('id, full_name, email, phone, status, created_at')
+            .maybeSingle();
+        if (error) {
+            console.error('CUSTOMER UPDATE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not update the customer. Please try again.' });
+        }
+        if (!data) {
+            return res.status(404).json({ success: false, message: 'Customer not found.' });
+        }
+        return res.json({ success: true, customer: customerResponse(data) });
+    } catch (error) {
+        console.error('CUSTOMER UPDATE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not update the customer. Please try again.' });
+    }
+});
+
+app.delete('/api/customers/:id', requireCustomerPermission('delete'), async (req, res) => {
+    const customerId = req.params.id;
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(customerId)) {
+        return res.status(400).json({ success: false, message: 'Provide a valid customer ID.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient
+            .from('customers')
+            .update({ deleted_at: new Date().toISOString() })
+            .eq('id', customerId)
+            .is('deleted_at', null)
+            .select('id')
+            .maybeSingle();
+        if (error) {
+            console.error('CUSTOMER ARCHIVE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not archive the customer. Please try again.' });
+        }
+        if (!data) {
+            return res.status(404).json({ success: false, message: 'Active customer not found.' });
+        }
+        return res.json({ success: true });
+    } catch (error) {
+        console.error('CUSTOMER ARCHIVE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not archive the customer. Please try again.' });
+    }
+});
+
+app.post('/api/customers/:id/restore', requireCustomerPermission('delete'), async (req, res) => {
+    const customerId = req.params.id;
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(customerId)) {
+        return res.status(400).json({ success: false, message: 'Provide a valid customer ID.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient
+            .from('customers')
+            .update({ deleted_at: null })
+            .eq('id', customerId)
+            .not('deleted_at', 'is', null)
+            .select('id')
+            .maybeSingle();
+        if (error) {
+            console.error('CUSTOMER RESTORE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not restore the customer. Please try again.' });
+        }
+        if (!data) {
+            return res.status(404).json({ success: false, message: 'Archived customer not found.' });
+        }
+        return res.json({ success: true });
+    } catch (error) {
+        console.error('CUSTOMER RESTORE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not restore the customer. Please try again.' });
+    }
+});
+
+app.post('/api/modules/:module/authorize/:action', async (req, res) => {
+    const token = getBearerToken(req);
+    if (!token) return res.status(401).json({ success: false, message: 'Please sign in to continue.' });
+    const { module, action } = req.params;
+    if (!permissionModules.includes(module) || !permissionActions.includes(action)) {
+        return res.status(404).json({ success: false, message: 'Module action not found.' });
+    }
+    try {
+        const client = createSupabaseClient();
+        const { data, error } = await client.auth.getUser(token);
+        if (error || !data.user) return res.status(401).json({ success: false, message: 'Your session has expired. Please sign in again.' });
+        if (isBlocked(data.user) || isPending(data.user)) return res.status(403).json({ success: false, message: 'Account access is not active.' });
         const { data, error } = await client.auth.getUser(accessToken);
         if (error || !data.user) {
             return res.status(401).json({ success: false, message: 'Your session has expired. Please sign in again.' });
         }
-        if (isBlocked(data.user) || isPending(data.user)) {
+        if (isBlocked(data.user)) {
             return res.status(403).json({
                 success: false,
-                message: isBlocked(data.user)
-                    ? 'Your account has been blocked. Contact an administrator.'
-                    : 'Your account is pending approval.'
+                message: 'Your account has been blocked. Contact an administrator.'
             });
         }
         if (!normalizePermissions(data.user.app_metadata?.permissions)[module][action]) {
@@ -424,6 +2427,7 @@ app.post('/api/modules/:module/authorize/:action', async (req, res) => {
         }
         return res.json({ success: true, module, action });
     } catch (error) {
+        return res.status(503).json({ success: false, message: 'Could not verify module permissions.' });
         console.error('MODULE ACTION AUTHORIZATION ERROR:', error.message);
         return res.status(503).json({ success: false, message: 'Could not verify module permissions. Please try again.' });
     }
@@ -440,15 +2444,43 @@ app.patch('/api/admin/users/:id/approve', requireSuperAdmin, async (req, res) =>
             return res.status(400).json({ success: false, message: 'Unblock this account before approving it.' });
         }
 
+        if (publicUser(existing.user).status !== 'pending') {
+            return res.status(409).json({ success: false, message: 'This account is not awaiting approval.' });
+        }
+
         const { data, error } = await adminClient.auth.admin.updateUserById(req.params.id, {
-            app_metadata: { ...existing.user.app_metadata, status: 'approved' }
+            email_confirm: true,
+            app_metadata: { ...existing.user.app_metadata, status: 'approved' },
+            user_metadata: {
+                ...existing.user.user_metadata,
+                registration_request_status: 'approved'
+            }
         });
         if (error) {
             console.error('APPROVE USER ERROR:', { message: error.message, status: error.status, code: error.code });
             return res.status(400).json({ success: false, message: error.message || 'Could not approve this user.' });
         }
 
-        return res.json({ success: true, user: publicUser(data.user) });
+        let emailNotificationSent = false;
+        try {
+            await sendAuthEmail({
+                to: data.user.email,
+                type: 'account_approved',
+                name: data.user.user_metadata?.full_name || ''
+            });
+            emailNotificationSent = true;
+        } catch (emailError) {
+            console.error('APPROVAL EMAIL ERROR:', emailError.message);
+        }
+
+        return res.json({
+            success: true,
+            user: publicUser(data.user),
+            emailNotificationSent,
+            message: emailNotificationSent
+                ? 'Account approved. An approval email was sent to the user.'
+                : 'Account approved, but the notification email could not be sent. Check Gmail SMTP settings.'
+        });
     } catch (error) {
         console.error('APPROVE USER SERVER ERROR:', error.message);
         return res.status(503).json({
@@ -463,29 +2495,14 @@ app.post('/api/admin/users', requireAdmin, async (req, res) => {
     const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
     const role = typeof req.body?.role === 'string' ? req.body.role : 'User';
-
-    if (!fullName || fullName.length > 100) {
-        return res.status(400).json({ success: false, message: 'Enter a name up to 100 characters long.' });
-    }
-    if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-        return res.status(400).json({ success: false, message: 'Enter a valid email address.' });
-    }
+    if (!fullName || fullName.length > 100) return res.status(400).json({ success: false, message: 'Enter a valid name.' });
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ success: false, message: 'Enter a valid email.' });
+    if (password.length < 8 || password.length > 128) return res.status(400).json({ success: false, message: 'The temporary password must be 8-128 characters.' });
+    if (!['Admin', 'User'].includes(role)) return res.status(400).json({ success: false, message: 'Choose a valid role.' });
     if ([...configuredEmails('ADMIN_EMAILS'), ...configuredEmails('SUPERADMIN_EMAILS')].includes(email)) {
-        return res.status(409).json({
-            success: false,
-            message: 'Administrator emails are reserved and cannot be assigned to another account.'
-        });
+        return res.status(409).json({ success: false, message: 'Administrator emails are reserved.' });
     }
-    if (password.length < 8 || password.length > 128) {
-        return res.status(400).json({ success: false, message: 'The temporary password must be between 8 and 128 characters.' });
-    }
-    if (!['Admin', 'User'].includes(role)) {
-        return res.status(400).json({ success: false, message: 'Choose a valid user role.' });
-    }
-    if (role === 'Admin' && !isSuperAdmin(req.adminUser)) {
-        return res.status(403).json({ success: false, message: 'Only a Superadmin can designate administrators.' });
-    }
-
+    if (role === 'Admin' && !isSuperAdmin(req.adminUser)) return res.status(403).json({ success: false, message: 'Only a Superadmin can designate administrators.' });
     try {
         const adminClient = createSupabaseAdminClient();
         const { data, error } = await adminClient.auth.admin.createUser({
@@ -495,271 +2512,121 @@ app.post('/api/admin/users', requireAdmin, async (req, res) => {
             user_metadata: { full_name: fullName },
             app_metadata: { status: 'approved', role: 'User', blocked: false, permissions: emptyPermissions() }
         });
+        if (error || !data.user) return res.status(400).json({ success: false, message: error?.message || 'Could not add this user.' });
+        if (role !== 'Admin') return res.status(201).json({ success: true, user: publicUser(data.user) });
 
-        if (error) {
-            console.error('ADD USER ERROR:', { message: error.message, status: error.status, code: error.code });
-            return res.status(400).json({
-                success: false,
-                message: error.message || 'Could not add this user.'
-            });
+        const audit = await writeAuditEntry(adminClient, req.adminUser, data.user, 'role_changed',
+            { role: 'User' }, { role: 'Admin' });
+        if (audit.error) return res.status(503).json({ success: false, message: 'Could not write the required audit log.' });
+        const { data: updated, error: roleError } = await adminClient.auth.admin.updateUserById(data.user.id, {
+            app_metadata: { ...data.user.app_metadata, role: 'Admin' }
+        });
+        if (roleError || !updated.user) {
+            await updateAuditStatus(adminClient, audit.id, 'failed');
+            return res.status(503).json({ success: false, message: 'Could not assign the administrator role.' });
         }
-
-        if (role === 'Admin') {
-            const target = data.user;
-            const beforeState = { role: publicUser(target).role };
-            const afterState = { role: 'Admin' };
-            const audit = await writeAuditEntry(adminClient, req.adminUser, target, 'role_changed', beforeState, afterState);
-            if (audit.error) {
-                return res.status(503).json({
-                    success: false,
-                    message: 'Could not write the required audit log. The account was created without administrator privileges.'
-                });
-            }
-
-            const { data: updated, error: roleError } = await adminClient.auth.admin.updateUserById(target.id, {
-                app_metadata: { ...target.app_metadata, role: 'Admin' }
-            });
-            if (roleError || !updated.user) {
-                await updateAuditStatus(adminClient, audit.id, 'failed');
-                console.error('DESIGNATE ADMIN ERROR:', roleError?.message || 'Updated user was not returned.');
-                return res.status(503).json({
-                    success: false,
-                    message: 'Could not assign the administrator role. The account remains a regular user.'
-                });
-            }
-
-            const auditStatusError = await updateAuditStatus(adminClient, audit.id, 'succeeded');
-            if (auditStatusError) {
-                return res.status(503).json({
-                    success: false,
-                    message: 'Administrator role was assigned, but the audit status could not be updated. Check the audit log.'
-                });
-            }
-            return res.status(201).json({ success: true, user: publicUser(updated.user) });
-        }
-
-        return res.status(201).json({ success: true, user: publicUser(data.user) });
+        const auditStatusError = await updateAuditStatus(adminClient, audit.id, 'succeeded');
+        if (auditStatusError) return res.status(503).json({ success: false, message: 'Role assigned, but audit status could not be updated.' });
+        return res.status(201).json({ success: true, user: publicUser(updated.user) });
     } catch (error) {
         console.error('ADD USER SERVER ERROR:', error.message);
-        return res.status(503).json({
-            success: false,
-            message: 'Could not add this user. Check the server configuration and try again.'
-        });
-    }
-});
-
-app.patch('/api/admin/users/:id', requireAdmin, async (req, res) => {
-    const fullName = typeof req.body?.fullName === 'string' ? req.body.fullName.trim() : '';
-    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
-
-    if (!fullName || fullName.length > 100) {
-        return res.status(400).json({ success: false, message: 'Enter a name up to 100 characters long.' });
-    }
-    if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-        return res.status(400).json({ success: false, message: 'Enter a valid email address.' });
-    }
-    try {
-        const adminClient = createSupabaseAdminClient();
-        const { data: existing, error: findError } = await adminClient.auth.admin.getUserById(req.params.id);
-        if (findError || !existing.user) {
-            return res.status(404).json({ success: false, message: 'User not found.' });
-        }
-        if (email !== (existing.user.email || '').toLowerCase() &&
-            [...configuredEmails('ADMIN_EMAILS'), ...configuredEmails('SUPERADMIN_EMAILS')].includes(email)) {
-            return res.status(409).json({
-                success: false,
-                message: 'Administrator emails are reserved and cannot be assigned to another account.'
-            });
-        }
-
-        const { data, error } = await adminClient.auth.admin.updateUserById(req.params.id, {
-            email,
-            email_confirm: true,
-            user_metadata: {
-                ...existing.user.user_metadata,
-                full_name: fullName
-            }
-        });
-        if (error) {
-            console.error('EDIT USER ERROR:', { message: error.message, status: error.status, code: error.code });
-            return res.status(400).json({ success: false, message: error.message || 'Could not update this user.' });
-        }
-
-        return res.json({ success: true, user: publicUser(data.user) });
-    } catch (error) {
-        console.error('EDIT USER SERVER ERROR:', error.message);
-        return res.status(503).json({
-            success: false,
-            message: 'Could not update this user. Please try again.'
-        });
+        return res.status(503).json({ success: false, message: 'Could not add this user.' });
     }
 });
 
 app.patch('/api/admin/users/:id/rights', requireAdmin, async (req, res) => {
-    if (!validPermissions(req.body?.permissions)) {
-        return res.status(400).json({ success: false, message: 'Provide a complete and valid permissions matrix.' });
-    }
-
+    if (!validPermissions(req.body?.permissions)) return res.status(400).json({ success: false, message: 'Provide a complete permissions matrix.' });
     try {
         const adminClient = createSupabaseAdminClient();
         const { data: existing, error: findError } = await adminClient.auth.admin.getUserById(req.params.id);
-        if (findError || !existing.user) {
-            return res.status(404).json({ success: false, message: 'User not found.' });
-        }
-        if (isAdmin(existing.user)) {
-            return res.status(403).json({ success: false, message: 'Module rights cannot be assigned to administrator accounts.' });
-        }
-
+        if (findError || !existing.user) return res.status(404).json({ success: false, message: 'User not found.' });
+        if (isAdmin(existing.user)) return res.status(403).json({ success: false, message: 'Module rights cannot be assigned to administrator accounts.' });
         const beforeState = normalizePermissions(existing.user.app_metadata?.permissions);
         const afterState = normalizePermissions(req.body.permissions);
-        const audit = await writeAuditEntry(
-            adminClient,
-            req.adminUser,
-            existing.user,
-            'module_rights_changed',
-            beforeState,
-            afterState
-        );
-        if (audit.error) {
-            return res.status(503).json({
-                success: false,
-                message: 'Could not write the required audit log. No changes were saved.'
-            });
-        }
-
-        const { data, error } = await adminClient.auth.admin.updateUserById(req.params.id, {
+        const audit = await writeAuditEntry(adminClient, req.adminUser, existing.user, 'module_rights_changed', beforeState, afterState);
+        if (audit.error) return res.status(503).json({ success: false, message: 'Could not write the required audit log.' });
+        const { data, error } = await adminClient.auth.admin.updateUserById(existing.user.id, {
             app_metadata: { ...existing.user.app_metadata, permissions: afterState }
         });
         if (error || !data.user) {
             await updateAuditStatus(adminClient, audit.id, 'failed');
-            console.error('UPDATE USER RIGHTS ERROR:', error?.message || 'Updated user was not returned.');
-            return res.status(400).json({
-                success: false,
-                message: error?.message || 'Could not update module rights.'
-            });
+            return res.status(400).json({ success: false, message: 'Could not update module rights.' });
         }
-
         const auditStatusError = await updateAuditStatus(adminClient, audit.id, 'succeeded');
-        if (auditStatusError) {
-            return res.status(503).json({
-                success: false,
-                message: 'Module rights were saved, but the audit status could not be updated. Check the audit log.'
-            });
-        }
+        if (auditStatusError) return res.status(503).json({ success: false, message: 'Rights changed, but audit status could not be updated.' });
         return res.json({ success: true, user: publicUser(data.user) });
     } catch (error) {
         console.error('UPDATE USER RIGHTS SERVER ERROR:', error.message);
-        return res.status(503).json({
-            success: false,
-            message: 'Could not update module rights. Please try again.'
-        });
+        return res.status(503).json({ success: false, message: 'Could not update module rights.' });
     }
 });
 
 app.patch('/api/admin/users/:id/role', requireSuperAdmin, async (req, res) => {
     const role = typeof req.body?.role === 'string' ? req.body.role : '';
-    if (!['Admin', 'User'].includes(role)) {
-        return res.status(400).json({ success: false, message: 'Choose a valid user role.' });
-    }
-    if (req.params.id === req.adminUser.id) {
-        return res.status(400).json({ success: false, message: 'You cannot change your own administrator role.' });
-    }
-
+    if (!['Admin', 'User'].includes(role)) return res.status(400).json({ success: false, message: 'Choose a valid role.' });
+    if (req.params.id === req.adminUser.id) return res.status(400).json({ success: false, message: 'You cannot change your own role.' });
     try {
         const adminClient = createSupabaseAdminClient();
         const { data: existing, error: findError } = await adminClient.auth.admin.getUserById(req.params.id);
-        if (findError || !existing.user) {
-            return res.status(404).json({ success: false, message: 'User not found.' });
-        }
-        if (isSuperAdmin(existing.user)) {
-            return res.status(400).json({ success: false, message: 'Superadmin access is controlled by SUPERADMIN_EMAILS.' });
-        }
+        if (findError || !existing.user) return res.status(404).json({ success: false, message: 'User not found.' });
+        if (isSuperAdmin(existing.user)) return res.status(400).json({ success: false, message: 'Superadmin access is controlled by configuration.' });
         if (configuredEmails('ADMIN_EMAILS').includes((existing.user.email || '').toLowerCase())) {
             return res.status(400).json({ success: false, message: 'This configured administrator cannot be changed here.' });
         }
-
-        const currentRole = publicUser(existing.user).role;
-        if (currentRole === role) {
-            return res.json({ success: true, user: publicUser(existing.user) });
-        }
-        const audit = await writeAuditEntry(
-            adminClient,
-            req.adminUser,
-            existing.user,
-            'role_changed',
-            { role: currentRole },
-            { role }
-        );
-        if (audit.error) {
-            return res.status(503).json({
-                success: false,
-                message: 'Could not write the required audit log. No changes were saved.'
-            });
-        }
-
-        const { data, error } = await adminClient.auth.admin.updateUserById(req.params.id, {
+        const audit = await writeAuditEntry(adminClient, req.adminUser, existing.user, 'role_changed',
+            { role: publicUser(existing.user).role }, { role });
+        if (audit.error) return res.status(503).json({ success: false, message: 'Could not write the required audit log.' });
+        const { data, error } = await adminClient.auth.admin.updateUserById(existing.user.id, {
             app_metadata: { ...existing.user.app_metadata, role }
         });
         if (error || !data.user) {
             await updateAuditStatus(adminClient, audit.id, 'failed');
-            console.error('DESIGNATE ADMIN ERROR:', {
-                message: error?.message || 'Updated user was not returned.',
-                status: error?.status,
-                code: error?.code
-            });
-            return res.status(400).json({
-                success: false,
-                message: error?.message || 'Could not change this user role.'
-            });
+            return res.status(400).json({ success: false, message: 'Could not change this user role.' });
         }
-
         const auditStatusError = await updateAuditStatus(adminClient, audit.id, 'succeeded');
-        if (auditStatusError) {
-            return res.status(503).json({
-                success: false,
-                message: 'User role was changed, but the audit status could not be updated. Check the audit log.'
-            });
-        }
-
+        if (auditStatusError) return res.status(503).json({ success: false, message: 'Role changed, but audit status could not be updated.' });
         return res.json({ success: true, user: publicUser(data.user) });
     } catch (error) {
-        console.error('DESIGNATE ADMIN SERVER ERROR:', error.message);
-        return res.status(503).json({
-            success: false,
-            message: 'Could not change this user role. Please try again.'
-        });
+        return res.status(503).json({ success: false, message: 'Could not change this user role.' });
     }
 });
 
 app.patch('/api/admin/users/:id/block', requireAdmin, async (req, res) => {
     const blocked = req.body?.blocked;
-    if (typeof blocked !== 'boolean') {
-        return res.status(400).json({ success: false, message: 'Choose whether to block or unblock this user.' });
-    }
-    if (req.params.id === req.adminUser.id && blocked) {
-        return res.status(400).json({ success: false, message: 'You cannot block your own administrator account.' });
-    }
-
+    if (typeof blocked !== 'boolean') return res.status(400).json({ success: false, message: 'Choose whether to block or unblock this user.' });
+    if (req.params.id === req.adminUser.id && blocked) return res.status(400).json({ success: false, message: 'You cannot block your own account.' });
     try {
         const adminClient = createSupabaseAdminClient();
         const { data: existing, error: findError } = await adminClient.auth.admin.getUserById(req.params.id);
-        if (findError || !existing.user) {
-            return res.status(404).json({ success: false, message: 'User not found.' });
-        }
-        if (isSuperAdmin(existing.user) && !isSuperAdmin(req.adminUser)) {
+        if (findError || !existing.user) return res.status(404).json({ success: false, message: 'User not found.' });
+        if (isSuperAdmin(existing.user) && blocked && !isSuperAdmin(req.adminUser)) {
             return res.status(403).json({ success: false, message: 'Only a Superadmin can block another Superadmin.' });
         }
-
-        const { data, error } = await adminClient.auth.admin.updateUserById(req.params.id, {
+        if (blocked && isSuperAdmin(existing.user)) {
+            const { data: allUsers } = await adminClient.auth.admin.listUsers({ page: 1, perPage: 1000 });
+            const activeSuperadmins = (allUsers?.users || []).filter(user =>
+                isSuperAdmin(user) && user.app_metadata?.blocked !== true
+            );
+            if (activeSuperadmins.length <= 1) return res.status(400).json({ success: false, message: 'The last active Superadmin cannot be blocked.' });
+        }
+        const { data, error } = await adminClient.auth.admin.updateUserById(existing.user.id, {
             app_metadata: { ...existing.user.app_metadata, blocked }
         });
-        if (error) {
-            console.error('BLOCK USER ERROR:', { message: error.message, status: error.status, code: error.code });
-            return res.status(400).json({ success: false, message: error.message || 'Could not update this user.' });
-        }
-
+        if (error || !data.user) return res.status(400).json({ success: false, message: 'Could not update this user.' });
         return res.json({ success: true, user: publicUser(data.user) });
     } catch (error) {
+        return res.status(503).json({ success: false, message: 'Could not update this user.' });
+    }
+});
+
+app.patch('/api/admin/users/:id/approve', requireSuperAdmin, async (req, res) => {
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data: existing, error: findError } = await adminClient.auth.admin.getUserById(req.params.id);
+        if (findError || !existing.user) return res.status(404).json({ success: false, message: 'User not found.' });
+        if (isBlocked(existing.user)) return res.status(400).json({ success: false, message: 'Unblock this account before approving it.' });
+        const { data, error } = await adminClient.auth.admin.updateUserById(existing.user.id, {
+            app_metadata: { ...existing.user.app_metadata, status: 'approved' }
         console.error('BLOCK USER SERVER ERROR:', error.message);
         return res.status(503).json({
             success: false,
@@ -779,30 +2646,43 @@ app.post('/api/auth/password-reset/request', async (req, res) => {
     }
 
     try {
-        const client = createSupabaseClient();
-        const redirectTo = process.env.AUTH_REDIRECT_URL?.trim() || `http://localhost:${PORT}/`;
-        const { error } = await client.auth.resetPasswordForEmail(email, {
-            redirectTo
-        });
-
-        if (error) {
-            console.error('PASSWORD RESET REQUEST ERROR:', {
-                message: error.message,
-                status: error.status,
-                code: error.code
-            });
-            const status = error.status === 429 ? 429 : 400;
-            return res.status(status).json({
+        const adminClient = createSupabaseAdminClient();
+        const user = await findUserByEmail(adminClient, email);
+        if (!user || isBlocked(user) || publicUser(user).status !== 'active' || !user.email_confirmed_at) {
+            return res.status(404).json({
                 success: false,
-                message: status === 429
-                    ? 'Password reset email limit reached. Please wait before requesting another link.'
-                    : 'Could not request a password reset. Check the email and try again.'
+                message: 'No active account was found for that email address.'
             });
         }
 
+        const otp = randomInt(0, 1000000).toString().padStart(6, '0');
+        const { data, error } = await adminClient.rpc('request_password_reset_otp', {
+            p_user_id: user.id,
+            p_token_hash: hashPasswordResetOtp(user.id, otp),
+            p_expires_at: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+            p_now: new Date().toISOString()
+        });
+        if (error) throw error;
+
+        const issuance = Array.isArray(data) ? data[0] : data;
+        if (!issuance?.issued) {
+            return res.status(429).json({
+                success: false,
+                retryAfterSeconds: issuance?.retry_after_seconds || 60,
+                message: `Please wait ${issuance?.retry_after_seconds || 60} seconds before requesting another code.`
+            });
+        }
+
+        await sendAuthEmail({
+            to: user.email,
+            type: 'password_reset_otp',
+            otp
+        });
+
         return res.json({
             success: true,
-            message: 'If an account exists for that email, a password reset link has been sent.'
+            resendAfterSeconds: 60,
+            message: 'A 6-digit password reset code has been sent to your email. It expires in 10 minutes.'
         });
     } catch (error) {
         console.error('PASSWORD RESET SERVER ERROR:', error.message);
@@ -813,15 +2693,16 @@ app.post('/api/auth/password-reset/request', async (req, res) => {
     }
 });
 
-app.post('/api/auth/password-reset/confirm', async (req, res) => {
-    const accessToken = typeof req.body?.accessToken === 'string' ? req.body.accessToken : '';
-    const refreshToken = typeof req.body?.refreshToken === 'string' ? req.body.refreshToken : '';
+app.post('/api/auth/password-reset/verify', async (req, res) => {
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const otp = typeof req.body?.otp === 'string' ? req.body.otp.trim() : '';
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    const confirmPassword = typeof req.body?.confirmPassword === 'string' ? req.body.confirmPassword : '';
 
-    if (!accessToken || !refreshToken) {
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !/^\d{6}$/.test(otp)) {
         return res.status(400).json({
             success: false,
-            message: 'The reset link is invalid or expired. Request a new reset link.'
+            message: 'Enter the registered email address and its 6-digit OTP code.'
         });
     }
 
@@ -831,154 +2712,172 @@ app.post('/api/auth/password-reset/confirm', async (req, res) => {
             message: 'Your password must be between 8 and 128 characters.'
         });
     }
+    if (password !== confirmPassword) {
+        return res.status(400).json({ success: false, message: 'Your passwords do not match.' });
+    }
 
     try {
-        const client = createSupabaseClient();
-        const { data: sessionData, error: sessionError } = await client.auth.setSession({
-            access_token: accessToken,
-            refresh_token: refreshToken
-        });
-
-        if (sessionError || !sessionData.user) {
-            return res.status(401).json({
+        const adminClient = createSupabaseAdminClient();
+        const user = await findUserByEmail(adminClient, email);
+        if (!user || isBlocked(user) || publicUser(user).status !== 'active' || !user.email_confirmed_at) {
+            return res.status(400).json({
                 success: false,
-                message: 'The reset link is invalid or expired. Request a new reset link.'
+                message: 'The OTP is invalid, expired, or has already been used. Request a new code.'
             });
         }
 
-        const { error } = await client.auth.updateUser({ password });
-        if (error) {
-            console.error('PASSWORD RESET CONFIRM ERROR:', {
-                message: error.message,
-                status: error.status,
-                code: error.code
+        const { data: claimed, error: claimError } = await adminClient.rpc('claim_password_reset_token', {
+            p_user_id: user.id,
+            p_token_hash: hashPasswordResetOtp(user.id, otp),
+            p_now: new Date().toISOString()
+        });
+        if (claimError) throw claimError;
+        if (claimed !== true) {
+            return res.status(400).json({
+                success: false,
+                message: 'The OTP is invalid, expired, or has already been used. Request a new code.'
             });
+        }
+
+        const audit = await writeAuditEntry(
+            adminClient,
+            user,
+            user,
+            'password_reset',
+            { password_updated: false },
+            { password_updated: true }
+        );
+        if (audit.error) {
+            return res.status(503).json({
+                success: false,
+                message: 'Could not write the password reset audit entry. Request a new OTP and try again.'
+            });
+        }
+
+        const { error } = await adminClient.auth.admin.updateUserById(user.id, { password });
+        if (error) {
+            await updateAuditStatus(adminClient, audit.id, 'failed');
+            console.error('PASSWORD RESET UPDATE ERROR:', { status: error.status, code: error.code, message: error.message });
             return res.status(error.status === 429 ? 429 : 400).json({
                 success: false,
                 message: error.status === 429
-                    ? 'Too many password changes. Please wait and try again.'
-                    : 'Could not update the password. Request a new reset link and try again.'
+                    ? 'Too many password changes. Please wait and request a new code.'
+                    : 'Could not update the password. Request a new code and try again.'
             });
         }
 
-        const { error: signOutError } = await client.auth.signOut({ scope: 'local' });
-        if (signOutError) {
-            console.error('PASSWORD RESET SIGN-OUT ERROR:', signOutError.message);
+        const auditStatusError = await updateAuditStatus(adminClient, audit.id, 'succeeded');
+        if (auditStatusError) {
+            return res.status(503).json({
+                success: false,
+                message: 'Your password was changed, but the audit status could not be updated. Contact support.'
+            });
         }
 
         return res.json({
             success: true,
             message: 'Your password has been updated. You can now sign in.'
         });
+        if (error || !data.user) return res.status(400).json({ success: false, message: 'Could not approve this user.' });
+        return res.json({ success: true, user: publicUser(data.user) });
     } catch (error) {
-        console.error('PASSWORD RESET CONFIRM SERVER ERROR:', error.message);
-        return res.status(503).json({
-            success: false,
-            message: 'Password reset is temporarily unavailable. Please try again later.'
-        });
+        return res.status(503).json({ success: false, message: 'Could not approve this user.' });
     }
 });
 
-app.post('/api/auth/login', async (req, res) => {
+app.patch('/api/admin/users/:id', requireAdmin, async (req, res) => {
+    const fullName = typeof req.body?.fullName === 'string' ? req.body.fullName.trim() : '';
     const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
-    const password = typeof req.body?.password === 'string' ? req.body.password : '';
-
-    if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
-        !password || password.length > 128) {
-        return res.status(400).json({
-            success: false,
-            message: 'Enter a valid email address and password.'
-        });
-    }
-
+    if (!fullName || !email) return res.status(400).json({ success: false, message: 'Enter a name and email.' });
     try {
+        const adminClient = createSupabaseAdminClient();
+        const { data: existing, error: findError } = await adminClient.auth.admin.getUserById(req.params.id);
+        if (findError || !existing.user) return res.status(404).json({ success: false, message: 'User not found.' });
+        const { data, error } = await adminClient.auth.admin.updateUserById(existing.user.id, {
+            email,
+            email_confirm: true,
+            user_metadata: { ...existing.user.user_metadata, full_name: fullName }
         const client = createSupabaseClient();
         const { data, error } = await client.auth.signInWithPassword({ email, password });
 
         if (error || !data.user || !data.session) {
+            if (error?.code === 'email_not_confirmed') {
+                return res.status(403).json({
+                    success: false,
+                    message: 'Your account is waiting for Superadmin approval. We will email you after it is approved.'
+                });
+            }
+            console.warn('LOGIN REJECTED:', {
+                status: error?.status,
+                code: error?.code,
+                message: error?.message || 'Supabase did not return a user session.'
+            });
             return res.status(401).json({
                 success: false,
                 message: 'Email or password is incorrect.'
             });
         }
 
-        if (data.user.app_metadata?.status !== 'approved') {
-            await client.auth.signOut({ scope: 'global' });
+        if (isPending(data.user)) {
+            await client.auth.signOut({ scope: 'local' });
             return res.status(403).json({
                 success: false,
-                message: 'Your account is pending approval.'
-        if (isBlocked(data.user) || isPending(data.user)) {
+                message: 'Your email is confirmed, but your account is still waiting for Superadmin approval.'
+            });
+        }
+
+        if (isBlocked(data.user)) {
             const { error: signOutError } = await client.auth.signOut({ scope: 'local' });
             if (signOutError) {
-                console.error('PENDING USER SIGN-OUT ERROR:', signOutError.message);
+                console.error('BLOCKED USER SIGN-OUT ERROR:', signOutError.message);
             }
             return res.status(403).json({
                 success: false,
-                message: isBlocked(data.user)
-                    ? 'Your account has been blocked. Contact an administrator.'
-                    : 'Your account is pending approval.'
+                message: 'Your account has been blocked. Contact an administrator.'
             });
         }
 
         return res.json({
             success: true,
-            session: {
-                accessToken: data.session.access_token,
-                refreshToken: data.session.refresh_token,
-                expiresAt: data.session.expires_at
-            },
-            user: publicUser(data.user)
-        });
-    } catch (error) {
-        console.error('LOGIN SERVER ERROR:', error);
-        return res.status(500).json({
             session: sessionResponse(data.session),
             user: publicUser(data.user)
         });
+        if (error || !data.user) return res.status(400).json({ success: false, message: 'Could not update this user.' });
+        return res.json({ success: true, user: publicUser(data.user) });
     } catch (error) {
-        console.error('LOGIN SERVER ERROR:', error.message);
-        return res.status(503).json({
-            success: false,
-            message: 'Login is temporarily unavailable. Please try again.'
-        });
+        return res.status(503).json({ success: false, message: 'Could not update this user.' });
     }
 });
 
 app.get('/api/auth/session', async (req, res) => {
-    const accessToken = getBearerToken(req);
-    if (!accessToken) {
-        return res.status(401).json({ success: false, message: 'No active session.' });
-    }
-
+    const token = getBearerToken(req);
+    if (!token) return res.status(401).json({ success: false, message: 'No active session.' });
     try {
         const client = createSupabaseClient();
+        const { data, error } = await client.auth.getUser(token);
+        if (error || !data.user) return res.status(401).json({ success: false, message: 'Your session has expired.' });
+        if (isBlocked(data.user) || isPending(data.user)) return res.status(403).json({ success: false, message: 'Account access is not active.' });
+        return res.json({ success: true, user: publicUser(data.user) });
+    } catch (error) {
+        return res.status(503).json({ success: false, message: 'Could not verify the session.' });
         const { data, error } = await client.auth.getUser(accessToken);
 
         if (error || !data.user) {
-            return res.status(401).json({ success: false, message: 'Your session has expired. Please sign in again.' });
-        }
-
-        if (data.user.app_metadata?.status !== 'approved') {
-            return res.status(403).json({ success: false, message: 'Your account is pending approval.' });
             return res.status(401).json({
                 success: false,
                 message: 'Your session has expired. Please sign in again.'
             });
         }
 
-        if (isBlocked(data.user) || isPending(data.user)) {
+        if (isBlocked(data.user)) {
             return res.status(403).json({
                 success: false,
-                message: isBlocked(data.user)
-                    ? 'Your account has been blocked. Contact an administrator.'
-                    : 'Your account is pending approval.'
+                message: 'Your account has been blocked. Contact an administrator.'
             });
         }
 
         return res.json({ success: true, user: publicUser(data.user) });
     } catch (error) {
-        console.error('SESSION CHECK ERROR:', error);
-        return res.status(500).json({
         console.error('SESSION CHECK ERROR:', error.message);
         return res.status(503).json({
             success: false,
@@ -989,68 +2888,51 @@ app.get('/api/auth/session', async (req, res) => {
 
 app.post('/api/auth/refresh', async (req, res) => {
     const refreshToken = typeof req.body?.refreshToken === 'string' ? req.body.refreshToken : '';
-    if (!refreshToken) {
-        return res.status(400).json({ success: false, message: 'A refresh token is required.' });
-    }
-
+    if (!refreshToken) return res.status(400).json({ success: false, message: 'A refresh token is required.' });
     try {
         const client = createSupabaseClient();
         const { data, error } = await client.auth.refreshSession({ refresh_token: refreshToken });
+        if (error || !data.user || !data.session) return res.status(401).json({ success: false, message: 'Your session has expired.' });
+        if (isBlocked(data.user) || isPending(data.user)) return res.status(403).json({ success: false, message: 'Account access is not active.' });
+        return res.json({ success: true, session: sessionResponse(data.session), user: publicUser(data.user) });
 
         if (error || !data.user || !data.session) {
-            return res.status(401).json({ success: false, message: 'Your session has expired. Please sign in again.' });
-        }
-
-        if (data.user.app_metadata?.status !== 'approved') {
-            await client.auth.signOut({ scope: 'global' });
-            return res.status(403).json({ success: false, message: 'Your account is pending approval.' });
             return res.status(401).json({
                 success: false,
                 message: 'Your session has expired. Please sign in again.'
             });
         }
 
-        if (isBlocked(data.user) || isPending(data.user)) {
+        if (isBlocked(data.user)) {
             const { error: signOutError } = await client.auth.signOut({ scope: 'local' });
             if (signOutError) {
-                console.error('PENDING SESSION SIGN-OUT ERROR:', signOutError.message);
+                console.error('BLOCKED SESSION SIGN-OUT ERROR:', signOutError.message);
             }
             return res.status(403).json({
                 success: false,
-                message: isBlocked(data.user)
-                    ? 'Your account has been blocked. Contact an administrator.'
-                    : 'Your account is pending approval.'
+                message: 'Your account has been blocked. Contact an administrator.'
             });
         }
 
         return res.json({
             success: true,
-            session: {
-                accessToken: data.session.access_token,
-                refreshToken: data.session.refresh_token,
-                expiresAt: data.session.expires_at
-            },
-            user: publicUser(data.user)
-        });
-    } catch (error) {
-        console.error('SESSION REFRESH ERROR:', error);
-        return res.status(500).json({
             session: sessionResponse(data.session),
             user: publicUser(data.user)
         });
     } catch (error) {
-        console.error('SESSION REFRESH ERROR:', error.message);
-        return res.status(503).json({
-            success: false,
-            message: 'Could not refresh your session. Please sign in again.'
-        });
+        return res.status(503).json({ success: false, message: 'Could not refresh the session.' });
     }
 });
 
 app.post('/api/auth/logout', async (req, res) => {
+    const token = getBearerToken(req);
+    if (!token) return res.status(400).json({ success: false, message: 'An active session is required.' });
+    try {
+        const client = createSupabaseClient();
+        const { data, error } = await client.auth.getUser(token);
+        if (error || !data.user) return res.json({ success: true });
+        await client.auth.signOut({ scope: 'local' });
     const accessToken = getBearerToken(req);
-    if (!accessToken) {
-        return res.status(401).json({ success: false, message: 'No active session.' });
     const refreshToken = typeof req.body?.refreshToken === 'string' ? req.body.refreshToken : '';
     if (!accessToken || !refreshToken) {
         return res.status(400).json({ success: false, message: 'An active session is required.' });
@@ -1058,83 +2940,6 @@ app.post('/api/auth/logout', async (req, res) => {
 
     try {
         const client = createSupabaseClient();
-        const { data, error } = await client.auth.getUser(accessToken);
-
-        if (error || !data.user) {
-            return res.json({ success: true });
-        }
-
-        const { error: sessionError } = await client.auth.setSession({
-            access_token: accessToken,
-            refresh_token: req.body?.refreshToken || ''
-        });
-
-        if (sessionError) {
-            console.error('LOGOUT SESSION ERROR:', sessionError.message);
-            return res.status(401).json({ success: false, message: 'Session is no longer valid.' });
-        }
-
-        const { error: logoutError } = await client.auth.signOut({ scope: 'local' });
-        if (logoutError) {
-            console.error('LOGOUT ERROR:', logoutError.message);
-            return res.status(502).json({ success: false, message: 'Could not end the session. Please try again.' });
-        }
-
-        return res.json({ success: true });
-    } catch (error) {
-        console.error('LOGOUT SERVER ERROR:', error);
-        return res.status(500).json({ success: false, message: 'Could not log out. Please try again.' });
-    }
-});
-
-// Test Supabase connection
-app.get('/api/test-db', async (req, res) => {
-    try {
-        console.log('TEST-DB ROUTE WAS CALLED');
-
-        const { data, error } = await supabase
-        const { data, error } = await createSupabaseClient()
-            .from('employees')
-            .select('*')
-            .limit(1);
-
-        if (error) {
-            console.error('SUPABASE ERROR:', error);
-
-            return res.status(500).json({
-                success: false,
-                message: 'Supabase connection test failed.',
-                error: error.message,
-                code: error.code,
-                details: error.details,
-                hint: error.hint
-            });
-        }
-
-        console.log('SUPABASE CONNECTION SUCCESSFUL');
-
-        res.json({
-            success: true,
-            message: 'Supabase connection successful!',
-            data: data
-        });
-
-    } catch (error) {
-        console.error('SERVER ERROR:', error);
-
-        res.status(500).json({
-            success: false,
-            message: 'Unexpected server error.',
-            error: error.message,
-            stack: error.stack
-        });
-    }
-});
-
-// Start server
-app.listen(PORT, () => {
-    console.log(`HOPE ERP Backend running on port ${PORT}`);
-});
         const { error: sessionError } = await client.auth.setSession({
             access_token: accessToken,
             refresh_token: refreshToken
@@ -1158,26 +2963,18 @@ app.listen(PORT, () => {
 
         return res.json({ success: true });
     } catch (error) {
-        console.error('LOGOUT SERVER ERROR:', error.message);
-        return res.status(503).json({
-            success: false,
-            message: 'Could not log out. Please try again.'
-        });
+        return res.status(503).json({ success: false, message: 'Could not log out.' });
     }
 });
 
 app.use((error, req, res, next) => {
-    if (error instanceof SyntaxError && 'body' in error) {
-        return res.status(400).json({ success: false, message: 'Request body must be valid JSON.' });
-    }
+    if (error instanceof SyntaxError) return res.status(400).json({ success: false, message: 'Invalid JSON.' });
     console.error('SERVER ERROR:', error.message);
     return res.status(500).json({ success: false, message: 'Unexpected server error.' });
 });
 
 if (require.main === module) {
-    app.listen(PORT, () => {
-        console.log(`HOPE ERP Backend running on port ${PORT}`);
-    });
+    app.listen(PORT, () => console.log(`HOPE ERP Backend running on port ${PORT}`));
 }
 
 module.exports = { app };
