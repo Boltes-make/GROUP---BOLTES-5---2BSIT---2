@@ -37,16 +37,17 @@ const auditLog = [];
 const authEmailTokens = [];
 const passwordResetTokens = [];
 const customerRecords = [
-    { id: 'customer-1', full_name: 'Ada Lovelace', email: 'ada@example.test', phone: '555-0101', status: 'active', created_at: '2026-01-03T00:00:00.000Z' },
-    { id: 'customer-2', full_name: 'Grace Hopper', email: 'grace@example.test', phone: '555-0102', status: 'inactive', created_at: '2026-01-02T00:00:00.000Z' },
-    { id: 'customer-3', full_name: 'Alan Turing', email: 'alan@example.test', phone: '555-0103', status: 'active', created_at: '2026-01-01T00:00:00.000Z' },
+    { id: 'customer-1', full_name: 'Ada Lovelace', email: 'ada@example.test', phone: '555-0101', status: 'active', created_at: '2026-01-03T00:00:00.000Z', deleted_at: null },
+    { id: 'customer-2', full_name: 'Grace Hopper', email: 'grace@example.test', phone: '555-0102', status: 'inactive', created_at: '2026-01-02T00:00:00.000Z', deleted_at: null },
+    { id: 'customer-3', full_name: 'Alan Turing', email: 'alan@example.test', phone: '555-0103', status: 'active', created_at: '2026-01-01T00:00:00.000Z', deleted_at: null },
     ...Array.from({ length: 24 }, (_, index) => ({
         id: `customer-${index + 4}`,
         full_name: `Test Customer ${index + 4}`,
         email: `customer-${index + 4}@example.test`,
         phone: `555-${String(index + 4).padStart(4, '0')}`,
         status: 'active',
-        created_at: '2025-12-31T00:00:00.000Z'
+        created_at: '2025-12-31T00:00:00.000Z',
+        deleted_at: null
     }))
 ];
 const sentAuthEmails = [];
@@ -196,9 +197,11 @@ require.cache[require.resolve('../src/config/supabaseAdmin')] = {
                 token.used = true;
                 return { data: true, error: null };
             }
-            if (name === 'search_customers') {
+            if (name === 'search_customers' || name === 'search_deleted_customers') {
                 const search = args.p_search.toLowerCase();
+                const deletedOnly = name === 'search_deleted_customers';
                 const matches = customerRecords.filter((customer) =>
+                    (deletedOnly ? customer.deleted_at !== null : customer.deleted_at === null) &&
                     (!args.p_status || customer.status === args.p_status) &&
                     [customer.full_name, customer.email, customer.phone]
                         .some((value) => value.toLowerCase().includes(search))
@@ -268,24 +271,42 @@ require.cache[require.resolve('../src/config/supabaseAdmin')] = {
                                 const customer = {
                                     id: randomUUID(),
                                     ...structuredClone(entry),
-                                    created_at: new Date().toISOString()
+                                    created_at: new Date().toISOString(),
+                                    deleted_at: null
                                 };
                                 customerRecords.unshift(customer);
                                 return { data: customer, error: null };
                             }
                         })
                     }),
-                    update: (changes) => ({
-                        eq: (_field, id) => ({
-                            select: () => ({
-                                maybeSingle: async () => {
-                                    const customer = customerRecords.find((item) => item.id === id);
-                                    if (customer) Object.assign(customer, changes);
-                                    return { data: customer || null, error: null };
-                                }
-                            })
-                        })
-                    })
+                    update: (changes) => {
+                        let customerId;
+                        const predicates = [];
+                        const query = {
+                            eq: (field, value) => {
+                                if (field === 'id') customerId = value;
+                                else predicates.push((item) => item[field] === value);
+                                return query;
+                            },
+                            is: (field, value) => {
+                                predicates.push((item) => item[field] === value);
+                                return query;
+                            },
+                            not: (field, operator, value) => {
+                                predicates.push((item) => operator === 'is' && item[field] !== value);
+                                return query;
+                            },
+                            select: () => query,
+                            maybeSingle: async () => {
+                                const customer = customerRecords.find((item) =>
+                                    item.id === customerId && predicates.every((predicate) => predicate(item))
+                                );
+                                if (customer) Object.assign(customer, changes);
+                                return { data: customer || null, error: null };
+                            }
+                        };
+                        return query;
+                    }
                 };
             }
             assert.equal(table, 'audit_log');
@@ -626,6 +647,53 @@ test('customer create and edit enforce permissions, validate input, and persist 
         method: 'PATCH',
         body: updatedBody
     })).status, 404);
+});
+
+test('customer archive and restore enforce permissions without deleting the record', async () => {
+    const customer = {
+        id: randomUUID(),
+        full_name: 'Katherine Johnson',
+        email: 'katherine-archive@example.test',
+        phone: '555-0198',
+        status: 'active',
+        created_at: new Date().toISOString(),
+        deleted_at: null
+    };
+    customerRecords.unshift(customer);
+
+    try {
+        users.get('user').app_metadata.permissions = rights({ customer: ['view'] });
+        assert.equal((await request(`/api/customers/${customer.id}`, 'user', { method: 'DELETE' })).status, 403);
+        assert.equal((await request('/api/customers?deleted=true', 'user')).status, 403);
+        assert.equal((await request(`/api/customers/${customer.id}/restore`, 'user', { method: 'POST' })).status, 403);
+
+        users.get('user').app_metadata.permissions = rights({ customer: ['view', 'delete'] });
+        const archived = await request(`/api/customers/${customer.id}`, 'user', { method: 'DELETE' });
+        assert.equal(archived.status, 200);
+        assert.ok(customer.deleted_at);
+        assert.ok(customerRecords.includes(customer));
+
+        const activeList = await request('/api/customers', 'user');
+        assert.equal(activeList.status, 200);
+        assert.equal(activeList.body.customers.some((item) => item.id === customer.id), false);
+
+        const archivedList = await request('/api/customers?deleted=true', 'user');
+        assert.equal(archivedList.status, 200);
+        assert.equal(archivedList.body.customers[0].id, customer.id);
+        assert.equal((await request(`/api/customers/${customer.id}`, 'user', { method: 'DELETE' })).status, 404);
+
+        const restored = await request(`/api/customers/${customer.id}/restore`, 'user', { method: 'POST' });
+        assert.equal(restored.status, 200);
+        assert.equal(customer.deleted_at, null);
+        assert.equal((await request(`/api/customers/${customer.id}/restore`, 'user', { method: 'POST' })).status, 404);
+
+        const restoredList = await request('/api/customers', 'user');
+        assert.equal(restoredList.status, 200);
+        assert.equal(restoredList.body.customers.some((item) => item.id === customer.id), true);
+    } finally {
+        customerRecords.splice(customerRecords.indexOf(customer), 1);
+        users.get('user').app_metadata.permissions = rights();
+    }
 });
 
 test('rights changes require a successful persistent audit entry', async () => {
