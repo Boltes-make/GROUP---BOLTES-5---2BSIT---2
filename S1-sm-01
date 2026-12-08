@@ -1,0 +1,29 @@
+S1-sm-01
+
+Overview
+- Branch: S1-sm-01
+- Repository: GROUP---BOLTES-5---2BSIT---2
+- Target Branch: main
+- Status: In progress / Ready for review
+
+Purpose and Scope
+This file documents the work and updates for task/branch S1-sm-01 in the GROUP---BOLTES-5---2BSIT---2 project. It outlines what has been changed, what needs to be checked against existing project files, and what to look out for during Pull Request review.
+
+Changes Made
+- Added structured documentation for S1-sm-01.
+- Prepared the branch with clean changes so a Pull Request can be opened against main.
+
+Related Project Files to Check
+- README.md and USABILITY_REVIEW.md for general project context and guidelines.
+- Related task or test files in the repository (such as S1-SM-01 through S1-SM-05 or S1-TST-*, depending on your team's workflow).
+- Application files (index.html, app.js, auth.html, dashboard.html, styles.css, Backend/, database/) if your task connects to existing features.
+
+Testing and Verification Checklist
+- [ ] Reviewed the content in Preview mode for formatting and clarity.
+- [ ] Confirmed no unintended files were modified or added.
+- [ ] Verified the branch is S1-sm-01 before committing.
+
+Next Steps / Review Notes
+1. Commit the changes directly to the S1-sm-01 branch.
+2. Open a Pull Request into main via the Pull requests tab and include a clear summary of what this branch covers.
+3. Address any feedback or review comments from teammates before merging.
