@@ -1,0 +1,33 @@
+Regression Test: Sprints 1-2
+
+Scope
+- Re-verify core Sprint 1 (authentication, account lifecycle, role permissions, main/dashboard views, user management) and Sprint 2 (customer module, product and price history, soft delete/restore, per-right permissions) flows after new changes are introduced.
+- Target areas: auth.html, app.js, index.html, dashboard.html, styles.css, dashboard.css, Backend, database, and scripts.
+
+TC-01: Authentication, Password Reset, and Session Lifecycle Intact
+- Action: Test registration, valid/invalid login, logout, and set/reset password including expired and reused tokens, plus post-logout protected route access.
+- Expected Result: Valid login and password reset work as designed, invalid inputs and expired/reused tokens are rejected, and logout clears session access cleanly without console or server errors.
+
+TC-02: User Management, Last-Superadmin Guard, and Role Matrix Enforced
+- Action: Verify add, edit, approve, block/unblock, and designate admin flows, check that Admin cannot view or modify Superadmin, verify last-superadmin protection, and test role permissions across menu, buttons, and server.
+- Expected Result: Permitted role actions succeed, restricted rights are blocked across UI and server, and last-superadmin and Superadmin protections remain intact.
+
+TC-03: Customer Module CRUD, Search/Filter, and Validation Intact
+- Action: View, search/filter, create, edit, update status, and delete/cancel customer records, including duplicate identifier and blank/invalid field checks.
+- Expected Result: Valid customer actions persist in the database and UI, invalid/duplicate inputs are blocked with clear errors, and cancelled edits or deletions leave records unchanged.
+
+TC-04: Product Catalog, Price Updates, and Price History Intact
+- Action: View, search/filter, create, and edit products, update product prices multiple times, inspect price history records, and test invalid/non-positive price values.
+- Expected Result: Product changes and price updates persist cleanly, price history records each change without overwriting prior entries, and invalid prices are rejected without creating history entries.
+
+TC-05: Soft Delete, Restore, and Active Children Blocker Intact
+- Action: Soft delete records with and without active children, restore soft-deleted records, and test restore conflicts or parent/child dependency guards.
+- Expected Result: Records without active blockers soft delete and restore cleanly, active children block parent deletion as designed, and conflicting/invalid restores are prevented.
+
+TC-06: Customer and Product Per-Right Permissions and Previously Fixed Bugs Pass
+- Action: Re-check Add, Edit, Delete, and price rights across UI controls and server requests, load main/dashboard views, and re-run steps for previously fixed Sprint 1 and Sprint 2 bugs.
+- Expected Result: Per-right permissions are enforced across menu, buttons, and server, main views load without HTTP 5xx or console errors, and previously fixed bugs do not recur.
+
+Pass Criteria
+- All Sprint 1-2 regression test cases (TC-01 to TC-06) pass without blocking defects or regressions in previously verified functionality.
+- Zero uncaught console errors, unhandled server errors (HTTP 5xx), or authorization bypasses occur.
