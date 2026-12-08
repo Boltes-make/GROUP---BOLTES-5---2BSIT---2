@@ -1,0 +1,43 @@
+Mid-Sprint Check and Impediment Log (Sprint 4)
+
+- Repository: `Boltes-make/GROUP---BOLTES-5---2BSIT---2`
+- Task ID: `S4-SM-02` (Scrum Master — Mid-Sprint Check and Impediment Log)
+- Sprint / Week: Sprint 4 (Weeks 7–8)
+- Check-In Point: Mid-Sprint (Day 5)
+
+---
+
+1. Mid-Sprint Progress Summary
+- Completed / In Progress: _[List Sprint 4 tasks already merged, in PR review, or actively underway across DEV, DBA, TST, and UIX]_
+- At Risk / Behind Schedule: _[List tasks with blockers, scope spillover, or delayed dependencies]_
+- Scope & Priority Adjustments: _[Note any non-critical items deferred or re-prioritized to protect the Sprint 4 goal]_
+
+---
+
+2. Role-by-Role Status Check-In
+- Scrum Master (`SM`): _[Status of S4-SM-01 to S4-SM-05, burndown/velocity updates, and team coordination]_
+- Developer (`DEV`): _[Status of Sprint 4 feature PRs, permission/RBAC checks, and audit_log integration]_
+- DB Admin (`DBA`): _[Status of migrations, constraints/indexes, audit triggers/checks, and seed/demo data]_
+- Tester (`TST`): _[Status of Sprint 4 test cases, permission matrix checks, and regression testing]_
+- UI/UX Designer (`UIX`): _[Status of screen handoffs, empty/error/confirmation states, and usability reviews]_
+
+---
+
+3. Impediment Log
+- IMP-01 | _[Impediment title / summary]_
+  - Impact: _[High / Medium / Low — which tasks or roles are blocked]_
+  - Owner: _[Assigned person / role]_
+  - Status: _[Open / In Progress / Resolved]_
+  - Action Plan & Target Date: _[Next step and resolution target]_
+
+- IMP-02 | _[Impediment title / summary]_
+  - Impact: _[High / Medium / Low]_
+  - Owner: _[Assigned person / role]_
+  - Status: _[Open / In Progress / Resolved]_
+  - Action Plan & Target Date: _[Next step and resolution target]_
+
+---
+
+4. Immediate Follow-Ups Before Sprint End
+- _[Action item 1 — Owner — Due Day]_
+- _[Action item 2 — Owner — Due Day]_
