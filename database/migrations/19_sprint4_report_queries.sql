@@ -262,3 +262,35 @@ BEGIN
     LIMIT p_top_n;
 END;
 $$;
+
+REVOKE ALL ON TABLE
+    public.report_product_master_list,
+    public.report_active_employees,
+    public.report_all_employees,
+    public.report_employee_job_history,
+    public.report_sales_line_amounts,
+    public.report_sales_totals
+FROM PUBLIC, anon, authenticated;
+
+GRANT SELECT ON TABLE
+    public.report_product_master_list,
+    public.report_active_employees,
+    public.report_all_employees,
+    public.report_employee_job_history,
+    public.report_sales_line_amounts,
+    public.report_sales_totals
+TO service_role;
+
+REVOKE ALL ON FUNCTION
+    public.assert_report_parameters(DATE, DATE, INTEGER),
+    public.report_top_customers(DATE, DATE, INTEGER),
+    public.report_top_products(DATE, DATE, INTEGER),
+    public.report_top_sales(DATE, DATE, INTEGER)
+FROM PUBLIC, anon, authenticated;
+
+GRANT EXECUTE ON FUNCTION
+    public.assert_report_parameters(DATE, DATE, INTEGER),
+    public.report_top_customers(DATE, DATE, INTEGER),
+    public.report_top_products(DATE, DATE, INTEGER),
+    public.report_top_sales(DATE, DATE, INTEGER)
+TO service_role;

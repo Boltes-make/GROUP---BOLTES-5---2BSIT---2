@@ -41,3 +41,10 @@ test('Task 3 rejects missing or reversed dates and non-positive Top N values', (
   assert.match(migration, /unpriced_sales_count/i);
   assert.match(migration, /unpriced_line_count/i);
 });
+
+test('Task 3 limits sensitive report views and functions to service_role', () => {
+  assert.match(migration, /REVOKE ALL ON TABLE[\s\S]*report_employee_job_history[\s\S]*FROM PUBLIC, anon, authenticated/i);
+  assert.match(migration, /GRANT SELECT ON TABLE[\s\S]*report_employee_job_history[\s\S]*TO service_role/i);
+  assert.match(migration, /REVOKE ALL ON FUNCTION[\s\S]*report_top_customers[\s\S]*FROM PUBLIC, anon, authenticated/i);
+  assert.match(migration, /GRANT EXECUTE ON FUNCTION[\s\S]*report_top_customers[\s\S]*TO service_role/i);
+});
