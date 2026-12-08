@@ -1,0 +1,31 @@
+Test Cases: Salary Visibility and HR Per-Right Permissions
+
+Salary Visibility
+TC-01: Salary visible to authorized user in list and profile - Open employee list or employee profile using an account with salary view right -> Salary values display clearly in the UI and matching salary data is returned without errors.
+TC-02: Salary visible in job history view for authorized user - Open job history records using an account with salary view right -> Salary figures and effective dates display clearly without console or server errors.
+TC-03: Salary masked or hidden in UI for unauthorized user - Open employee list, employee profile, or job history using an account without salary view right -> Salary amounts are hidden, masked, or omitted in the UI without layout breakage.
+TC-04: Salary data not leaked in UI or responses for unauthorized user - Inspect rendered view and response data when an unauthorized user loads employee or job history views -> Restricted salary values are not exposed in visible text or unauthorized responses.
+TC-05: Direct server request for salary data blocked - Send a direct request for salary or compensation details without salary view permission -> Server rejects the request with an unauthorized or forbidden response and does not return or modify salary data.
+TC-06: Own salary vs other employee salary visibility - Compare viewing own record against viewing another employee's record across roles/permissions -> Behavior matches defined visibility rules cleanly without leaking restricted compensation data.
+
+HR Per-Right Permissions - Department
+TC-07: Department view permitted vs denied - Test viewing departments with a permitted account versus an account lacking department view right -> Permitted account sees department records; unauthorized account is blocked in UI and on the server.
+TC-08: Department create, edit, and delete/status rights enforced - Test creating, editing, and changing status or deleting departments with and without corresponding department rights -> Permitted actions succeed and persist; unauthorized actions are hidden/disabled in UI and rejected by the server.
+
+HR Per-Right Permissions - Job
+TC-09: Job view permitted vs denied - Test viewing jobs with a permitted account versus an account lacking job view right -> Permitted account sees job records; unauthorized account is blocked in UI and on the server.
+TC-10: Job create, edit, and delete/status rights enforced - Test creating, editing, and changing status or deleting jobs with and without corresponding job rights -> Permitted actions succeed and persist; unauthorized actions are hidden/disabled in UI and rejected by the server.
+
+HR Per-Right Permissions - Employee
+TC-11: Employee view permitted vs denied - Test viewing employee list and details with a permitted account versus an account lacking employee view right -> Permitted account views employee records; unauthorized account is blocked in UI and on the server.
+TC-12: Employee add and edit rights enforced - Test adding and editing employees with and without employee add/edit rights -> Permitted actions save cleanly; unauthorized actions are hidden/disabled in UI and rejected by the server.
+TC-13: Employee status change and delete rights enforced - Test changing status or deleting employees with and without corresponding employee rights -> Permitted actions update as designed; unauthorized actions are blocked in UI and on the server.
+
+HR Per-Right Permissions - Job History and Compensation
+TC-14: Job history view permitted vs denied - Test viewing job history with a permitted account versus an account lacking job history view right -> Permitted account views history entries; unauthorized account is blocked in UI and on the server.
+TC-15: Job history and salary update rights enforced - Test adding or updating job history and salary with and without the required right -> Permitted updates save and record history; unauthorized updates are hidden/disabled in UI and rejected by the server.
+
+Cross-Layer Alignment and Edge Cases
+TC-16: Menu visibility matches HR rights - Check navigation menu items across accounts with different HR rights -> Only permitted HR menu items are shown and accessible.
+TC-17: Action buttons match HR rights - Check add, edit, delete, and compensation buttons across accounts with different HR rights -> Buttons are enabled only for permitted rights and hidden or disabled when not permitted.
+TC-18: Server blocks UI bypass and unapproved/inactive accounts - Attempt direct server calls or actions with a bypassed UI, missing right, or inactive/unapproved account -> Server rejects every unauthorized request without changing database records.
