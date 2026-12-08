@@ -1,0 +1,23 @@
+Velocity Update and Sprint 4 Risk Register: GROUP---BOLTES-5---2BSIT---2
+
+Overview
+- Sprint: Sprint 4 (Weeks 7–8 of the 8-week schedule)
+- Repository: GROUP---BOLTES-5---2BSIT---2
+- Target Branch: main
+- Focus: Velocity tracking, release readiness, and Sprint 4 risk management (Guide Module 6)
+
+Velocity Update
+- Planned Scope (Sprint 4): [Total story points, tasks, or items planned for Sprint 4]
+- Completed to Date (Sprint 4): [Completed and verified story points, tasks, or items]
+- Remaining Scope (Sprint 4): [Open or in-progress story points, tasks, or items]
+- Prior Sprint Velocity (Sprint 3): [Completed story points, tasks, or items from Sprint 3]
+- Forecast / Readiness Trend: [On track for release / At risk / Needs scope adjustment — brief note]
+- Notes: [Record any scope changes, late PR merges, or carryover items affecting Sprint 4 completion.]
+
+Sprint 4 Risk Register
+| Risk ID | Risk Description | Impact (High/Med/Low) | Likelihood (High/Med/Low) | Mitigation / Contingency Plan | Owner | Status |
+| --- | --- | --- | --- | --- | --- | --- |
+| R4-01 | Unresolved bugs, test failures, or usability issues delaying release sign-off | High | [High/Med/Low] | Prioritize fixes early in Week 7, re-run verification checks, and hold non-critical polish if needed | [Name] | Open / Mitigating / Closed |
+| R4-02 | Merge conflicts, branch drift, or late Pull Requests against main before deadline | High | [High/Med/Low] | Sync branches with main regularly, keep PRs scoped, and complete code/doc reviews early | [Name] | Open / Mitigating / Closed |
+| R4-03 | Incomplete Guide Module 6 documentation, review/retro notes, or final handover items | Medium | [High/Med/Low] | Draft review, retrospective, and handover notes in parallel with final verification and assign clear owners | [Name] | Open / Mitigating / Closed |
+| R4-04 | Teammate availability gaps or bottlenecks near the end of Week 8 | Medium | [High/Med/Low] | Cross-check task ownership mid-sprint, document clear steps/handoffs, and re-assign blocked items early | [Name] | Open / Mitigating / Closed |
