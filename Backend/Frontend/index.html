@@ -346,6 +346,42 @@
               <span id="job-page-label" aria-live="polite"></span>
               <button class="row-action" id="job-next-page" type="button">Next</button>
             </nav>
+            <div class="user-list-heading">
+              <h2 id="employee-list-heading">Employee List</h2>
+              <span id="employee-count" aria-live="polite"></span>
+            </div>
+            <div class="department-controls">
+              <label class="visually-hidden" for="employee-search">Search employees</label>
+              <input class="user-search" id="employee-search" type="search" maxlength="100"
+                placeholder="Search by employee number or name...">
+              <label class="visually-hidden" for="employee-status-filter">Filter employees by status</label>
+              <select class="customer-filter" id="employee-status-filter">
+                <option value="all">All employees</option>
+                <option value="active">Active</option>
+                <option value="separated">Separated</option>
+              </select>
+            </div>
+            <p class="form-message" id="employees-message" role="status" aria-live="polite" hidden></p>
+            <div class="table-scroll">
+              <table class="user-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Employee no.</th>
+                    <th scope="col">Employee name</th>
+                    <th scope="col">Hire date</th>
+                    <th scope="col">Separation date</th>
+                    <th scope="col">Status</th>
+                  </tr>
+                </thead>
+                <tbody id="employees-table-body"></tbody>
+              </table>
+              <p class="empty-users" id="empty-employees" hidden>No employees found. Try changing your search or filter.</p>
+            </div>
+            <nav class="customer-pagination" id="employee-pagination" aria-label="Employee list pages" hidden>
+              <button class="row-action" id="employee-previous-page" type="button">Previous</button>
+              <span id="employee-page-label" aria-live="polite"></span>
+              <button class="row-action" id="employee-next-page" type="button">Next</button>
+            </nav>
           </section>
 
           <section class="app-view" id="sales-view" aria-labelledby="sales-title" hidden>

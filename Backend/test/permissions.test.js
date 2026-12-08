@@ -68,6 +68,22 @@ const jobRecords = [
     { jobcode: 'OLD', jobdesc: 'Retired Job', is_deleted: true }
 ];
 const jobHistoryRefs = new Set(['PRES']);
+const employeeRecords = [
+    { empno: '00001', firstname: 'John', lastname: 'Smith', gender: 'M', birthdate: '1985-02-20', hiredate: '2010-05-11', sepdate: null, is_deleted: false },
+    { empno: '00003', firstname: 'Jane', lastname: 'Smith', gender: 'F', birthdate: '1990-05-16', hiredate: '2010-05-11', sepdate: null, is_deleted: false },
+    { empno: '00015', firstname: 'Maggie', lastname: 'Zulueta', gender: 'F', birthdate: '1990-08-03', hiredate: '2010-07-05', sepdate: '2011-03-30', is_deleted: false },
+    { empno: '00017', firstname: 'Nelia', lastname: 'Celestino', gender: 'F', birthdate: '1984-10-24', hiredate: '2010-07-05', sepdate: null, is_deleted: true },
+    ...Array.from({ length: 24 }, (_, index) => ({
+        empno: String(index + 100).padStart(5, '0'),
+        firstname: `Employee ${index + 1}`,
+        lastname: 'Test',
+        gender: 'M',
+        birthdate: null,
+        hiredate: '2020-01-01',
+        sepdate: null,
+        is_deleted: false
+    }))
+];
 const priceHistoryRecords = [
     { prodcode: 'AD0001', effdate: '2020-01-01', unitprice: 100, is_deleted: false },
     { prodcode: 'AD0001', effdate: '2021-01-01', unitprice: 125.5, is_deleted: false },
@@ -454,6 +470,40 @@ require.cache[require.resolve('../src/config/supabaseAdmin')] = {
                                     .sort((left, right) => {
                                         const result = String(left[orderField]).localeCompare(String(right[orderField]));
                                         return ascending ? result : -result;
+                                    })
+                                    .slice(start, end + 1);
+                                return { data: structuredClone(rows), error: null };
+                            }
+                        };
+                        return query;
+                    }
+                };
+            }
+            if (table === 'employee') {
+                return {
+                    select: () => {
+                        const filters = {};
+                        const orders = [];
+                        const query = {
+                            eq: (field, value) => { filters[field] = value; return query; },
+                            order: (field, options = {}) => {
+                                orders.push({ field, ascending: options.ascending !== false });
+                                return query;
+                            },
+                            range: async (start, end) => {
+                                const rows = employeeRecords
+                                    .filter((employee) =>
+                                        Object.entries(filters).every(([field, value]) => employee[field] === value)
+                                    )
+                                    .sort((left, right) => {
+                                        for (const order of orders) {
+                                            const result = String(left[order.field] || '')
+                                                .localeCompare(String(right[order.field] || ''));
+                                            if (result !== 0) {
+                                                return order.ascending ? result : -result;
+                                            }
+                                        }
+                                        return 0;
                                     })
                                     .slice(start, end + 1);
                                 return { data: structuredClone(rows), error: null };
@@ -853,6 +903,47 @@ test('job list and CRUD require individual HR rights and archive without losing 
         assert.equal(activeAfterRestore.body.jobs.some((job) => job.code === 'T01'), true);
     } finally {
         jobRecords.splice(0, jobRecords.length, ...originalJobs);
+        users.get('user').app_metadata.permissions = rights();
+    }
+});
+
+test('employee directory requires HR view permission and supports search, status filters, and pagination', async () => {
+    try {
+        users.get('user').app_metadata.permissions = rights();
+        assert.equal((await request('/api/employees', 'user')).status, 403);
+
+        users.get('user').app_metadata.permissions = rights({ hr: ['view'] });
+        const searchResult = await request('/api/employees?search=smith&status=active', 'user');
+        assert.equal(searchResult.status, 200);
+        assert.equal(searchResult.body.total, 2);
+        assert.deepEqual(searchResult.body.employees.map((employee) => employee.fullName), ['Jane Smith', 'John Smith']);
+        assert.equal(searchResult.body.employees[0].birthdate, undefined);
+        assert.equal(searchResult.body.employees[0].gender, undefined);
+
+        const separated = await request('/api/employees?search=00015&status=separated', 'user');
+        assert.equal(separated.status, 200);
+        assert.deepEqual(separated.body.employees[0], {
+            employeeNo: '00015',
+            fullName: 'Maggie Zulueta',
+            hireDate: '2010-07-05',
+            separationDate: '2011-03-30',
+            status: 'Separated'
+        });
+        assert.equal((await request('/api/employees?status=unknown', 'user')).status, 400);
+        assert.equal((await request('/api/employees?page=0', 'user')).status, 400);
+        assert.equal((await request(`/api/employees?search=${'x'.repeat(101)}`, 'user')).status, 400);
+        assert.equal((await request('/api/employees', 'pending')).status, 403);
+
+        const secondPage = await request('/api/employees?page=2', 'user');
+        assert.equal(secondPage.status, 200);
+        assert.equal(secondPage.body.total, 27);
+        assert.equal(secondPage.body.page, 2);
+        assert.equal(secondPage.body.employees.length, 2);
+        const active = await request('/api/employees?status=active', 'user');
+        assert.equal(active.body.total, 26);
+        const activeIds = active.body.employees.map((employee) => employee.employeeNo);
+        assert.equal(activeIds.includes('00017'), false);
+    } finally {
         users.get('user').app_metadata.permissions = rights();
     }
 });

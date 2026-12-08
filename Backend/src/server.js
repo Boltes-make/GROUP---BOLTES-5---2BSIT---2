@@ -477,6 +477,20 @@ function jobResponse(job) {
     return { code: job.jobcode, description: job.jobdesc || '' };
 }
 
+function employeeResponse(employee) {
+    const fullName = [employee.firstname, employee.lastname]
+        .filter((name) => typeof name === 'string' && name.trim())
+        .map((name) => name.trim())
+        .join(' ');
+    return {
+        employeeNo: employee.empno,
+        fullName,
+        hireDate: employee.hiredate,
+        separationDate: employee.sepdate,
+        status: employee.sepdate === null ? 'Active' : 'Separated'
+    };
+}
+
 app.get('/api/departments', requireHRPermission('view'), async (req, res) => {
     const searchParam = req.query.search;
     const pageParam = req.query.page;
@@ -863,6 +877,77 @@ app.post('/api/jobs/:code/restore', requireHRPermission('delete', 'jobs'), async
     } catch (error) {
         console.error('JOB RESTORE ERROR:', error.message);
         return res.status(503).json({ success: false, message: 'Could not restore the job. Please try again.' });
+    }
+});
+
+app.get('/api/employees', requireHRPermission('view', 'employees'), async (req, res) => {
+    const searchParam = req.query.search;
+    const statusParam = req.query.status;
+    const pageParam = req.query.page;
+    if ((searchParam !== undefined && typeof searchParam !== 'string') ||
+        (statusParam !== undefined && typeof statusParam !== 'string') ||
+        (pageParam !== undefined && typeof pageParam !== 'string')) {
+        return res.status(400).json({ success: false, message: 'Provide a valid employee search, status, and page.' });
+    }
+
+    const search = (searchParam || '').trim().toLowerCase();
+    const status = statusParam || 'all';
+    const page = pageParam === undefined ? 1 : Number(pageParam);
+    const pageSize = 25;
+    if (search.length > 100 || !['all', 'active', 'separated'].includes(status) ||
+        !Number.isSafeInteger(page) || page < 1 || page > 1000000) {
+        return res.status(400).json({ success: false, message: 'Provide a valid employee search, status, and page.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const allEmployees = [];
+        for (let offset = 0; ; offset += productFetchPageSize) {
+            const { data, error } = await adminClient
+                .from('employee')
+                .select('empno,firstname,lastname,hiredate,sepdate,is_deleted')
+                .eq('is_deleted', false)
+                .order('lastname', { ascending: true })
+                .order('firstname', { ascending: true })
+                .order('empno', { ascending: true })
+                .range(offset, offset + productFetchPageSize - 1);
+            if (error) {
+                console.error('EMPLOYEE LIST ERROR:', error.message);
+                return res.status(503).json({ success: false, message: 'Could not load employees. Please try again.' });
+            }
+            if (!Array.isArray(data) || data.some((employee) =>
+                typeof employee.empno !== 'string' ||
+                (employee.firstname !== null && typeof employee.firstname !== 'string') ||
+                (employee.lastname !== null && typeof employee.lastname !== 'string') ||
+                (employee.hiredate !== null && typeof employee.hiredate !== 'string') ||
+                (employee.sepdate !== null && typeof employee.sepdate !== 'string'))) {
+                console.error('EMPLOYEE LIST ERROR: Employee query returned an invalid response.');
+                return res.status(503).json({ success: false, message: 'Could not load employees. Please try again.' });
+            }
+
+            allEmployees.push(...data);
+            if (data.length < productFetchPageSize) {
+                break;
+            }
+        }
+
+        const matches = allEmployees.filter((employee) => {
+            const separated = employee.sepdate !== null;
+            const matchesStatus = status === 'all' || (status === 'separated' ? separated : !separated);
+            const searchable = `${employee.empno} ${employee.firstname || ''} ${employee.lastname || ''}`.toLowerCase();
+            return matchesStatus && (!search || searchable.includes(search));
+        });
+        const offset = (page - 1) * pageSize;
+        return res.json({
+            success: true,
+            employees: matches.slice(offset, offset + pageSize).map(employeeResponse),
+            total: matches.length,
+            page,
+            pageSize
+        });
+    } catch (error) {
+        console.error('EMPLOYEE LIST ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not load employees. Please try again.' });
     }
 });
 
