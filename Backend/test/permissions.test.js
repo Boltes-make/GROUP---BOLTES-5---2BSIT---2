@@ -72,6 +72,15 @@ const jobHistoryRecords = [
     { empno: '00001', jobcode: 'HRS', effdate: '2010-05-11', salary: 48000, deptcode: 'HRD', is_deleted: false },
     { empno: '00001', jobcode: 'PRES', effdate: '2011-01-01', salary: 60000, deptcode: 'OLD', is_deleted: true }
 ];
+const legacyCustomerRecords = [
+    { custno: 'C0001', custname: 'Ada Customer', is_deleted: false },
+    { custno: 'C0002', custname: 'Archived Customer', is_deleted: true }
+];
+const saleRecords = [
+    { transno: 'TR000001', salesdate: '2026-01-01', custno: 'C0001', empno: '00001', is_deleted: false },
+    { transno: 'TR000002', salesdate: '2026-01-02', custno: 'C0001', empno: '00003', is_deleted: false }
+];
+let nextSalesNumber = 2;
 const employeeRecords = [
     { empno: '00001', firstname: 'John', lastname: 'Smith', gender: 'M', birthdate: '1985-02-20', hiredate: '2010-05-11', sepdate: null, is_deleted: false },
     { empno: '00003', firstname: 'Jane', lastname: 'Smith', gender: 'F', birthdate: '1990-05-16', hiredate: '2010-05-11', sepdate: null, is_deleted: false },
@@ -254,6 +263,92 @@ require.cache[require.resolve('../src/config/supabaseAdmin')] = {
                     .slice(args.p_offset, args.p_offset + args.p_limit)
                     .map((customer) => ({ ...customer, total_count: matches.length }));
                 return { data: rows, error: null };
+            }
+            if (name === 'search_sales') {
+                const search = args.p_search.toLowerCase();
+                const matches = saleRecords.filter((sale) => {
+                    if (sale.is_deleted) return false;
+                    const customer = legacyCustomerRecords.find((entry) => entry.custno === sale.custno);
+                    const employee = employeeRecords.find((entry) => entry.empno === sale.empno);
+                    const searchable = [
+                        sale.transno,
+                        sale.salesdate,
+                        sale.custno,
+                        customer?.custname || sale.custno,
+                        sale.empno,
+                        `${employee?.firstname || ''} ${employee?.lastname || ''}`
+                    ];
+                    return searchable.some((value) => value.toLowerCase().includes(search));
+                });
+                const rows = matches
+                    .sort((left, right) =>
+                        right.salesdate.localeCompare(left.salesdate) || right.transno.localeCompare(left.transno)
+                    )
+                    .slice(args.p_offset, args.p_offset + args.p_limit)
+                    .map((sale) => {
+                        const customer = legacyCustomerRecords.find((entry) => entry.custno === sale.custno);
+                        const employee = employeeRecords.find((entry) => entry.empno === sale.empno);
+                        return {
+                            transaction_no: sale.transno,
+                            sale_date: sale.salesdate,
+                            customer_no: sale.custno,
+                            customer_name: customer?.custname || sale.custno,
+                            salesperson_no: sale.empno,
+                            salesperson_name: employee
+                                ? `${employee.firstname} ${employee.lastname}`.trim()
+                                : sale.empno,
+                            total_count: matches.length
+                        };
+                    });
+                return { data: rows, error: null };
+            }
+            if (name === 'get_sales_header_options') {
+                return {
+                    data: {
+                        customers: legacyCustomerRecords
+                            .filter((customer) => !customer.is_deleted)
+                            .map((customer) => ({ customerNo: customer.custno, name: customer.custname })),
+                        salespeople: employeeRecords
+                            .filter((employee) => !employee.is_deleted && !employee.sepdate)
+                            .map((employee) => ({
+                                employeeNo: employee.empno,
+                                name: `${employee.firstname} ${employee.lastname}`.trim()
+                            }))
+                    },
+                    error: null
+                };
+            }
+            if (name === 'create_sale_header') {
+                const customer = legacyCustomerRecords.find((entry) =>
+                    entry.custno === args.p_customer_no && !entry.is_deleted
+                );
+                if (!customer) {
+                    return { data: null, error: Object.assign(new Error('Select an active customer.'), { code: 'P0001' }) };
+                }
+                const employee = employeeRecords.find((entry) =>
+                    entry.empno === args.p_salesperson_no && !entry.is_deleted && !entry.sepdate
+                );
+                if (!employee) {
+                    return { data: null, error: Object.assign(new Error('Select an active salesperson.'), { code: 'P0001' }) };
+                }
+                nextSalesNumber += 1;
+                const sale = {
+                    transno: `TR${String(nextSalesNumber).padStart(6, '0')}`,
+                    salesdate: args.p_sales_date,
+                    custno: args.p_customer_no,
+                    empno: args.p_salesperson_no,
+                    is_deleted: false
+                };
+                saleRecords.push(sale);
+                return {
+                    data: [{
+                        transno: sale.transno,
+                        salesdate: sale.salesdate,
+                        custno: sale.custno,
+                        empno: sale.empno
+                    }],
+                    error: null
+                };
             }
             return { data: null, error: new Error('Unknown RPC') };
         },
@@ -1375,6 +1470,68 @@ test('customer list requires view permission and supports search, status filters
     assert.equal(pageResult.body.total, 27);
 
     assert.equal((await request('/api/customers?status=unknown', 'user')).status, 400);
+});
+
+test('sales list requires view permission, searches sale headers, and validates pagination', async () => {
+    users.get('user').app_metadata.permissions = rights();
+    assert.equal((await request('/api/sales', 'user')).status, 403);
+
+    users.get('user').app_metadata.permissions = rights({ sales: ['view'] });
+    const result = await request('/api/sales?search=ada', 'user');
+    assert.equal(result.status, 200);
+    assert.equal(result.body.total, 2);
+    assert.equal(result.body.sales[0].transactionNo, 'TR000002');
+    assert.equal(result.body.sales[0].customerName, 'Ada Customer');
+    const salespersonSearch = await request('/api/sales?search=00003', 'user');
+    assert.equal(salespersonSearch.status, 200);
+    assert.equal(salespersonSearch.body.total, 1);
+    assert.equal(salespersonSearch.body.sales[0].salespersonNo, '00003');
+    assert.equal((await request('/api/sales?page=0', 'user')).status, 400);
+    assert.equal((await request('/api/sales?page=1&page=2', 'user')).status, 400);
+    assert.equal((await request('/api/sales', 'admin')).status, 200);
+});
+
+test('sale header options and creation require sales.create and assign transaction numbers', async () => {
+    const previousSales = saleRecords.length;
+    const previousSequence = nextSalesNumber;
+    try {
+        users.get('user').app_metadata.permissions = rights({ sales: ['view'] });
+        assert.equal((await request('/api/sales/options', 'user')).status, 403);
+        assert.equal((await request('/api/sales', 'user', {
+            method: 'POST',
+            body: { saleDate: '2026-12-09', customerNo: 'C0001', salespersonNo: '00001' }
+        })).status, 403);
+
+        users.get('user').app_metadata.permissions = rights({ sales: ['create'] });
+        const options = await request('/api/sales/options', 'user');
+        assert.equal(options.status, 200);
+        assert.deepEqual(options.body.customers, [{ customerNo: 'C0001', name: 'Ada Customer' }]);
+        assert.equal(options.body.salespeople.some((person) => person.employeeNo === '00015'), false);
+        assert.equal(options.body.salespeople.some((person) => person.employeeNo === '00017'), false);
+
+        const invalidDate = await request('/api/sales', 'user', {
+            method: 'POST',
+            body: { saleDate: '2026-02-30', customerNo: 'C0001', salespersonNo: '00001' }
+        });
+        assert.equal(invalidDate.status, 400);
+        const archivedCustomer = await request('/api/sales', 'user', {
+            method: 'POST',
+            body: { saleDate: '2026-12-09', customerNo: 'C0002', salespersonNo: '00001' }
+        });
+        assert.equal(archivedCustomer.status, 400);
+
+        const created = await request('/api/sales', 'user', {
+            method: 'POST',
+            body: { saleDate: '2026-12-09', customerNo: 'C0001', salespersonNo: '00001' }
+        });
+        assert.equal(created.status, 201);
+        assert.equal(created.body.sale.transactionNo, 'TR000003');
+        assert.equal(saleRecords.length, previousSales + 1);
+    } finally {
+        saleRecords.splice(previousSales);
+        nextSalesNumber = previousSequence;
+        users.get('user').app_metadata.permissions = rights();
+    }
 });
 
 test('product list requires product.view and supports search, unit, status, and deleted-record filters', async () => {

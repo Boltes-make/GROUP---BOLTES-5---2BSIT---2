@@ -20,6 +20,7 @@ const userFormMessage = document.querySelector('#user-form-message');
 const rightsMessage = document.querySelector('#rights-message');
 const customersMessage = document.querySelector('#customers-message');
 const productsMessage = document.querySelector('#products-message');
+const salesMessage = document.querySelector('#sales-message');
 const departmentsMessage = document.querySelector('#departments-message');
 const jobsMessage = document.querySelector('#jobs-message');
 const employeesMessage = document.querySelector('#employees-message');
@@ -41,6 +42,9 @@ const productViewFilter = document.querySelector('#product-view-filter');
 const customerDialog = document.querySelector('#customer-dialog');
 const customerForm = document.querySelector('#customer-form');
 const customerFormMessage = document.querySelector('#customer-form-message');
+const saleDialog = document.querySelector('#sale-dialog');
+const saleForm = document.querySelector('#sale-form');
+const saleFormMessage = document.querySelector('#sale-form-message');
 const productDialog = document.querySelector('#product-dialog');
 const productForm = document.querySelector('#product-form');
 const productFormMessage = document.querySelector('#product-form-message');
@@ -63,6 +67,7 @@ const logoutButton = document.querySelector('#logout-button');
 const saveUserButton = document.querySelector('#save-user-button');
 const saveCustomerButton = document.querySelector('#save-customer-button');
 const saveProductButton = document.querySelector('#save-product-button');
+const saveSaleButton = document.querySelector('#save-sale-button');
 const saveDepartmentButton = document.querySelector('#save-department-button');
 const saveJobButton = document.querySelector('#save-job-button');
 const saveEmployeeButton = document.querySelector('#save-employee-button');
@@ -86,6 +91,7 @@ let currentUser = null;
 let users = [];
 let customers = [];
 let products = [];
+let sales = [];
 let departments = [];
 let jobs = [];
 let employees = [];
@@ -100,6 +106,8 @@ let customerPage = 1;
 const customerPageSize = 25;
 let productPage = 1;
 const productPageSize = 25;
+let salesPage = 1;
+const salesPageSize = 25;
 let departmentPage = 1;
 const departmentPageSize = 25;
 let jobPage = 1;
@@ -110,6 +118,9 @@ let customerSearchTimer = null;
 let customerRequestId = 0;
 let productSearchTimer = null;
 let productRequestId = 0;
+let salesSearchTimer = null;
+let salesRequestId = 0;
+let saleOptionsRequestId = 0;
 let departmentSearchTimer = null;
 let departmentRequestId = 0;
 let jobSearchTimer = null;
@@ -206,6 +217,32 @@ appPanel.addEventListener('click', async (event) => {
 document.querySelector('#add-user-button').addEventListener('click', () => openUserEditor());
 document.querySelector('#cancel-user-button').addEventListener('click', closeUserEditor);
 document.querySelector('#cancel-rights-button').addEventListener('click', () => rightsDialog.close());
+document.querySelector('#add-sale-button').addEventListener('click', () => {
+  void openSaleEditor();
+});
+document.querySelector('#cancel-sale-button').addEventListener('click', closeSaleEditor);
+saleDialog.addEventListener('close', () => {
+  saleOptionsRequestId += 1;
+  saleForm.reset();
+  clearMessage(saleFormMessage);
+});
+document.querySelector('#sales-search').addEventListener('input', () => {
+  clearTimeout(salesSearchTimer);
+  salesSearchTimer = setTimeout(() => {
+    salesPage = 1;
+    loadSales();
+  }, 250);
+});
+document.querySelector('#sales-previous-page').addEventListener('click', () => {
+  if (salesPage > 1) {
+    salesPage -= 1;
+    loadSales();
+  }
+});
+document.querySelector('#sales-next-page').addEventListener('click', () => {
+  salesPage += 1;
+  loadSales();
+});
 document.querySelector('#user-search').addEventListener('input', renderUsers);
 document.querySelector('#customer-search').addEventListener('input', () => {
   clearTimeout(customerSearchTimer);
@@ -1331,6 +1368,13 @@ function showAuthForms() {
   productRequestId += 1;
   document.querySelector('#products-table-body').replaceChildren();
   document.querySelector('#product-count').textContent = '';
+  clearTimeout(salesSearchTimer);
+  sales = [];
+  salesPage = 1;
+  salesRequestId += 1;
+  document.querySelector('#sales-table-body').replaceChildren();
+  document.querySelector('#sales-count').textContent = '';
+  closeSaleEditor();
   clearTimeout(departmentSearchTimer);
   departments = [];
   departmentPage = 1;
@@ -1398,6 +1442,10 @@ async function setAppView(viewName) {
   if (viewName === 'product') {
     productPage = 1;
     loadProducts();
+  }
+  if (viewName === 'sales') {
+    salesPage = 1;
+    loadSales();
   }
   if (viewName === 'hr') {
     departmentPage = 1;
@@ -1614,6 +1662,35 @@ async function loadProducts() {
   }
 }
 
+async function loadSales() {
+  const requestId = ++salesRequestId;
+  clearMessage(salesMessage);
+  document.querySelector('#sales-count').textContent = 'Loading...';
+
+  const params = new URLSearchParams({
+    page: String(salesPage),
+    search: document.querySelector('#sales-search').value.trim()
+  });
+
+  try {
+    const result = await apiRequest(`/api/sales?${params}`, {
+      accessToken: readSession()?.accessToken
+    });
+    if (requestId !== salesRequestId) {
+      return;
+    }
+    sales = result.sales;
+    renderSales(result.total);
+  } catch (error) {
+    if (requestId !== salesRequestId) {
+      return;
+    }
+    sales = [];
+    renderSales(0);
+    showMessage(salesMessage, 'error', error.message);
+  }
+}
+
 function updateProductFilterOptions(selector, values, allLabel, formatValue = (value) => value) {
   const filter = document.querySelector(selector);
   const selectedValue = filter.value;
@@ -1718,6 +1795,30 @@ function renderProducts(total) {
   document.querySelector('#product-previous-page').disabled = productPage <= 1;
   document.querySelector('#product-next-page').disabled = productPage >= pageCount;
   document.querySelector('#product-page-label').textContent = `Page ${productPage} of ${pageCount}`;
+}
+
+function renderSales(total) {
+  const tableBody = document.querySelector('#sales-table-body');
+  tableBody.replaceChildren();
+
+  sales.forEach((sale) => {
+    const row = document.createElement('tr');
+    appendTextCell(row, sale.transactionNo);
+    appendTextCell(row, sale.saleDate || '—');
+    appendTextCell(row, `${sale.customerName} (${sale.customerNo})`);
+    appendTextCell(row, `${sale.salespersonName} (${sale.salespersonNo})`);
+    tableBody.append(row);
+  });
+
+  document.querySelector('#add-sale-button').hidden = !canManageSales('create');
+  const pageCount = Math.max(1, Math.ceil(total / salesPageSize));
+  document.querySelector('#sales-count').textContent =
+    `${total} ${total === 1 ? 'sale' : 'sales'}`;
+  document.querySelector('#empty-sales').hidden = sales.length !== 0;
+  document.querySelector('#sales-pagination').hidden = total <= salesPageSize;
+  document.querySelector('#sales-previous-page').disabled = salesPage <= 1;
+  document.querySelector('#sales-next-page').disabled = salesPage >= pageCount;
+  document.querySelector('#sales-page-label').textContent = `Page ${salesPage} of ${pageCount}`;
 }
 
 function renderDepartments(total) {
@@ -2018,6 +2119,12 @@ function canManageProduct(action) {
   return currentUser?.role === 'Admin' ||
     currentUser?.role === 'Superadmin' ||
     hasModuleRight(currentUser, 'product', action);
+}
+
+function canManageSales(action) {
+  return currentUser?.role === 'Admin' ||
+    currentUser?.role === 'Superadmin' ||
+    hasModuleRight(currentUser, 'sales', action);
 }
 
 function canManageHR(action) {
@@ -2493,6 +2600,100 @@ function closeCustomerEditor() {
   customerForm.dataset.customerId = '';
   clearMessage(customerFormMessage);
 }
+
+async function openSaleEditor() {
+  if (saleDialog.open) {
+    return;
+  }
+
+  const requestId = ++saleOptionsRequestId;
+  saleForm.reset();
+  clearMessage(saleFormMessage);
+  const date = new Date();
+  document.querySelector('#sale-form-date').value =
+    `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  const customerSelect = document.querySelector('#sale-form-customer');
+  const salespersonSelect = document.querySelector('#sale-form-salesperson');
+  customerSelect.replaceChildren(new Option('Select a customer', ''));
+  salespersonSelect.replaceChildren(new Option('Select a salesperson', ''));
+  saleDialog.showModal();
+  setButtonBusy(saveSaleButton, true, 'Loading options...');
+
+  try {
+    const result = await apiRequest('/api/sales/options', {
+      accessToken: readSession()?.accessToken
+    });
+    if (requestId !== saleOptionsRequestId || !saleDialog.open) {
+      return;
+    }
+
+    result.customers.forEach((customer) => {
+      const option = new Option(`${customer.name} (${customer.customerNo})`, customer.customerNo);
+      customerSelect.append(option);
+    });
+    result.salespeople.forEach((salesperson) => {
+      const option = new Option(
+        `${salesperson.name} (${salesperson.employeeNo})`,
+        salesperson.employeeNo
+      );
+      salespersonSelect.append(option);
+    });
+    if (!result.customers.length || !result.salespeople.length) {
+      showMessage(
+        saleFormMessage,
+        'error',
+        'An active customer and salesperson are required before you can create a sale.'
+      );
+    }
+  } catch (error) {
+    if (requestId === saleOptionsRequestId && saleDialog.open) {
+      showMessage(saleFormMessage, 'error', error.message);
+    }
+  } finally {
+    if (requestId === saleOptionsRequestId) {
+      setButtonBusy(saveSaleButton, false, 'Create Sale');
+    }
+  }
+}
+
+function closeSaleEditor() {
+  if (saleDialog.open) {
+    saleDialog.close();
+  }
+  saleForm.reset();
+  clearMessage(saleFormMessage);
+  setButtonBusy(saveSaleButton, false, 'Create Sale');
+}
+
+saleForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  clearMessage(saleFormMessage);
+  const formData = new FormData(saleForm);
+  const body = {
+    saleDate: formData.get('saleDate'),
+    customerNo: formData.get('customerNo'),
+    salespersonNo: formData.get('salespersonNo')
+  };
+  setButtonBusy(saveSaleButton, true, 'Creating sale...');
+
+  try {
+    const result = await apiRequest('/api/sales', {
+      method: 'POST',
+      accessToken: readSession()?.accessToken,
+      body
+    });
+    closeSaleEditor();
+    salesPage = 1;
+    await loadSales();
+    if (!salesMessage.classList.contains('error')) {
+      showMessage(salesMessage, 'success', `Sale ${result.sale.transactionNo} created.`);
+    }
+  } catch (error) {
+    showMessage(saleFormMessage, 'error', error.message);
+  } finally {
+    setButtonBusy(saveSaleButton, false, 'Create Sale');
+  }
+});
 
 function openDepartmentEditor(department = null) {
   departmentForm.reset();
