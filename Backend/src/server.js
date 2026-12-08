@@ -568,6 +568,52 @@ app.get('/api/products', async (req, res) => {
             .filter(Boolean))]
             .sort((left, right) => left.localeCompare(right));
         const pageProducts = matches.slice((page - 1) * productPageSize, page * productPageSize);
+        const currentPriceByCode = new Map();
+        let unresolvedProductCodes = deletedOnly ? [] : pageProducts.map((product) => product.prodcode);
+        const today = new Date().toISOString().slice(0, 10);
+        while (unresolvedProductCodes.length) {
+            const { data, error } = await adminClient
+                .from('pricehist')
+                .select('prodcode,effdate,unitprice')
+                .in('prodcode', unresolvedProductCodes)
+                .eq('is_deleted', false)
+                .lte('effdate', today)
+                .order('effdate', { ascending: false })
+                .order('prodcode', { ascending: true })
+                .range(0, priceHistoryFetchPageSize - 1);
+            if (error) {
+                console.error('CURRENT PRODUCT PRICE ERROR:', error.message);
+                return res.status(503).json({ success: false, message: 'Could not load current product prices. Please try again.' });
+            }
+            if (!Array.isArray(data)) {
+                console.error('CURRENT PRODUCT PRICE ERROR: Price query returned an invalid response.');
+                return res.status(503).json({ success: false, message: 'Could not load current product prices. Please try again.' });
+            }
+
+            const requestedProductCodes = new Set(unresolvedProductCodes);
+            for (const price of data) {
+                if (!requestedProductCodes.has(price.prodcode)) {
+                    console.error('CURRENT PRODUCT PRICE ERROR: Price query returned an invalid product code.');
+                    return res.status(503).json({ success: false, message: 'Could not load current product prices. Please try again.' });
+                }
+                if (currentPriceByCode.has(price.prodcode)) {
+                    continue;
+                }
+                const unitPrice = Number(price.unitprice);
+                if (!price.effdate || !Number.isFinite(unitPrice) || unitPrice <= 0) {
+                    console.error('CURRENT PRODUCT PRICE ERROR: Price query returned an invalid price record.');
+                    return res.status(503).json({ success: false, message: 'Could not load current product prices. Please try again.' });
+                }
+                currentPriceByCode.set(price.prodcode, {
+                    effectiveDate: price.effdate,
+                    unitPrice
+                });
+            }
+            if (data.length < priceHistoryFetchPageSize) {
+                break;
+            }
+            unresolvedProductCodes = unresolvedProductCodes.filter((code) => !currentPriceByCode.has(code));
+        }
 
         return res.json({
             success: true,
@@ -575,7 +621,9 @@ app.get('/api/products', async (req, res) => {
                 code: product.prodcode,
                 description: product.description,
                 unit: product.unit,
-                status: product.status
+                status: product.status,
+                currentPrice: currentPriceByCode.get(product.prodcode)?.unitPrice ?? null,
+                currentPriceEffectiveDate: currentPriceByCode.get(product.prodcode)?.effectiveDate ?? null
             })),
             units,
             statuses,

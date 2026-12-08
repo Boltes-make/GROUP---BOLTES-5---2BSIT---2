@@ -1064,6 +1064,13 @@ function renderProducts(total) {
     appendTextCell(row, product.code || '—');
     appendTextCell(row, product.description || '—');
     appendTextCell(row, product.unit ? product.unit.toUpperCase() : '—');
+    const currentPriceCell = document.createElement('td');
+    currentPriceCell.className = 'product-current-price';
+    currentPriceCell.textContent = formatUnitPrice(product.currentPrice);
+    if (product.currentPriceEffectiveDate) {
+      currentPriceCell.title = `Effective ${product.currentPriceEffectiveDate}`;
+    }
+    row.append(currentPriceCell);
 
     const statusCell = document.createElement('td');
     const status = document.createElement('span');
@@ -1633,6 +1640,11 @@ function appendTextCell(row, value) {
   const cell = document.createElement('td');
   cell.textContent = value;
   row.append(cell);
+}
+
+function formatUnitPrice(value) {
+  const price = Number(value);
+  return Number.isFinite(price) && price > 0 ? `PHP ${price.toFixed(2)}` : 'Not set';
 }
 
 function createUserAction(label, action, user, disabled = false) {
