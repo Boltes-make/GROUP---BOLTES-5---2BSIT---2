@@ -26,6 +26,10 @@ const employeesMessage = document.querySelector('#employees-message');
 const employeeDialog = document.querySelector('#employee-dialog');
 const employeeForm = document.querySelector('#employee-form');
 const employeeFormMessage = document.querySelector('#employee-form-message');
+const employeeJobHistoryDialog = document.querySelector('#employee-job-history-dialog');
+const employeeJobHistoryMessage = document.querySelector('#employee-job-history-message');
+const jobHistoryForm = document.querySelector('#job-history-form');
+const jobHistoryFormMessage = document.querySelector('#job-history-form-message');
 const departmentViewFilter = document.querySelector('#department-view-filter');
 const jobViewFilter = document.querySelector('#job-view-filter');
 const employeeStatusFilter = document.querySelector('#employee-status-filter');
@@ -60,6 +64,7 @@ const saveProductButton = document.querySelector('#save-product-button');
 const saveDepartmentButton = document.querySelector('#save-department-button');
 const saveJobButton = document.querySelector('#save-job-button');
 const saveEmployeeButton = document.querySelector('#save-employee-button');
+const saveJobHistoryButton = document.querySelector('#save-job-history-button');
 const savePriceButton = document.querySelector('#save-price-button');
 const storageKey = 'hope-community-session';
 const moduleDefinitions = [
@@ -80,6 +85,10 @@ let products = [];
 let departments = [];
 let jobs = [];
 let employees = [];
+let employeeJobHistory = [];
+let employeeJobHistoryJobs = [];
+let employeeJobHistoryDepartments = [];
+let selectedHistoryEmployee = null;
 let priceHistory = [];
 let selectedPriceProduct = null;
 let customerPage = 1;
@@ -102,6 +111,7 @@ let jobSearchTimer = null;
 let jobRequestId = 0;
 let employeeSearchTimer = null;
 let employeeRequestId = 0;
+let employeeJobHistoryRequestId = 0;
 let priceHistoryRequestId = 0;
 let sessionRefreshPromise = null;
 let pendingResetEmail = '';
@@ -379,6 +389,10 @@ document.querySelector('#employees-table-body').addEventListener('click', async 
     return;
   }
   const action = button.dataset.employeeAction;
+  if (action === 'history') {
+    openEmployeeJobHistory(employee);
+    return;
+  }
   if (action === 'edit') {
     try {
       const result = await apiRequest(`/api/employees/${encodeURIComponent(employee.employeeNo)}`, {
@@ -523,6 +537,96 @@ employeeForm.addEventListener('submit', async (event) => {
     showMessage(employeeFormMessage, 'error', error.message);
   } finally {
     setButtonBusy(saveEmployeeButton, false, isEditing ? 'Save Changes' : 'Add Employee');
+  }
+});
+document.querySelector('#add-job-history-button').addEventListener('click', () => openJobHistoryEditor());
+document.querySelector('#cancel-job-history-button').addEventListener('click', closeJobHistoryEditor);
+document.querySelector('#close-employee-job-history-button').addEventListener('click', () => {
+  employeeJobHistoryDialog.close();
+});
+employeeJobHistoryDialog.addEventListener('close', () => {
+  employeeJobHistoryRequestId += 1;
+  selectedHistoryEmployee = null;
+  employeeJobHistory = [];
+  employeeJobHistoryJobs = [];
+  employeeJobHistoryDepartments = [];
+  closeJobHistoryEditor();
+  document.querySelector('#employee-job-history-count').textContent = '';
+  document.querySelector('#employee-job-history-table-body').replaceChildren();
+  clearMessage(employeeJobHistoryMessage);
+});
+jobHistoryForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  clearMessage(jobHistoryFormMessage);
+  if (!selectedHistoryEmployee) {
+    showMessage(jobHistoryFormMessage, 'error', 'Select an employee before editing job history.');
+    return;
+  }
+
+  const formData = new FormData(jobHistoryForm);
+  const originalJobCode = jobHistoryForm.dataset.jobCode;
+  const originalEffectiveDate = jobHistoryForm.dataset.effectiveDate;
+  const isEditing = Boolean(originalJobCode && originalEffectiveDate);
+  const body = {
+    jobCode: formData.get('jobCode'),
+    effectiveDate: formData.get('effectiveDate'),
+    departmentCode: formData.get('departmentCode') || null,
+    salary: Number(formData.get('salary'))
+  };
+  const employeePath = `/api/employees/${encodeURIComponent(selectedHistoryEmployee.employeeNo)}/job-history`;
+  const endpoint = isEditing
+    ? `${employeePath}/${encodeURIComponent(originalJobCode)}/${encodeURIComponent(originalEffectiveDate)}`
+    : employeePath;
+  setButtonBusy(saveJobHistoryButton, true, isEditing ? 'Saving changes...' : 'Adding record...');
+
+  try {
+    await apiRequest(endpoint, {
+      method: isEditing ? 'PATCH' : 'POST',
+      accessToken: readSession()?.accessToken,
+      body
+    });
+    closeJobHistoryEditor();
+    const loaded = await loadEmployeeJobHistory();
+    if (loaded) {
+      showMessage(employeeJobHistoryMessage, 'success', isEditing ? 'Job history updated.' : 'Job history added.');
+    }
+  } catch (error) {
+    showMessage(jobHistoryFormMessage, 'error', error.message);
+  } finally {
+    setButtonBusy(saveJobHistoryButton, false, isEditing ? 'Save Changes' : 'Add Record');
+  }
+});
+document.querySelector('#employee-job-history-table-body').addEventListener('click', async (event) => {
+  const button = event.target.closest('[data-job-history-action]');
+  if (!button || !selectedHistoryEmployee) {
+    return;
+  }
+
+  const record = employeeJobHistory.find((item) =>
+    item.jobCode === button.dataset.jobCode && item.effectiveDate === button.dataset.effectiveDate
+  );
+  if (!record) {
+    return;
+  }
+  if (button.dataset.jobHistoryAction === 'edit') {
+    openJobHistoryEditor(record);
+    return;
+  }
+  if (button.dataset.jobHistoryAction !== 'delete' ||
+      !window.confirm(`Delete the ${record.jobCode} record effective ${record.effectiveDate}? It will be retained for audit.`)) {
+    return;
+  }
+
+  try {
+    await apiRequest(
+      `/api/employees/${encodeURIComponent(selectedHistoryEmployee.employeeNo)}/job-history/${encodeURIComponent(record.jobCode)}/${encodeURIComponent(record.effectiveDate)}`,
+      { method: 'DELETE', accessToken: readSession()?.accessToken }
+    );
+    if (await loadEmployeeJobHistory()) {
+      showMessage(employeeJobHistoryMessage, 'success', 'Job history deleted.');
+    }
+  } catch (error) {
+    showMessage(employeeJobHistoryMessage, 'error', error.message);
   }
 });
 document.querySelector('#add-product-button').addEventListener('click', () => openProductEditor());
@@ -1226,6 +1330,9 @@ function showAuthForms() {
   document.querySelector('#job-count').textContent = '';
   closeJobEditor();
   closeEmployeeEditor();
+  if (employeeJobHistoryDialog.open) {
+    employeeJobHistoryDialog.close();
+  }
   clearTimeout(employeeSearchTimer);
   employees = [];
   employeePage = 1;
@@ -1739,6 +1846,15 @@ function renderEmployees(total) {
     const actionsCell = document.createElement('td');
     const actionGroup = document.createElement('div');
     actionGroup.className = 'row-actions';
+    if (!showingArchived) {
+      const historyButton = document.createElement('button');
+      historyButton.type = 'button';
+      historyButton.className = 'row-action';
+      historyButton.dataset.employeeAction = 'history';
+      historyButton.dataset.employeeNo = employee.employeeNo;
+      historyButton.textContent = 'History';
+      actionGroup.append(historyButton);
+    }
     if (showingArchived && canManageHR('delete')) {
       const restoreButton = document.createElement('button');
       restoreButton.type = 'button';
@@ -1876,6 +1992,173 @@ function canManageHR(action) {
   return currentUser?.role === 'Admin' ||
     currentUser?.role === 'Superadmin' ||
     hasModuleRight(currentUser, 'hr', action);
+}
+
+function openEmployeeJobHistory(employee) {
+  selectedHistoryEmployee = employee;
+  employeeJobHistory = [];
+  employeeJobHistoryJobs = [];
+  employeeJobHistoryDepartments = [];
+  document.querySelector('#employee-job-history-employee-label').textContent =
+    `${employee.employeeNo} - ${employee.fullName || 'Employee'}`;
+  document.querySelector('#employee-job-history-count').textContent = 'Loading...';
+  document.querySelector('#add-job-history-button').hidden = !canManageHR('create');
+  document.querySelector('#add-job-history-button').disabled = true;
+  document.querySelector('#employee-job-history-table-body').replaceChildren();
+  document.querySelector('#empty-employee-job-history').hidden = true;
+  clearMessage(employeeJobHistoryMessage);
+  closeJobHistoryEditor();
+  populateJobHistoryReferences();
+  employeeJobHistoryDialog.showModal();
+  void loadEmployeeJobHistory();
+}
+
+function populateJobHistoryReferences() {
+  const jobSelect = document.querySelector('#job-history-job-code');
+  jobSelect.replaceChildren();
+  const jobPlaceholder = document.createElement('option');
+  jobPlaceholder.value = '';
+  jobPlaceholder.textContent = 'Select a job';
+  jobSelect.append(jobPlaceholder);
+  employeeJobHistoryJobs.forEach((job) => {
+    const option = document.createElement('option');
+    option.value = job.code;
+    option.textContent = `${job.code} - ${job.description}`;
+    jobSelect.append(option);
+  });
+
+  const departmentSelect = document.querySelector('#job-history-department-code');
+  departmentSelect.replaceChildren();
+  const departmentPlaceholder = document.createElement('option');
+  departmentPlaceholder.value = '';
+  departmentPlaceholder.textContent = 'No department';
+  departmentSelect.append(departmentPlaceholder);
+  employeeJobHistoryDepartments.forEach((department) => {
+    const option = document.createElement('option');
+    option.value = department.code;
+    option.textContent = `${department.code} - ${department.name}`;
+    departmentSelect.append(option);
+  });
+}
+
+async function loadEmployeeJobHistory() {
+  if (!selectedHistoryEmployee) {
+    return false;
+  }
+
+  const requestId = ++employeeJobHistoryRequestId;
+  const employeeNo = selectedHistoryEmployee.employeeNo;
+  clearMessage(employeeJobHistoryMessage);
+  document.querySelector('#employee-job-history-count').textContent = 'Loading...';
+  try {
+    const result = await apiRequest(
+      `/api/employees/${encodeURIComponent(employeeNo)}/job-history`,
+      { accessToken: readSession()?.accessToken }
+    );
+    if (requestId !== employeeJobHistoryRequestId) {
+      return false;
+    }
+    if (!Array.isArray(result.records) || !Array.isArray(result.jobs) ||
+        !Array.isArray(result.departments)) {
+      throw new Error('Could not load job history. Please try again.');
+    }
+    employeeJobHistory = result.records;
+    employeeJobHistoryJobs = result.jobs;
+    employeeJobHistoryDepartments = result.departments;
+    populateJobHistoryReferences();
+    renderEmployeeJobHistory();
+    document.querySelector('#employee-job-history-count').textContent =
+      `${employeeJobHistory.length} ${employeeJobHistory.length === 1 ? 'record' : 'records'}`;
+    return true;
+  } catch (error) {
+    if (requestId !== employeeJobHistoryRequestId) {
+      return false;
+    }
+    employeeJobHistory = [];
+    renderEmployeeJobHistory();
+    document.querySelector('#employee-job-history-count').textContent = '0 records';
+    showMessage(employeeJobHistoryMessage, 'error', error.message);
+    return false;
+  }
+}
+
+function renderEmployeeJobHistory() {
+  const tableBody = document.querySelector('#employee-job-history-table-body');
+  tableBody.replaceChildren();
+
+  employeeJobHistory.forEach((record) => {
+    const row = document.createElement('tr');
+    appendTextCell(row, record.effectiveDate);
+    const job = employeeJobHistoryJobs.find((item) => item.code === record.jobCode);
+    appendTextCell(row, job ? `${job.description} (${record.jobCode})` : record.jobCode);
+    const department = employeeJobHistoryDepartments.find((item) => item.code === record.departmentCode);
+    appendTextCell(row, record.departmentCode
+      ? department ? `${department.name} (${record.departmentCode})` : record.departmentCode
+      : '—');
+    appendTextCell(row, record.salary === null ? '—' : `PHP ${Number(record.salary).toFixed(2)}`);
+
+    const actionsCell = document.createElement('td');
+    const actionGroup = document.createElement('div');
+    actionGroup.className = 'row-actions';
+    if (canManageHR('edit')) {
+      const editButton = document.createElement('button');
+      editButton.type = 'button';
+      editButton.className = 'row-action';
+      editButton.dataset.jobHistoryAction = 'edit';
+      editButton.dataset.jobCode = record.jobCode;
+      editButton.dataset.effectiveDate = record.effectiveDate;
+      editButton.textContent = 'Edit';
+      actionGroup.append(editButton);
+    }
+    if (canManageHR('delete')) {
+      const deleteButton = document.createElement('button');
+      deleteButton.type = 'button';
+      deleteButton.className = 'row-action';
+      deleteButton.dataset.jobHistoryAction = 'delete';
+      deleteButton.dataset.jobCode = record.jobCode;
+      deleteButton.dataset.effectiveDate = record.effectiveDate;
+      deleteButton.textContent = 'Delete';
+      actionGroup.append(deleteButton);
+    }
+    if (!actionGroup.childElementCount) {
+      actionGroup.textContent = '—';
+    }
+    actionsCell.append(actionGroup);
+    row.append(actionsCell);
+    tableBody.append(row);
+  });
+
+  document.querySelector('#add-job-history-button').hidden = !canManageHR('create');
+  document.querySelector('#add-job-history-button').disabled =
+    !canManageHR('create') || employeeJobHistoryJobs.length === 0;
+  document.querySelector('#empty-employee-job-history').hidden = employeeJobHistory.length !== 0;
+}
+
+function openJobHistoryEditor(record = null) {
+  populateJobHistoryReferences();
+  jobHistoryForm.reset();
+  clearMessage(jobHistoryFormMessage);
+  const isEditing = Boolean(record);
+  jobHistoryForm.dataset.jobCode = record?.jobCode || '';
+  jobHistoryForm.dataset.effectiveDate = record?.effectiveDate || '';
+  document.querySelector('#job-history-form-title').textContent = isEditing ? 'Edit Record' : 'Add Record';
+  document.querySelector('#job-history-form-label').textContent = isEditing
+    ? 'UPDATE JOB HISTORY'
+    : 'JOB HISTORY DETAILS';
+  document.querySelector('#job-history-effective-date').value = record?.effectiveDate || '';
+  document.querySelector('#job-history-job-code').value = record?.jobCode || '';
+  document.querySelector('#job-history-department-code').value = record?.departmentCode || '';
+  document.querySelector('#job-history-salary').value = record?.salary ?? '';
+  document.querySelector('#save-job-history-button').querySelector('span').textContent =
+    isEditing ? 'Save Changes' : 'Add Record';
+  jobHistoryForm.hidden = false;
+}
+
+function closeJobHistoryEditor() {
+  jobHistoryForm.hidden = true;
+  jobHistoryForm.reset();
+  delete jobHistoryForm.dataset.jobCode;
+  delete jobHistoryForm.dataset.effectiveDate;
 }
 
 function openPriceHistory(product) {
