@@ -24,6 +24,9 @@ const customerViewFilter = document.querySelector('#customer-view-filter');
 const customerDialog = document.querySelector('#customer-dialog');
 const customerForm = document.querySelector('#customer-form');
 const customerFormMessage = document.querySelector('#customer-form-message');
+const productDialog = document.querySelector('#product-dialog');
+const productForm = document.querySelector('#product-form');
+const productFormMessage = document.querySelector('#product-form-message');
 const loginButton = document.querySelector('#login-button');
 const registerButton = document.querySelector('#submit-button');
 const resetRequestButton = document.querySelector('#reset-request-button');
@@ -32,10 +35,11 @@ const resendOtpButton = document.querySelector('#resend-otp-button');
 const logoutButton = document.querySelector('#logout-button');
 const saveUserButton = document.querySelector('#save-user-button');
 const saveCustomerButton = document.querySelector('#save-customer-button');
+const saveProductButton = document.querySelector('#save-product-button');
 const storageKey = 'hope-community-session';
 const moduleDefinitions = [
   { id: 'customer', title: 'Customer', description: 'Customer workspace.' },
-  { id: 'product', title: 'Product', description: 'Browse, search, and filter products.' },
+  { id: 'product', title: 'Product', description: 'Manage, browse, search, and filter products.' },
   { id: 'hr', title: 'Human Resources', description: 'Human Resources workspace.' },
   { id: 'sales', title: 'Sales', description: 'Sales workspace.' },
   { id: 'reports', title: 'Reports', description: 'Reports workspace.' }
@@ -43,7 +47,7 @@ const moduleDefinitions = [
 const permissionActions = ['view', 'create', 'edit', 'delete'];
 const isLocalPreview = window.location.protocol === 'file:' ||
   ['localhost', '127.0.0.1'].includes(window.location.hostname);
-const apiBaseUrl = isLocalPreview ? 'http://localhost:3000' : window.location.origin;
+const apiBaseUrl = window.location.protocol === 'file:' ? 'http://localhost:3000' : window.location.origin;
 let currentUser = null;
 let users = [];
 let customers = [];
@@ -176,6 +180,18 @@ document.querySelector('#product-previous-page').addEventListener('click', () =>
 document.querySelector('#product-next-page').addEventListener('click', () => {
   productPage += 1;
   loadProducts();
+});
+document.querySelector('#add-product-button').addEventListener('click', () => openProductEditor());
+document.querySelector('#cancel-product-button').addEventListener('click', closeProductEditor);
+document.querySelector('#products-table-body').addEventListener('click', (event) => {
+  const button = event.target.closest('[data-product-action="edit"]');
+  if (!button) {
+    return;
+  }
+  const product = products.find((item) => item.code === button.dataset.productCode);
+  if (product) {
+    openProductEditor(product);
+  }
 });
 document.querySelector('#customer-status-filter').addEventListener('change', () => {
   customerPage = 1;
@@ -663,7 +679,7 @@ async function sendApiRequest(path, { method = 'GET', body, accessToken } = {}) 
     });
   } catch {
     if (isLocalPreview) {
-      throw new Error(`Cannot reach the backend at ${apiBaseUrl}. Start it from the Backend folder with "npm start", then open http://localhost:3000.`);
+      throw new Error(`Cannot reach the backend at ${apiBaseUrl}. Start it from the Backend folder with "npm start", then open ${apiBaseUrl}.`);
     }
     throw new Error('Cannot reach the server. Please try again later.');
   }
@@ -919,9 +935,25 @@ function renderProducts(total) {
     status.textContent = statusText;
     statusCell.append(status);
     row.append(statusCell);
+
+    const actionsCell = document.createElement('td');
+    const actionGroup = document.createElement('div');
+    actionGroup.className = 'row-actions';
+    if (canManageProduct('edit')) {
+      const editButton = document.createElement('button');
+      editButton.type = 'button';
+      editButton.className = 'row-action';
+      editButton.dataset.productAction = 'edit';
+      editButton.dataset.productCode = product.code;
+      editButton.textContent = 'Edit';
+      actionGroup.append(editButton);
+    }
+    actionsCell.append(actionGroup);
+    row.append(actionsCell);
     tableBody.append(row);
   });
 
+  document.querySelector('#add-product-button').hidden = !canManageProduct('create');
   const pageCount = Math.max(1, Math.ceil(total / productPageSize));
   document.querySelector('#product-count').textContent =
     `${total} ${total === 1 ? 'product' : 'products'}`;
@@ -1006,6 +1038,75 @@ function canManageCustomer(action) {
     currentUser?.role === 'Superadmin' ||
     hasModuleRight(currentUser, 'customer', action);
 }
+
+function canManageProduct(action) {
+  return currentUser?.role === 'Admin' ||
+    currentUser?.role === 'Superadmin' ||
+    hasModuleRight(currentUser, 'product', action);
+}
+
+function openProductEditor(product = null) {
+  productForm.reset();
+  clearMessage(productFormMessage);
+  const isEditing = Boolean(product);
+  productForm.dataset.productCode = product?.code || '';
+  document.querySelector('#product-dialog-title').textContent = isEditing ? 'Edit Product' : 'Add Product';
+  document.querySelector('#product-form-label').textContent = isEditing ? 'UPDATE PRODUCT' : 'PRODUCT DETAILS';
+  const codeInput = document.querySelector('#product-form-code');
+  codeInput.value = product?.code || '';
+  codeInput.readOnly = isEditing;
+  document.querySelector('#product-form-description').value = product?.description || '';
+  document.querySelector('#product-form-unit').value = product?.unit || 'pc';
+  document.querySelector('#product-form-status').value = product?.status || 'Active';
+  setButtonBusy(saveProductButton, false, isEditing ? 'Save Changes' : 'Add Product');
+  productDialog.showModal();
+  document.querySelector(isEditing ? '#product-form-description' : '#product-form-code').focus();
+}
+
+function closeProductEditor() {
+  productDialog.close();
+  productForm.reset();
+  productForm.dataset.productCode = '';
+  document.querySelector('#product-form-code').readOnly = false;
+  clearMessage(productFormMessage);
+}
+
+productForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  clearMessage(productFormMessage);
+  const productCode = productForm.dataset.productCode;
+  const isEditing = Boolean(productCode);
+  const formData = new FormData(productForm);
+  const body = {
+    code: formData.get('code').trim().toUpperCase(),
+    description: formData.get('description').trim(),
+    unit: formData.get('unit'),
+    status: formData.get('status')
+  };
+  setButtonBusy(saveProductButton, true, isEditing ? 'Saving changes...' : 'Adding product...');
+
+  try {
+    await apiRequest(
+      isEditing ? `/api/products/${encodeURIComponent(productCode)}` : '/api/products',
+      {
+        method: isEditing ? 'PATCH' : 'POST',
+        accessToken: readSession()?.accessToken,
+        body
+      }
+    );
+
+    closeProductEditor();
+    productPage = 1;
+    await loadProducts();
+    if (!productsMessage.classList.contains('error')) {
+      showMessage(productsMessage, 'success', isEditing ? 'Product updated.' : 'Product added.');
+    }
+  } catch (error) {
+    showMessage(productFormMessage, 'error', error.message);
+  } finally {
+    setButtonBusy(saveProductButton, false, isEditing ? 'Save Changes' : 'Add Product');
+  }
+});
 
 function openCustomerEditor(customer = null) {
   customerForm.reset();

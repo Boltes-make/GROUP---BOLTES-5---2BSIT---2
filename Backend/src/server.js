@@ -581,6 +581,146 @@ app.get('/api/products', async (req, res) => {
     }
 });
 
+function requireProductPermission(action) {
+    return async (req, res, next) => {
+        const accessToken = getBearerToken(req);
+        if (!accessToken) {
+            return res.status(401).json({ success: false, message: 'Please sign in to continue.' });
+        }
+
+        try {
+            const client = createSupabaseClient();
+            const { data, error } = await client.auth.getUser(accessToken);
+            if (error || !data.user) {
+                return res.status(401).json({ success: false, message: 'Your session has expired. Please sign in again.' });
+            }
+            if (isBlocked(data.user) || isPending(data.user)) {
+                return res.status(403).json({
+                    success: false,
+                    message: isBlocked(data.user)
+                        ? 'Your account has been blocked. Contact an administrator.'
+                        : 'Your account is pending approval.'
+                });
+            }
+            if (!normalizePermissions(data.user.app_metadata?.permissions).product[action] &&
+                !isAdmin(data.user)) {
+                return res.status(403).json({ success: false, message: `You do not have permission to ${action} products.` });
+            }
+
+            return next();
+        } catch (error) {
+            console.error('PRODUCT AUTHORIZATION ERROR:', error.message);
+            return res.status(503).json({
+                success: false,
+                message: 'Could not verify product permissions. Please try again.'
+            });
+        }
+    };
+}
+
+const productUnits = ['pc', 'ea', 'mtr', 'pkg', 'ltr'];
+
+function parseProductDetails(value) {
+    const description = typeof value?.description === 'string' ? value.description.trim() : '';
+    const unit = typeof value?.unit === 'string' ? value.unit.trim().toLowerCase() : '';
+    const status = typeof value?.status === 'string' ? value.status.trim().toLowerCase() : '';
+    if (!description || description.length > 30 ||
+        !productUnits.includes(unit) ||
+        !['active', 'inactive'].includes(status)) {
+        return null;
+    }
+
+    return {
+        description,
+        unit,
+        status: status === 'active' ? 'Active' : 'Inactive'
+    };
+}
+
+app.post('/api/products', requireProductPermission('create'), async (req, res) => {
+    const code = typeof req.body?.code === 'string' ? req.body.code.trim().toUpperCase() : '';
+    const details = parseProductDetails(req.body);
+    if (!/^[A-Z0-9]{1,6}$/.test(code) || !details) {
+        return res.status(400).json({
+            success: false,
+            message: 'Enter a product code of up to 6 letters or numbers, a description of up to 30 characters, a valid unit, and a product status.'
+        });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient
+            .from('product')
+            .insert({ prodcode: code, ...details })
+            .select('prodcode,description,unit,status')
+            .single();
+        if (error) {
+            if (error.code === '23505') {
+                return res.status(409).json({ success: false, message: 'That product code already exists.' });
+            }
+            console.error('PRODUCT CREATE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not create the product. Please try again.' });
+        }
+        if (!data?.prodcode) {
+            console.error('PRODUCT CREATE ERROR: Insert returned an invalid response.');
+            return res.status(503).json({ success: false, message: 'Could not confirm product creation. Please try again.' });
+        }
+        return res.status(201).json({
+            success: true,
+            product: { code: data.prodcode, description: data.description, unit: data.unit, status: data.status }
+        });
+    } catch (error) {
+        console.error('PRODUCT CREATE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not create the product. Please try again.' });
+    }
+});
+
+app.patch('/api/products/:code', requireProductPermission('edit'), async (req, res) => {
+    const code = typeof req.params.code === 'string' ? req.params.code.trim().toUpperCase() : '';
+    const submittedCode = req.body?.code;
+    if (!/^[A-Z0-9]{1,6}$/.test(code) ||
+        (submittedCode !== undefined &&
+            (typeof submittedCode !== 'string' || submittedCode.trim().toUpperCase() !== code))) {
+        return res.status(400).json({ success: false, message: 'Provide a valid product code. Product codes cannot be changed.' });
+    }
+    const details = parseProductDetails(req.body);
+    if (!details) {
+        return res.status(400).json({
+            success: false,
+            message: 'Enter a description of up to 30 characters, a valid unit, and a product status.'
+        });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient
+            .from('product')
+            .update(details)
+            .eq('prodcode', code)
+            .eq('is_deleted', false)
+            .select('prodcode,description,unit,status')
+            .maybeSingle();
+        if (error) {
+            console.error('PRODUCT UPDATE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not update the product. Please try again.' });
+        }
+        if (!data) {
+            return res.status(404).json({ success: false, message: 'Product not found.' });
+        }
+        if (!data.prodcode) {
+            console.error('PRODUCT UPDATE ERROR: Update returned an invalid response.');
+            return res.status(503).json({ success: false, message: 'Could not confirm the product update. Please try again.' });
+        }
+        return res.json({
+            success: true,
+            product: { code: data.prodcode, description: data.description, unit: data.unit, status: data.status }
+        });
+    } catch (error) {
+        console.error('PRODUCT UPDATE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not update the product. Please try again.' });
+    }
+});
+
 function requireCustomerPermission(action) {
     return async (req, res, next) => {
         const accessToken = getBearerToken(req);

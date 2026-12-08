@@ -224,7 +224,10 @@
           </section>
 
           <section class="app-view" id="product-view" aria-labelledby="product-title" hidden>
-            <div class="page-heading"><span class="section-label">COMMUNITY PORTAL</span><h1 id="product-title">Products</h1></div>
+            <div class="page-heading management-heading">
+              <div><span class="section-label">COMMUNITY PORTAL</span><h1 id="product-title">Products</h1></div>
+              <button class="submit-button add-user-button" id="add-product-button" type="button" hidden>+ Add Product</button>
+            </div>
             <div class="user-list-heading">
               <h2 id="product-list-heading">Product List</h2>
               <span id="product-count" aria-live="polite"></span>
@@ -251,6 +254,7 @@
                     <th scope="col">Description</th>
                     <th scope="col">Unit</th>
                     <th scope="col">Status</th>
+                    <th scope="col">Actions</th>
                   </tr>
                 </thead>
                 <tbody id="products-table-body"></tbody>
@@ -415,6 +419,45 @@
           <div class="editor-actions">
             <button class="submit-button" id="save-customer-button" type="submit"><span>Add Customer</span></button>
             <button class="secondary-button" id="cancel-customer-button" type="button">Cancel</button>
+          </div>
+        </form>
+      </dialog>
+
+      <dialog class="rights-dialog customer-dialog product-dialog" id="product-dialog" aria-labelledby="product-dialog-title">
+        <form id="product-form">
+          <div class="card-heading">
+            <span class="section-label" id="product-form-label">PRODUCT DETAILS</span>
+            <h2 id="product-dialog-title">Add Product</h2>
+          </div>
+          <div class="field">
+            <label for="product-form-code">Product code</label>
+            <input id="product-form-code" name="code" type="text" required maxlength="6" pattern="[A-Za-z0-9]{1,6}" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="product-form-description">Description</label>
+            <input id="product-form-description" name="description" type="text" required maxlength="30">
+          </div>
+          <div class="field">
+            <label for="product-form-unit">Unit</label>
+            <select id="product-form-unit" name="unit" required>
+              <option value="pc">PC</option>
+              <option value="ea">EA</option>
+              <option value="mtr">MTR</option>
+              <option value="pkg">PKG</option>
+              <option value="ltr">LTR</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="product-form-status">Status</label>
+            <select id="product-form-status" name="status" required>
+              <option value="Active">Active</option>
+              <option value="Inactive">Inactive</option>
+            </select>
+          </div>
+          <p class="form-message" id="product-form-message" role="status" aria-live="polite" hidden></p>
+          <div class="editor-actions">
+            <button class="submit-button" id="save-product-button" type="submit"><span>Add Product</span></button>
+            <button class="secondary-button" id="cancel-product-button" type="button">Cancel</button>
           </div>
         </form>
       </dialog>
