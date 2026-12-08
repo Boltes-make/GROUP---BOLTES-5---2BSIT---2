@@ -14,6 +14,8 @@ test('Task 2 balances sales against active payments and retains unpaid sales', (
   assert.match(migration, /LEFT JOIN payment_totals AS payment/i);
   assert.match(migration, /COALESCE\(payment\.amount_paid, 0\)/i);
   assert.match(migration, /AS balance_due/i);
+  assert.match(migration, /REVOKE ALL ON TABLE public\.payment_balance[\s\S]*FROM PUBLIC, anon, authenticated/i);
+  assert.match(migration, /GRANT SELECT ON TABLE public\.payment_balance[\s\S]*TO service_role/i);
 });
 
 test('Task 2 avoids presenting incomplete sale or payment amounts as valid balances', () => {

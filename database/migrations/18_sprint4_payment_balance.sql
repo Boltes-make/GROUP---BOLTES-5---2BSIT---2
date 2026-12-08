@@ -85,3 +85,9 @@ SELECT
 FROM sale_totals AS sale
 LEFT JOIN payment_totals AS payment
     ON payment.transno = sale.transno;
+
+REVOKE ALL ON TABLE public.payment_balance
+    FROM PUBLIC, anon, authenticated;
+
+GRANT SELECT ON TABLE public.payment_balance
+    TO service_role;
