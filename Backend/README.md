@@ -63,6 +63,10 @@ Apply `supabase/migrations/202612090001_sales_list_header.sql`, `202612090002_sa
 
 The Price History action on each current product lists its effective-dated unit prices. `product.view` allows viewing; `product.create`, `product.edit`, and `product.delete` control adding, editing (including the effective date), and deleting entries. Prices must be greater than zero with up to two decimal places, and each product can have only one record per effective date. Deleting a price soft-deletes it (`is_deleted = true`) so it remains in the audit history; its product/date key remains reserved. This uses the existing `pricehist` table and its soft-delete columns from `../database/HopeDB_audit.sql`.
 
+### Reports
+
+The Reports module provides Product Master List, Active Employees, All Employees, and Employee Job History reports. In User Management, assign the corresponding per-report right under Reports; archived products and employees are excluded. Employee Job History also requires the existing **View Job History** HR right because it contains salary information. Each generated report can be sent to the browser's print dialog with **Print / Save as PDF**. This uses the existing product, employee, job-history, job, department, and price-history tables; no additional migration is required.
+
 ### Employee profile and job timeline
 
 The Employee List's Profile action opens a read-only summary of an active or separated employee for users with `hr.view`. Its chronological job-history timeline, including effective date, job, department, and salary, is visible only to users with the **View Job History** right. No additional migration is required beyond the employee directory and job-history migrations.

@@ -1167,8 +1167,17 @@ function rights({
     viewJobHistory = false
 } = {}) {
     const result = {};
+    const reportActions = [
+        'view_product_master_list',
+        'view_active_employees',
+        'view_all_employees',
+        'view_employee_job_history'
+    ];
     for (const [module, actions] of Object.entries({ customer, product, hr, sales, reports })) {
-        result[module] = Object.fromEntries(['view', 'create', 'edit', 'delete'].map((action) => [
+        const moduleActions = module === 'reports'
+            ? ['view', 'create', 'edit', 'delete', ...reportActions]
+            : ['view', 'create', 'edit', 'delete'];
+        result[module] = Object.fromEntries(moduleActions.map((action) => [
             action, actions.includes(action)
         ]));
     }
@@ -2008,6 +2017,72 @@ test('product list displays the latest active price effective today or earlier',
     }
 });
 
+test('reports require their individual rights and return only the matching records', async () => {
+    const originalPermissions = structuredClone(users.get('user').app_metadata.permissions);
+    try {
+        users.get('user').app_metadata.permissions = rights({ reports: ['view'] });
+        assert.equal((await request('/api/reports/product_master_list', 'user')).status, 403);
+        assert.equal((await request('/api/modules/reports', 'user')).status, 200);
+        assert.equal((await request('/api/reports/not-a-report', 'user')).status, 404);
+
+        users.get('user').app_metadata.permissions = rights({ reports: ['view_product_master_list'] });
+        assert.equal((await request('/api/modules/reports', 'user')).status, 200);
+        const products = await request('/api/reports/product_master_list', 'user');
+        assert.equal(products.status, 200);
+        assert.equal(products.body.reportId, 'product_master_list');
+        assert.equal(products.body.rows.length, 3);
+        assert.equal(products.body.rows.some((product) => product.code === 'ZZ0001'), false);
+        assert.equal(products.body.rows.find((product) => product.code === 'AD0001').currentPrice, 125.5);
+        assert.equal(products.body.rows.find((product) => product.code === 'AK0001').currentPrice, null);
+        assert.equal((await request('/api/reports/active_employees', 'user')).status, 403);
+
+        users.get('user').app_metadata.permissions = rights({ reports: ['view_active_employees'] });
+        const activeEmployees = await request('/api/reports/active_employees', 'user');
+        assert.equal(activeEmployees.status, 200);
+        assert.equal(activeEmployees.body.rows.some((employee) => employee.employeeNo === '00001'), true);
+        assert.equal(activeEmployees.body.rows.some((employee) => employee.employeeNo === '00015'), false);
+        assert.equal(activeEmployees.body.rows.some((employee) => employee.employeeNo === '00017'), false);
+        assert.equal((await request('/api/reports/all_employees', 'user')).status, 403);
+
+        users.get('user').app_metadata.permissions = rights({ reports: ['view_all_employees'] });
+        const allEmployees = await request('/api/reports/all_employees', 'user');
+        assert.equal(allEmployees.status, 200);
+        assert.equal(allEmployees.body.rows.some((employee) => employee.employeeNo === '00015'), true);
+        assert.equal(allEmployees.body.rows.some((employee) => employee.employeeNo === '00017'), false);
+    } finally {
+        users.get('user').app_metadata.permissions = originalPermissions;
+    }
+});
+
+test('employee job history report also requires the sensitive HR history right', async () => {
+    const originalPermissions = structuredClone(users.get('user').app_metadata.permissions);
+    try {
+        users.get('user').app_metadata.permissions = rights({
+            reports: ['view_employee_job_history']
+        });
+        assert.equal((await request('/api/reports/employee_job_history', 'user')).status, 403);
+
+        users.get('user').app_metadata.permissions = rights({
+            reports: ['view_employee_job_history'],
+            viewJobHistory: true
+        });
+        const result = await request('/api/reports/employee_job_history', 'user');
+        assert.equal(result.status, 200);
+        assert.deepEqual(result.body.rows, [{
+            employeeNo: '00001',
+            fullName: 'John Smith',
+            effectiveDate: '2010-05-11',
+            jobCode: 'HRS',
+            jobDescription: 'HR Specialist',
+            departmentCode: 'HRD',
+            departmentName: 'Human Resource',
+            salary: 48000
+        }]);
+    } finally {
+        users.get('user').app_metadata.permissions = originalPermissions;
+    }
+});
+
 test('product create and edit enforce permissions, validate fields, and preserve product codes', async () => {
     const body = {
         code: ' bd0004 ',
@@ -2541,7 +2616,7 @@ test('customer archive and restore enforce permissions without deleting the reco
 
 test('rights changes require a successful persistent audit entry', async () => {
     auditLog.length = 0;
-    const assigned = rights({ reports: ['view', 'edit'] });
+    const assigned = rights({ reports: ['view', 'edit', 'view_active_employees'] });
     const result = await request('/api/admin/users/user/rights', 'admin', {
         method: 'PATCH',
         body: { permissions: assigned }

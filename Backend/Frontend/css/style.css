@@ -992,7 +992,7 @@ input {
 
 .rights-table {
   width: 100%;
-  min-width: 470px;
+  min-width: 900px;
   border-collapse: collapse;
   text-align: center;
   font-size: 12px;
@@ -1273,5 +1273,142 @@ input {
 
   .editor-actions {
     flex-direction: column;
+  }
+}
+
+.report-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px;
+  margin-bottom: 20px;
+}
+
+.report-card {
+  display: flex;
+  min-height: 170px;
+  flex-direction: column;
+  align-items: flex-start;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 18px;
+  background: var(--white);
+}
+
+.report-card h2 {
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+
+.report-card p {
+  flex: 1;
+  margin: 0 0 16px;
+  color: var(--caption);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.report-card .secondary-button {
+  min-height: 36px;
+}
+
+.report-output {
+  margin-top: 20px;
+}
+
+.report-output-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 14px;
+}
+
+.report-output-heading h2 {
+  margin: 0 0 5px;
+  font-family: Manrope, Arial, sans-serif;
+  font-size: 18px;
+}
+
+.report-output-heading p {
+  margin: 0;
+  color: var(--caption);
+  font-size: 12px;
+}
+
+.report-table {
+  min-width: 690px;
+}
+
+@page {
+  size: landscape;
+  margin: 14mm;
+}
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+
+  #reports-view,
+  #reports-view * {
+    visibility: visible;
+  }
+
+  .page-shell,
+  .page-shell.signed-in {
+    width: 100% !important;
+    margin: 0;
+    padding: 0;
+  }
+
+  .app-panel,
+  .app-content {
+    display: block !important;
+    border: 0;
+    padding: 0;
+    background: #fff;
+    box-shadow: none;
+  }
+
+  .app-sidebar,
+  #reports-view > .page-heading,
+  #report-cards,
+  #reports-message,
+  #report-print-button {
+    display: none !important;
+  }
+
+  .app-view:not(#reports-view) {
+    display: none !important;
+  }
+
+  #reports-view {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    min-height: 0;
+    border: 0;
+    padding: 0;
+    box-shadow: none;
+  }
+
+  .report-output-heading {
+    margin-bottom: 10px;
+  }
+
+  .table-scroll {
+    overflow: visible;
+    border: 0;
+  }
+
+  .report-table {
+    width: 100%;
+    min-width: 0;
+    font-size: 9pt;
+  }
+
+  .report-table tr {
+    break-inside: avoid;
   }
 }
