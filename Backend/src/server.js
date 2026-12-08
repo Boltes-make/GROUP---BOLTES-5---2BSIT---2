@@ -387,7 +387,7 @@ app.get('/api/modules/:module', async (req, res) => {
     }
 });
 
-function requireHRPermission(action) {
+function requireHRPermission(action, resource = 'departments') {
     return async (req, res, next) => {
         const accessToken = getBearerToken(req);
         if (!accessToken) {
@@ -412,7 +412,7 @@ function requireHRPermission(action) {
                 !isAdmin(data.user)) {
                 return res.status(403).json({
                     success: false,
-                    message: `You do not have permission to ${action} departments.`
+                    message: `You do not have permission to ${action} ${resource}.`
                 });
             }
             req.hrUser = data.user;
@@ -450,6 +450,31 @@ function parseDepartmentName(value) {
 
 function departmentResponse(department) {
     return { code: department.deptcode, name: department.deptname };
+}
+
+function parseJobInput(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+        return null;
+    }
+
+    const code = typeof value.code === 'string' ? value.code.trim().toUpperCase() : '';
+    const description = typeof value.description === 'string' ? value.description.trim() : '';
+    if (!/^[A-Z0-9]{1,4}$/.test(code) || !description || description.length > 20) {
+        return null;
+    }
+    return { jobcode: code, jobdesc: description };
+}
+
+function parseJobDescription(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+        return null;
+    }
+    const description = typeof value.description === 'string' ? value.description.trim() : '';
+    return description && description.length <= 20 ? description : null;
+}
+
+function jobResponse(job) {
+    return { code: job.jobcode, description: job.jobdesc || '' };
 }
 
 app.get('/api/departments', requireHRPermission('view'), async (req, res) => {
@@ -643,6 +668,201 @@ app.post('/api/departments/:code/restore', requireHRPermission('delete'), async 
     } catch (error) {
         console.error('DEPARTMENT RESTORE ERROR:', error.message);
         return res.status(503).json({ success: false, message: 'Could not restore the department. Please try again.' });
+    }
+});
+
+app.get('/api/jobs', requireHRPermission('view', 'jobs'), async (req, res) => {
+    const searchParam = req.query.search;
+    const pageParam = req.query.page;
+    const deletedParam = req.query.deleted;
+    if ((searchParam !== undefined && typeof searchParam !== 'string') ||
+        (pageParam !== undefined && typeof pageParam !== 'string') ||
+        (deletedParam !== undefined && typeof deletedParam !== 'string')) {
+        return res.status(400).json({ success: false, message: 'Provide a valid job search, page, and archive filter.' });
+    }
+
+    const search = (searchParam || '').trim().toLowerCase();
+    const page = pageParam === undefined ? 1 : Number(pageParam);
+    const deletedOnly = deletedParam === 'true';
+    const pageSize = 25;
+    if (search.length > 100 || !Number.isSafeInteger(page) || page < 1 || page > 1000000 ||
+        (deletedParam !== undefined && !['true', 'false'].includes(deletedParam))) {
+        return res.status(400).json({ success: false, message: 'Provide a valid job search, page, and archive filter.' });
+    }
+
+    if (deletedOnly && !isAdmin(req.hrUser) &&
+        !normalizePermissions(req.hrUser?.app_metadata?.permissions).hr.delete) {
+        return res.status(403).json({ success: false, message: 'You do not have permission to view archived jobs.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const allJobs = [];
+        for (let offset = 0; ; offset += productFetchPageSize) {
+            const { data, error } = await adminClient
+                .from('job')
+                .select('jobcode,jobdesc,is_deleted')
+                .eq('is_deleted', deletedOnly)
+                .order('jobcode', { ascending: true })
+                .range(offset, offset + productFetchPageSize - 1);
+            if (error) {
+                console.error('JOB LIST ERROR:', error.message);
+                return res.status(503).json({ success: false, message: 'Could not load jobs. Please try again.' });
+            }
+            if (!Array.isArray(data) || data.some((job) =>
+                typeof job.jobcode !== 'string' || (job.jobdesc !== null && typeof job.jobdesc !== 'string'))) {
+                console.error('JOB LIST ERROR: Job query returned an invalid response.');
+                return res.status(503).json({ success: false, message: 'Could not load jobs. Please try again.' });
+            }
+
+            allJobs.push(...data);
+            if (data.length < productFetchPageSize) {
+                break;
+            }
+        }
+
+        const matches = allJobs.filter((job) =>
+            !search || `${job.jobcode} ${job.jobdesc || ''}`.toLowerCase().includes(search)
+        );
+        const offset = (page - 1) * pageSize;
+        return res.json({
+            success: true,
+            jobs: matches.slice(offset, offset + pageSize).map(jobResponse),
+            total: matches.length,
+            page,
+            pageSize
+        });
+    } catch (error) {
+        console.error('JOB LIST ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not load jobs. Please try again.' });
+    }
+});
+
+app.post('/api/jobs', requireHRPermission('create', 'jobs'), async (req, res) => {
+    const job = parseJobInput(req.body);
+    if (!job) {
+        return res.status(400).json({
+            success: false,
+            message: 'Enter a job code of up to 4 letters or numbers and a description of up to 20 characters.'
+        });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient
+            .from('job')
+            .insert(job)
+            .select('jobcode,jobdesc')
+            .single();
+        if (error) {
+            if (error.code === '23505') {
+                return res.status(409).json({ success: false, message: 'A job with this code already exists.' });
+            }
+            console.error('JOB CREATE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not create the job. Please try again.' });
+        }
+        if (!data?.jobcode || typeof data.jobdesc !== 'string') {
+            console.error('JOB CREATE ERROR: Insert returned an invalid response.');
+            return res.status(503).json({ success: false, message: 'Could not confirm the job was created. Please try again.' });
+        }
+        return res.status(201).json({ success: true, job: jobResponse(data) });
+    } catch (error) {
+        console.error('JOB CREATE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not create the job. Please try again.' });
+    }
+});
+
+app.patch('/api/jobs/:code', requireHRPermission('edit', 'jobs'), async (req, res) => {
+    const code = typeof req.params.code === 'string' ? req.params.code.trim().toUpperCase() : '';
+    const description = parseJobDescription(req.body);
+    if (!/^[A-Z0-9]{1,4}$/.test(code) || !description) {
+        return res.status(400).json({ success: false, message: 'Provide a valid job code and description.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient
+            .from('job')
+            .update({ jobdesc: description })
+            .eq('jobcode', code)
+            .eq('is_deleted', false)
+            .select('jobcode,jobdesc')
+            .maybeSingle();
+        if (error) {
+            console.error('JOB UPDATE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not update the job. Please try again.' });
+        }
+        if (!data) {
+            return res.status(404).json({ success: false, message: 'Job not found.' });
+        }
+        return res.json({ success: true, job: jobResponse(data) });
+    } catch (error) {
+        console.error('JOB UPDATE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not update the job. Please try again.' });
+    }
+});
+
+app.delete('/api/jobs/:code', requireHRPermission('delete', 'jobs'), async (req, res) => {
+    const code = typeof req.params.code === 'string' ? req.params.code.trim().toUpperCase() : '';
+    if (!/^[A-Z0-9]{1,4}$/.test(code)) {
+        return res.status(400).json({ success: false, message: 'Provide a valid job code.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient
+            .from('job')
+            .update({ is_deleted: true })
+            .eq('jobcode', code)
+            .eq('is_deleted', false)
+            .select('jobcode')
+            .maybeSingle();
+        if (error) {
+            if (error.code === 'P0001' || error.code === '23503') {
+                return res.status(409).json({
+                    success: false,
+                    message: 'Cannot archive a job while active job history records still reference it.'
+                });
+            }
+            console.error('JOB ARCHIVE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not archive the job. Please try again.' });
+        }
+        if (!data?.jobcode) {
+            return res.status(404).json({ success: false, message: 'Job not found.' });
+        }
+        return res.json({ success: true });
+    } catch (error) {
+        console.error('JOB ARCHIVE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not archive the job. Please try again.' });
+    }
+});
+
+app.post('/api/jobs/:code/restore', requireHRPermission('delete', 'jobs'), async (req, res) => {
+    const code = typeof req.params.code === 'string' ? req.params.code.trim().toUpperCase() : '';
+    if (!/^[A-Z0-9]{1,4}$/.test(code)) {
+        return res.status(400).json({ success: false, message: 'Provide a valid job code.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient
+            .from('job')
+            .update({ is_deleted: false })
+            .eq('jobcode', code)
+            .eq('is_deleted', true)
+            .select('jobcode')
+            .maybeSingle();
+        if (error) {
+            console.error('JOB RESTORE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not restore the job. Please try again.' });
+        }
+        if (!data?.jobcode) {
+            return res.status(404).json({ success: false, message: 'Archived job not found.' });
+        }
+        return res.json({ success: true });
+    } catch (error) {
+        console.error('JOB RESTORE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not restore the job. Please try again.' });
     }
 });
 

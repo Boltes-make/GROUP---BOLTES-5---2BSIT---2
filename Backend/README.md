@@ -39,6 +39,10 @@ Apply `supabase/migrations/202612080002_soft_delete_customers.sql` in the Supaba
 
 Apply `supabase/migrations/202612080003_department_management.sql` in the Supabase SQL Editor before using Department management. The Human Resources page lists and searches active departments and supports adding, editing, archiving, viewing archived records, and restoring them. Department codes are 1-3 letters or numbers and remain unchanged when editing; names are limited to 20 characters. Departments are soft-deleted for audit retention, and active job-history references prevent archiving. The API checks `hr.view`, `hr.create`, `hr.edit`, or `hr.delete` for each corresponding operation; the delete right also allows viewing archived departments and restoring them. Admins and Superadmins bypass module permissions.
 
+### Job list
+
+Apply `supabase/migrations/202612080004_job_management.sql` in the Supabase SQL Editor before using Job management. The Human Resources page lists and searches active jobs and supports adding, editing, archiving, viewing archived records, and restoring them. Job codes are 1-4 letters or numbers and remain unchanged when editing; descriptions are limited to 20 characters. Jobs are soft-deleted for audit retention, and active job-history references prevent archiving. The API uses the existing `hr.view`, `hr.create`, `hr.edit`, and `hr.delete` permissions; the delete right also allows viewing archived jobs and restoring them. Admins and Superadmins bypass module permissions.
+
 ### Product list
 
 The Products page reads non-deleted rows from the existing `product` table. It supports searching product code and description, filtering by unit and status, and paginating results. Each product shows its current price from the latest non-deleted price-history record effective on or before today; products without a current price show `Not set`. The backend checks the signed-in user's `product.view` permission and uses the service role for database access; Admins and Superadmins bypass module permissions. No additional database migration is needed when the existing `product` table is present.

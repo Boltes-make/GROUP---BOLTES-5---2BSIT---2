@@ -312,6 +312,40 @@
               <span id="department-page-label" aria-live="polite"></span>
               <button class="row-action" id="department-next-page" type="button">Next</button>
             </nav>
+            <div class="user-list-heading">
+              <h2 id="job-list-heading">Jobs</h2>
+              <span id="job-count" aria-live="polite"></span>
+              <button class="row-action" id="add-job-button" type="button" hidden>+ Add Job</button>
+            </div>
+            <div class="department-controls">
+              <label class="visually-hidden" for="job-search">Search jobs</label>
+              <input class="user-search" id="job-search" type="search" maxlength="100"
+                placeholder="Search by job code or description...">
+              <label class="visually-hidden" for="job-view-filter">Choose jobs to view</label>
+              <select class="customer-filter" id="job-view-filter" hidden>
+                <option value="active">Current jobs</option>
+                <option value="deleted">Archived jobs</option>
+              </select>
+            </div>
+            <p class="form-message" id="jobs-message" role="status" aria-live="polite" hidden></p>
+            <div class="table-scroll">
+              <table class="user-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Job code</th>
+                    <th scope="col">Description</th>
+                    <th scope="col">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="jobs-table-body"></tbody>
+              </table>
+              <p class="empty-users" id="empty-jobs" hidden>No jobs found. Try changing your search.</p>
+            </div>
+            <nav class="customer-pagination" id="job-pagination" aria-label="Job list pages" hidden>
+              <button class="row-action" id="job-previous-page" type="button">Previous</button>
+              <span id="job-page-label" aria-live="polite"></span>
+              <button class="row-action" id="job-next-page" type="button">Next</button>
+            </nav>
           </section>
 
           <section class="app-view" id="sales-view" aria-labelledby="sales-title" hidden>
@@ -483,6 +517,29 @@
           <div class="editor-actions">
             <button class="submit-button" id="save-department-button" type="submit"><span>Add Department</span></button>
             <button class="secondary-button" id="cancel-department-button" type="button">Cancel</button>
+          </div>
+        </form>
+      </dialog>
+
+      <dialog class="rights-dialog customer-dialog" id="job-dialog" aria-labelledby="job-dialog-title">
+        <form id="job-form">
+          <div class="card-heading">
+            <span class="section-label" id="job-form-label">JOB DETAILS</span>
+            <h2 id="job-dialog-title">Add Job</h2>
+          </div>
+          <div class="field">
+            <label for="job-form-code">Job code</label>
+            <input id="job-form-code" name="code" type="text" required maxlength="4"
+              pattern="[A-Za-z0-9]{1,4}" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="job-form-description">Description</label>
+            <input id="job-form-description" name="description" type="text" required maxlength="20">
+          </div>
+          <p class="form-message" id="job-form-message" role="status" aria-live="polite" hidden></p>
+          <div class="editor-actions">
+            <button class="submit-button" id="save-job-button" type="submit"><span>Add Job</span></button>
+            <button class="secondary-button" id="cancel-job-button" type="button">Cancel</button>
           </div>
         </form>
       </dialog>

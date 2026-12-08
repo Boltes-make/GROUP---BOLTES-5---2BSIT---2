@@ -21,7 +21,9 @@ const rightsMessage = document.querySelector('#rights-message');
 const customersMessage = document.querySelector('#customers-message');
 const productsMessage = document.querySelector('#products-message');
 const departmentsMessage = document.querySelector('#departments-message');
+const jobsMessage = document.querySelector('#jobs-message');
 const departmentViewFilter = document.querySelector('#department-view-filter');
+const jobViewFilter = document.querySelector('#job-view-filter');
 const customerViewFilter = document.querySelector('#customer-view-filter');
 const productViewFilter = document.querySelector('#product-view-filter');
 const customerDialog = document.querySelector('#customer-dialog');
@@ -33,6 +35,9 @@ const productFormMessage = document.querySelector('#product-form-message');
 const departmentDialog = document.querySelector('#department-dialog');
 const departmentForm = document.querySelector('#department-form');
 const departmentFormMessage = document.querySelector('#department-form-message');
+const jobDialog = document.querySelector('#job-dialog');
+const jobForm = document.querySelector('#job-form');
+const jobFormMessage = document.querySelector('#job-form-message');
 const priceHistoryDialog = document.querySelector('#price-history-dialog');
 const priceHistoryMessage = document.querySelector('#price-history-message');
 const priceEditorForm = document.querySelector('#price-editor-form');
@@ -47,6 +52,7 @@ const saveUserButton = document.querySelector('#save-user-button');
 const saveCustomerButton = document.querySelector('#save-customer-button');
 const saveProductButton = document.querySelector('#save-product-button');
 const saveDepartmentButton = document.querySelector('#save-department-button');
+const saveJobButton = document.querySelector('#save-job-button');
 const savePriceButton = document.querySelector('#save-price-button');
 const storageKey = 'hope-community-session';
 const moduleDefinitions = [
@@ -65,6 +71,7 @@ let users = [];
 let customers = [];
 let products = [];
 let departments = [];
+let jobs = [];
 let priceHistory = [];
 let selectedPriceProduct = null;
 let customerPage = 1;
@@ -73,12 +80,16 @@ let productPage = 1;
 const productPageSize = 25;
 let departmentPage = 1;
 const departmentPageSize = 25;
+let jobPage = 1;
+const jobPageSize = 25;
 let customerSearchTimer = null;
 let customerRequestId = 0;
 let productSearchTimer = null;
 let productRequestId = 0;
 let departmentSearchTimer = null;
 let departmentRequestId = 0;
+let jobSearchTimer = null;
+let jobRequestId = 0;
 let priceHistoryRequestId = 0;
 let sessionRefreshPromise = null;
 let pendingResetEmail = '';
@@ -295,6 +306,98 @@ departmentForm.addEventListener('submit', async (event) => {
     showMessage(departmentFormMessage, 'error', error.message);
   } finally {
     setButtonBusy(saveDepartmentButton, false, isEditing ? 'Save Changes' : 'Add Department');
+  }
+});
+document.querySelector('#job-search').addEventListener('input', () => {
+  clearTimeout(jobSearchTimer);
+  jobSearchTimer = setTimeout(() => {
+    jobPage = 1;
+    loadJobs();
+  }, 250);
+});
+document.querySelector('#job-previous-page').addEventListener('click', () => {
+  if (jobPage > 1) {
+    jobPage -= 1;
+    loadJobs();
+  }
+});
+document.querySelector('#job-next-page').addEventListener('click', () => {
+  jobPage += 1;
+  loadJobs();
+});
+jobViewFilter.addEventListener('change', () => {
+  jobPage = 1;
+  loadJobs();
+});
+document.querySelector('#add-job-button').addEventListener('click', () => openJobEditor());
+document.querySelector('#cancel-job-button').addEventListener('click', closeJobEditor);
+document.querySelector('#jobs-table-body').addEventListener('click', async (event) => {
+  const button = event.target.closest('[data-job-action]');
+  if (!button) {
+    return;
+  }
+  const job = jobs.find((item) => item.code === button.dataset.jobCode);
+  if (!job) {
+    return;
+  }
+  if (button.dataset.jobAction === 'edit') {
+    openJobEditor(job);
+    return;
+  }
+  const restoring = button.dataset.jobAction === 'restore';
+  if ((!restoring && button.dataset.jobAction !== 'archive') ||
+      !window.confirm(`${restoring ? 'Restore' : 'Archive'} ${job.code} - ${job.description}?`)) {
+    return;
+  }
+
+  try {
+    await apiRequest(
+      `/api/jobs/${encodeURIComponent(job.code)}${restoring ? '/restore' : ''}`,
+      {
+        method: restoring ? 'POST' : 'DELETE',
+        accessToken: readSession()?.accessToken
+      }
+    );
+    jobPage = 1;
+    await loadJobs();
+    if (!jobsMessage.classList.contains('error')) {
+      showMessage(jobsMessage, 'success', restoring ? 'Job restored.' : 'Job archived.');
+    }
+  } catch (error) {
+    showMessage(jobsMessage, 'error', error.message);
+  }
+});
+jobForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  clearMessage(jobFormMessage);
+  const jobCode = jobForm.dataset.jobCode;
+  const isEditing = Boolean(jobCode);
+  const formData = new FormData(jobForm);
+  const body = {
+    code: formData.get('code').trim().toUpperCase(),
+    description: formData.get('description').trim()
+  };
+  setButtonBusy(saveJobButton, true, isEditing ? 'Saving changes...' : 'Adding job...');
+
+  try {
+    await apiRequest(
+      isEditing ? `/api/jobs/${encodeURIComponent(jobCode)}` : '/api/jobs',
+      {
+        method: isEditing ? 'PATCH' : 'POST',
+        accessToken: readSession()?.accessToken,
+        body: isEditing ? { description: body.description } : body
+      }
+    );
+    closeJobEditor();
+    jobPage = 1;
+    await loadJobs();
+    if (!jobsMessage.classList.contains('error')) {
+      showMessage(jobsMessage, 'success', isEditing ? 'Job updated.' : 'Job added.');
+    }
+  } catch (error) {
+    showMessage(jobFormMessage, 'error', error.message);
+  } finally {
+    setButtonBusy(saveJobButton, false, isEditing ? 'Save Changes' : 'Add Job');
   }
 });
 document.querySelector('#add-product-button').addEventListener('click', () => openProductEditor());
@@ -989,6 +1092,14 @@ function showAuthForms() {
   document.querySelector('#departments-table-body').replaceChildren();
   document.querySelector('#department-count').textContent = '';
   closeDepartmentEditor();
+  clearTimeout(jobSearchTimer);
+  jobs = [];
+  jobPage = 1;
+  jobRequestId += 1;
+  jobViewFilter.value = 'active';
+  document.querySelector('#jobs-table-body').replaceChildren();
+  document.querySelector('#job-count').textContent = '';
+  closeJobEditor();
   closeUserEditor();
 }
 
@@ -1029,6 +1140,8 @@ async function setAppView(viewName) {
   if (viewName === 'hr') {
     departmentPage = 1;
     loadDepartments();
+    jobPage = 1;
+    loadJobs();
   }
 }
 
@@ -1110,6 +1223,35 @@ async function loadDepartments() {
     departments = [];
     renderDepartments(0);
     showMessage(departmentsMessage, 'error', error.message);
+  }
+}
+
+async function loadJobs() {
+  const requestId = ++jobRequestId;
+  clearMessage(jobsMessage);
+  document.querySelector('#job-count').textContent = 'Loading...';
+  const params = new URLSearchParams({
+    page: String(jobPage),
+    search: document.querySelector('#job-search').value.trim(),
+    deleted: String(jobViewFilter.value === 'deleted')
+  });
+
+  try {
+    const result = await apiRequest(`/api/jobs?${params}`, {
+      accessToken: readSession()?.accessToken
+    });
+    if (requestId !== jobRequestId) {
+      return;
+    }
+    jobs = result.jobs;
+    renderJobs(result.total);
+  } catch (error) {
+    if (requestId !== jobRequestId) {
+      return;
+    }
+    jobs = [];
+    renderJobs(0);
+    showMessage(jobsMessage, 'error', error.message);
   }
 }
 
@@ -1346,6 +1488,67 @@ function renderDepartments(total) {
   document.querySelector('#department-previous-page').disabled = departmentPage <= 1;
   document.querySelector('#department-next-page').disabled = departmentPage >= pageCount;
   document.querySelector('#department-page-label').textContent = `Page ${departmentPage} of ${pageCount}`;
+}
+
+function renderJobs(total) {
+  const tableBody = document.querySelector('#jobs-table-body');
+  const showingArchived = jobViewFilter.value === 'deleted';
+  tableBody.replaceChildren();
+
+  jobs.forEach((job) => {
+    const row = document.createElement('tr');
+    appendTextCell(row, job.code);
+    appendTextCell(row, job.description || '—');
+    const actionsCell = document.createElement('td');
+    const actionGroup = document.createElement('div');
+    actionGroup.className = 'row-actions';
+    if (showingArchived && canManageHR('delete')) {
+      const restoreButton = document.createElement('button');
+      restoreButton.type = 'button';
+      restoreButton.className = 'row-action';
+      restoreButton.dataset.jobAction = 'restore';
+      restoreButton.dataset.jobCode = job.code;
+      restoreButton.textContent = 'Restore';
+      actionGroup.append(restoreButton);
+    } else if (!showingArchived && canManageHR('edit')) {
+      const editButton = document.createElement('button');
+      editButton.type = 'button';
+      editButton.className = 'row-action';
+      editButton.dataset.jobAction = 'edit';
+      editButton.dataset.jobCode = job.code;
+      editButton.textContent = 'Edit';
+      actionGroup.append(editButton);
+    }
+    if (!showingArchived && canManageHR('delete')) {
+      const archiveButton = document.createElement('button');
+      archiveButton.type = 'button';
+      archiveButton.className = 'row-action';
+      archiveButton.dataset.jobAction = 'archive';
+      archiveButton.dataset.jobCode = job.code;
+      archiveButton.textContent = 'Archive';
+      actionGroup.append(archiveButton);
+    }
+    if (!actionGroup.childElementCount) {
+      actionGroup.textContent = '—';
+    }
+    actionsCell.append(actionGroup);
+    row.append(actionsCell);
+    tableBody.append(row);
+  });
+
+  document.querySelector('#add-job-button').hidden = showingArchived || !canManageHR('create');
+  jobViewFilter.hidden = !canManageHR('delete');
+  document.querySelector('#job-list-heading').textContent = showingArchived ? 'Archived Jobs' : 'Jobs';
+  const pageCount = Math.max(1, Math.ceil(total / jobPageSize));
+  document.querySelector('#job-count').textContent = `${total} ${total === 1 ? 'job' : 'jobs'}`;
+  document.querySelector('#empty-jobs').textContent = showingArchived
+    ? 'No archived jobs found.'
+    : 'No jobs found. Try changing your search.';
+  document.querySelector('#empty-jobs').hidden = jobs.length !== 0;
+  document.querySelector('#job-pagination').hidden = total <= jobPageSize;
+  document.querySelector('#job-previous-page').disabled = jobPage <= 1;
+  document.querySelector('#job-next-page').disabled = jobPage >= pageCount;
+  document.querySelector('#job-page-label').textContent = `Page ${jobPage} of ${pageCount}`;
 }
 
 function renderCustomers(total) {
@@ -1663,6 +1866,33 @@ function closeDepartmentEditor() {
   document.querySelector('#department-form-code').readOnly = false;
   clearMessage(departmentFormMessage);
   setButtonBusy(saveDepartmentButton, false, 'Add Department');
+}
+
+function openJobEditor(job = null) {
+  jobForm.reset();
+  clearMessage(jobFormMessage);
+  const isEditing = Boolean(job);
+  jobForm.dataset.jobCode = job?.code || '';
+  document.querySelector('#job-dialog-title').textContent = isEditing ? 'Edit Job' : 'Add Job';
+  document.querySelector('#job-form-label').textContent = isEditing ? 'UPDATE JOB' : 'JOB DETAILS';
+  const codeInput = document.querySelector('#job-form-code');
+  codeInput.value = job?.code || '';
+  codeInput.readOnly = isEditing;
+  document.querySelector('#job-form-description').value = job?.description || '';
+  setButtonBusy(saveJobButton, false, isEditing ? 'Save Changes' : 'Add Job');
+  jobDialog.showModal();
+  document.querySelector(isEditing ? '#job-form-description' : '#job-form-code').focus();
+}
+
+function closeJobEditor() {
+  if (jobDialog.open) {
+    jobDialog.close();
+  }
+  jobForm.reset();
+  jobForm.dataset.jobCode = '';
+  document.querySelector('#job-form-code').readOnly = false;
+  clearMessage(jobFormMessage);
+  setButtonBusy(saveJobButton, false, 'Add Job');
 }
 
 customerForm.addEventListener('submit', async (event) => {
