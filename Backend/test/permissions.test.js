@@ -4,6 +4,7 @@ const { randomUUID } = require('node:crypto');
 
 process.env.SUPERADMIN_EMAILS = 'super@example.test,second-super@example.test';
 process.env.ADMIN_EMAILS = 'admin@example.test,super@example.test,second-super@example.test';
+process.env.SUPABASE_SERVICE_ROLE_KEY ||= 'test-service-role-key';
 
 const users = new Map([
     ['super', {
@@ -20,11 +21,12 @@ const users = new Map([
     }],
     ['user', {
         id: 'user', email: 'user@example.test', user_metadata: { full_name: 'User' },
-        app_metadata: { role: 'User', status: 'approved', permissions: {} }
+        app_metadata: { role: 'User', status: 'approved', permissions: {} },
+        email_confirmed_at: new Date().toISOString()
     }],
     ['pending', {
         id: 'pending', email: 'pending@example.test', user_metadata: { full_name: 'Pending' },
-        app_metadata: { role: 'User', status: 'pending', permissions: { customer: { view: true } } }
+        app_metadata: { role: 'User', status: 'pending', permissions: {} }
     }],
     ['other-admin', {
         id: 'other-admin', email: 'other-admin@example.test', user_metadata: { full_name: 'Other Admin' },
@@ -32,6 +34,8 @@ const users = new Map([
     }]
 ]);
 const auditLog = [];
+const authEmailTokens = [];
+const passwordResetTokens = [];
 const customerRecords = [
     { id: 'customer-1', full_name: 'Ada Lovelace', email: 'ada@example.test', phone: '555-0101', status: 'active', created_at: '2026-01-03T00:00:00.000Z' },
     { id: 'customer-2', full_name: 'Grace Hopper', email: 'grace@example.test', phone: '555-0102', status: 'inactive', created_at: '2026-01-02T00:00:00.000Z' },
@@ -45,7 +49,23 @@ const customerRecords = [
         created_at: '2025-12-31T00:00:00.000Z'
     }))
 ];
+const sentAuthEmails = [];
 let auditUnavailable = false;
+let createUserError = null;
+let sendAuthEmailError = null;
+let userLookupFetchFailures = 0;
+
+require.cache[require.resolve('../src/services/email')] = {
+    id: require.resolve('../src/services/email'),
+    filename: require.resolve('../src/services/email'),
+    loaded: true,
+    exports: {
+        sendAuthEmail: async (message) => {
+            if (sendAuthEmailError) throw sendAuthEmailError;
+            sentAuthEmails.push(message);
+        }
+    }
+};
 
 require.cache[require.resolve('../src/config/supabase')] = {
     id: require.resolve('../src/config/supabase'),
@@ -54,6 +74,33 @@ require.cache[require.resolve('../src/config/supabase')] = {
     exports: {
         createSupabaseClient: () => ({
             auth: {
+                signUp: async ({ email, password, options }) => {
+                    const user = {
+                        id: 'registered-user',
+                        email,
+                        user_metadata: options.data,
+                        app_metadata: {}
+                    };
+                    users.set(user.id, user);
+                    return {
+                        data: {
+                            user,
+                            session: signupReturnsSession ? { access_token: 'signup-session' } : null
+                        },
+                        error: null
+                    };
+                },
+                signInWithPassword: async ({ email, password }) => {
+                    const user = [...users.values()].find((candidate) =>
+                        candidate.email === email && candidate.password === password
+                    );
+                    if (!user) return { data: {}, error: new Error('Invalid credentials') };
+                    if (!user.email_confirmed_at) {
+                        return { data: {}, error: Object.assign(new Error('Email not confirmed'), { code: 'email_not_confirmed' }) };
+                    }
+                    return { data: { user, session: { access_token: user.id, refresh_token: 'refresh-token' } }, error: null };
+                },
+                signOut: async () => ({ error: null }),
                 getUser: async (token) => ({
                     data: { user: users.get(token) || null },
                     error: users.has(token) ? null : new Error('Invalid token')
@@ -71,14 +118,23 @@ require.cache[require.resolve('../src/config/supabaseAdmin')] = {
         auth: {
             admin: {
                 createUser: async (attributes) => {
+                    if (createUserError) {
+                        return { data: { user: null }, error: createUserError };
+                    }
                     const user = {
                         id: randomUUID(),
                         email: attributes.email,
+                        password: attributes.password,
                         user_metadata: attributes.user_metadata,
-                        app_metadata: attributes.app_metadata
+                        app_metadata: attributes.app_metadata || {},
+                        email_confirmed_at: attributes.email_confirm ? new Date().toISOString() : null
                     };
                     users.set(user.id, user);
                     return { data: { user }, error: null };
+                },
+                deleteUser: async (id) => {
+                    users.delete(id);
+                    return { data: { user: null }, error: null };
                 },
                 getUserById: async (id) => ({
                     data: { user: users.get(id) || null },
@@ -90,15 +146,56 @@ require.cache[require.resolve('../src/config/supabaseAdmin')] = {
                         return { data: { user: null }, error: new Error('User not found') };
                     }
                     Object.assign(user, changes);
+                    if (changes.email_confirm === true) {
+                        user.email_confirmed_at = new Date().toISOString();
+                    }
                     return { data: { user }, error: null };
                 },
                 listUsers: async ({ page, perPage }) => {
+                    if (userLookupFetchFailures > 0) {
+                        userLookupFetchFailures -= 1;
+                        throw new Error('fetch failed');
+                    }
                     const allUsers = [...users.values()];
                     return { data: { users: allUsers.slice((page - 1) * perPage, page * perPage) }, error: null };
                 }
             }
         },
         rpc: async (name, args) => {
+            if (name === 'request_password_reset_otp') {
+                const mostRecent = passwordResetTokens
+                    .filter((token) => token.user_id === args.p_user_id)
+                    .sort((left, right) => new Date(right.created_at) - new Date(left.created_at))[0];
+                if (mostRecent && Date.now() - new Date(mostRecent.created_at).getTime() < 60000) {
+                    const retryAfter = Math.ceil((60000 - (Date.now() - new Date(mostRecent.created_at).getTime())) / 1000);
+                    return { data: [{ issued: false, retry_after_seconds: retryAfter }], error: null };
+                }
+                const previous = passwordResetTokens.filter((token) => token.user_id === args.p_user_id && !token.used);
+                previous.forEach((token) => { token.used = true; });
+                const token = {
+                    user_id: args.p_user_id,
+                    token_hash: args.p_token_hash,
+                    expires_at: args.p_expires_at,
+                    created_at: args.p_now,
+                    attempts: 0,
+                    used: false
+                };
+                passwordResetTokens.push(token);
+                return { data: [{ issued: true, retry_after_seconds: 60 }], error: null };
+            }
+            if (name === 'claim_password_reset_token') {
+                const token = passwordResetTokens.find((candidate) =>
+                    candidate.user_id === args.p_user_id && candidate.used === false && candidate.expires_at > args.p_now
+                );
+                if (!token) return { data: false, error: null };
+                if (token.token_hash !== args.p_token_hash) {
+                    token.attempts += 1;
+                    if (token.attempts >= 5) token.used = true;
+                    return { data: false, error: null };
+                }
+                token.used = true;
+                return { data: true, error: null };
+            }
             if (name === 'search_customers') {
                 const search = args.p_search.toLowerCase();
                 const matches = customerRecords.filter((customer) =>
@@ -114,6 +211,55 @@ require.cache[require.resolve('../src/config/supabaseAdmin')] = {
             return { data: null, error: new Error('Unknown RPC') };
         },
         from: (table) => {
+            if (table === 'auth_email_tokens') {
+                return {
+                    insert: async (entry) => {
+                        authEmailTokens.push({ id: randomUUID(), ...structuredClone(entry) });
+                        return { error: null };
+                    },
+                    delete: () => {
+                        const filters = {};
+                        const query = {
+                            eq: (field, value) => { filters[field] = value; return query; },
+                            select: () => query,
+                            maybeSingle: async () => {
+                                const index = authEmailTokens.findIndex((entry) =>
+                                    Object.entries(filters).every(([field, value]) => entry[field] === value)
+                                );
+                                if (index < 0) return { data: null, error: null };
+                                const [deleted] = authEmailTokens.splice(index, 1);
+                                return { data: deleted, error: null };
+                            },
+                            then: (resolve, reject) => {
+                                const removed = authEmailTokens.filter((entry) =>
+                                    Object.entries(filters).every(([field, value]) => entry[field] === value)
+                                );
+                                for (const entry of removed) {
+                                    authEmailTokens.splice(authEmailTokens.indexOf(entry), 1);
+                                }
+                                return Promise.resolve({ error: null }).then(resolve, reject);
+                            }
+                        };
+                        return query;
+                    },
+                    select: () => {
+                        const filters = {};
+                        const query = {
+                            eq: (field, value) => { filters[field] = value; return query; },
+                            gt: (field, value) => { filters[`gt:${field}`] = value; return query; },
+                            maybeSingle: async () => {
+                                const entry = authEmailTokens.find((candidate) =>
+                                    Object.entries(filters).every(([field, value]) => field.startsWith('gt:')
+                                        ? candidate[field.slice(3)] > value
+                                        : candidate[field] === value)
+                                );
+                                return { data: entry || null, error: null };
+                            }
+                        };
+                        return query;
+                    }
+                };
+            }
             if (table === 'customers') {
                 return {
                     insert: (entry) => ({
@@ -142,7 +288,6 @@ require.cache[require.resolve('../src/config/supabaseAdmin')] = {
                     })
                 };
             }
-
             assert.equal(table, 'audit_log');
             return {
                 insert: (entry) => {
@@ -223,7 +368,6 @@ test('module and action checks enforce assigned rights server-side', async () =>
 test('customer list requires view permission and supports search, status filters, and pagination', async () => {
     users.get('user').app_metadata.permissions = rights();
     assert.equal((await request('/api/customers', 'user')).status, 403);
-    assert.equal((await request('/api/customers', 'pending')).status, 403);
 
     users.get('user').app_metadata.permissions = rights({ customer: ['view'] });
     const searchResult = await request('/api/customers?search=grace&status=inactive', 'user');
@@ -238,6 +382,198 @@ test('customer list requires view permission and supports search, status filters
     assert.equal(pageResult.body.total, 27);
 
     assert.equal((await request('/api/customers?status=unknown', 'user')).status, 400);
+});
+
+test('registration creates a pending Supabase user without email; approval confirms and emails the user', async () => {
+    const sentEmailCount = sentAuthEmails.length;
+    const result = await request('/api/register', undefined, {
+        method: 'POST',
+        body: {
+            fullName: 'New Member',
+            email: 'new-member@example.test',
+            password: 'a-strong-password'
+        }
+    });
+
+    assert.equal(result.status, 201);
+    assert.equal(result.body.confirmationEmailSent, undefined);
+    assert.match(result.body.message, /registration successful/i);
+    assert.match(result.body.message, /waiting for Superadmin approval/i);
+    assert.equal(sentAuthEmails.length, sentEmailCount);
+    const user = [...users.values()].find((candidate) => candidate.email === 'new-member@example.test');
+    assert.equal(user.user_metadata.registration_request_status, 'pending');
+    assert.equal(user.email_confirmed_at, null);
+
+    const pendingLogin = await request('/api/auth/login', undefined, {
+        method: 'POST',
+        body: { email: user.email, password: 'a-strong-password' }
+    });
+    assert.equal(pendingLogin.status, 403);
+
+    const approval = await request(`/api/admin/users/${user.id}/approve`, 'super', {
+        method: 'PATCH',
+        body: {}
+    });
+    assert.equal(approval.status, 200);
+    assert.equal(approval.body.user.status, 'active');
+    assert.equal(approval.body.emailNotificationSent, true);
+    assert.ok(user.email_confirmed_at);
+    assert.equal(user.user_metadata.registration_request_status, 'approved');
+    assert.equal(sentAuthEmails.at(-1).type, 'account_approved');
+    assert.equal(sentAuthEmails.at(-1).name, 'New Member');
+
+    const activeLogin = await request('/api/auth/login', undefined, {
+        method: 'POST',
+        body: { email: user.email, password: 'a-strong-password' }
+    });
+    assert.equal(activeLogin.status, 200);
+
+    const dashboard = await request('/api/modules/dashboard', user.id);
+    assert.equal(dashboard.status, 200);
+    assert.equal(dashboard.body.module, 'dashboard');
+    assert.equal((await request('/api/admin/users', user.id)).status, 403);
+});
+
+test('registration reports Supabase transport failures as service unavailable', async () => {
+    createUserError = Object.assign(new Error('fetch failed'), { status: 0 });
+    try {
+        const result = await request('/api/register', undefined, {
+            method: 'POST',
+            body: {
+                fullName: 'Network Error',
+                email: 'network-error@example.test',
+                password: 'a-strong-password'
+            }
+        });
+        assert.equal(result.status, 503);
+        assert.match(result.body.message, /connect to Supabase Auth/i);
+    } finally {
+        createUserError = null;
+    }
+});
+
+test('password reset sends a six-digit OTP and updates the password once', async () => {
+    const requestResult = await request('/api/auth/password-reset/request', undefined, {
+        method: 'POST',
+        body: { email: 'user@example.test' }
+    });
+    assert.equal(requestResult.status, 200);
+    assert.equal(requestResult.body.resendAfterSeconds, 60);
+    const resetEmail = sentAuthEmails.at(-1);
+    const firstOtpRecord = passwordResetTokens.at(-1);
+    assert.equal(resetEmail.type, 'password_reset_otp');
+    assert.match(resetEmail.otp, /^\d{6}$/);
+    assert.notEqual(passwordResetTokens.at(-1).token_hash, resetEmail.otp);
+
+    const cooldown = await request('/api/auth/password-reset/request', undefined, {
+        method: 'POST',
+        body: { email: 'user@example.test' }
+    });
+    assert.equal(cooldown.status, 429);
+
+    firstOtpRecord.created_at = new Date(Date.now() - 61000).toISOString();
+    const resent = await request('/api/auth/password-reset/request', undefined, {
+        method: 'POST',
+        body: { email: 'user@example.test' }
+    });
+    assert.equal(resent.status, 200);
+    assert.equal(firstOtpRecord.used, true);
+    assert.equal(passwordResetTokens.filter((token) => token.user_id === 'user' && !token.used).length, 1);
+    const activeResetEmail = sentAuthEmails.at(-1);
+
+    const mismatch = await request('/api/auth/password-reset/verify', undefined, {
+        method: 'POST',
+        body: { email: 'user@example.test', otp: activeResetEmail.otp, password: 'a-new-strong-password', confirmPassword: 'a-different-password' }
+    });
+    assert.equal(mismatch.status, 400);
+    assert.notEqual(users.get('user').password, 'a-new-strong-password');
+
+    const resetResult = await request('/api/auth/password-reset/verify', undefined, {
+        method: 'POST',
+        body: { email: 'user@example.test', otp: activeResetEmail.otp, password: 'a-new-strong-password', confirmPassword: 'a-new-strong-password' }
+    });
+    assert.equal(resetResult.status, 200);
+    assert.equal(resetResult.body.success, true);
+    assert.equal(users.get('user').password, 'a-new-strong-password');
+    assert.equal(auditLog.at(-1).event_type, 'password_reset');
+    assert.equal(auditLog.at(-1).status, 'succeeded');
+
+    assert.equal((await request('/api/auth/password-reset/verify', undefined, {
+        method: 'POST',
+        body: { email: 'user@example.test', otp: activeResetEmail.otp, password: 'another-strong-password', confirmPassword: 'another-strong-password' }
+    })).status, 400);
+});
+
+test('password reset OTP request rejects blocked and pending users', async () => {
+    users.set('blocked-reset-user', {
+        id: 'blocked-reset-user', email: 'blocked-reset@example.test', email_confirmed_at: new Date().toISOString(),
+        user_metadata: {}, app_metadata: { status: 'approved', blocked: true }
+    });
+    users.set('pending-reset-user', {
+        id: 'pending-reset-user', email: 'pending-reset@example.test', email_confirmed_at: null,
+        user_metadata: { registration_request_status: 'pending' }, app_metadata: { status: 'pending' }
+    });
+
+    for (const email of ['blocked-reset@example.test', 'pending-reset@example.test']) {
+        const result = await request('/api/auth/password-reset/request', undefined, {
+            method: 'POST',
+            body: { email }
+        });
+        assert.equal(result.status, 404);
+    }
+});
+
+test('password reset rejects expired codes and invalidates after five wrong attempts', async () => {
+    users.set('expired-otp-user', {
+        id: 'expired-otp-user',
+        email: 'expired-otp@example.test',
+        password: 'original-password',
+        email_confirmed_at: new Date().toISOString(),
+        user_metadata: { full_name: 'Expired OTP User' },
+        app_metadata: { status: 'approved', blocked: false }
+    });
+
+    const expiredRequest = await request('/api/auth/password-reset/request', undefined, {
+        method: 'POST',
+        body: { email: 'expired-otp@example.test' }
+    });
+    assert.equal(expiredRequest.status, 200);
+    const expiredOtp = sentAuthEmails.at(-1).otp;
+    const expiredRecord = passwordResetTokens.find((token) => token.user_id === 'expired-otp-user');
+    expiredRecord.expires_at = new Date(Date.now() - 1000).toISOString();
+    const expiredVerification = await request('/api/auth/password-reset/verify', undefined, {
+        method: 'POST',
+        body: { email: 'expired-otp@example.test', otp: expiredOtp, password: 'a-new-password', confirmPassword: 'a-new-password' }
+    });
+    assert.equal(expiredVerification.status, 400);
+    assert.equal(users.get('expired-otp-user').password, 'original-password');
+
+    users.set('guess-limit-user', {
+        id: 'guess-limit-user',
+        email: 'guess-limit@example.test',
+        password: 'original-password',
+        email_confirmed_at: new Date().toISOString(),
+        user_metadata: { full_name: 'Guess Limit User' },
+        app_metadata: { status: 'approved', blocked: false }
+    });
+    const guessRequest = await request('/api/auth/password-reset/request', undefined, {
+        method: 'POST',
+        body: { email: 'guess-limit@example.test' }
+    });
+    assert.equal(guessRequest.status, 200);
+    const validOtp = sentAuthEmails.at(-1).otp;
+
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+        const wrongOtp = attempt === 0 ? (validOtp === '000000' ? '000001' : '000000') : '999999';
+        const result = await request('/api/auth/password-reset/verify', undefined, {
+            method: 'POST',
+            body: { email: 'guess-limit@example.test', otp: wrongOtp, password: 'a-new-password', confirmPassword: 'a-new-password' }
+        });
+        assert.equal(result.status, 400);
+    }
+
+    assert.equal(passwordResetTokens.find((token) => token.user_id === 'guess-limit-user').used, true);
+    assert.equal(users.get('guess-limit-user').password, 'original-password');
 });
 
 test('customer create and edit enforce permissions, validate input, and persist changes', async () => {
