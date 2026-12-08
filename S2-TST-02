@@ -1,0 +1,23 @@
+Test Cases: Product and Price History
+
+Product Catalog and Details
+TC-01: View product list - Open the Product view -> Product items load cleanly with key details (name, current price, stock or status) and no console or server errors.
+TC-02: Search and filter products - Search by product name, SKU, or ID, or apply filters -> Matching products appear accurately and non-matching items are filtered out.
+TC-03: View product details - Select a product record to view full details -> Product information displays accurately without missing or broken fields.
+
+Create and Edit Product
+TC-04: Create product with valid details - Enter valid product name, price, and required details and submit -> New product is created, saved in the database, and appears in the product list.
+TC-05: Create product with duplicate identifier or invalid fields - Submit a product using a duplicate SKU/name or missing/invalid fields -> Creation is rejected with a clear validation or error message and no invalid record is saved.
+TC-06: Edit product details validly - Update a product's name, description, or non-price fields with valid data and save -> Changes persist in the database and updated details appear in the UI.
+TC-07: Edit product with invalid or blank required fields - Clear required fields or enter invalid values while editing a product and attempt to save -> Update is blocked with validation error messages and original product data stays intact.
+
+Price Update and Price History
+TC-08: Update product price and record price history - Change an existing product's price to a new valid amount and save -> Current product price updates, and a new price history entry is recorded with the updated price, previous/new value details, and timestamp or actor info.
+TC-09: View price history for a product - Open or view the price history of a product that has had one or more price changes -> Chronological or ordered price history records display accurately with previous/new prices and dates/times.
+TC-10: Price history remains intact after subsequent price changes - Update the product's price a second or third time -> Each price change appends or records its own history entry without overwriting or losing earlier price history records.
+TC-11: Reject invalid or non-positive price update - Attempt to set a negative, zero (if disallowed), or non-numeric price on create or edit -> Price update is rejected with a validation error, current price remains unchanged, and no invalid price history entry is created.
+TC-12: Handle product with no price change history - View price history for a newly created product with no subsequent price updates -> Displays initial price state or empty/no-history message cleanly without console or server errors.
+
+Status, Deletion, and Permissions
+TC-13: Delete or archive product record - Delete or archive a product record and confirm -> Product is removed or marked inactive/deleted as designed, and related price history behavior matches system rules without errors.
+TC-14: Unauthorized access to product and price actions - Attempt to create, edit, change price, or delete products without required role permissions -> Action is blocked in the UI and rejected by the server without modifying product data or price history.
