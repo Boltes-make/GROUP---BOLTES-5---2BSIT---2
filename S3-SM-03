@@ -1,0 +1,23 @@
+Mid-Sprint Check Notes and Impediment Log (Sprint 3): GROUP---BOLTES-5---2BSIT---2
+
+Overview
+- Sprint: Sprint 3 (Weeks 5–6 of the 8-week schedule)
+- Repository: GROUP---BOLTES-5---2BSIT---2
+- Target Branch: main
+- Focus: Mid-sprint progress on testing, verification, usability review, and Sprint 2 carryover resolution
+
+Mid-Sprint Check Notes
+- Current Progress: [Summarize Sprint 3 progress so far across Module 5 testing/verification and any P1/P2 Sprint 2 carryover items.]
+- Completed Items: [List finished checks, fixes, commits, or PRs merged/reviewed.]
+- In-Progress Items: [List active test runs, usability review notes, carryover items, or open PRs.]
+- Upcoming Priorities: [List remaining tests, USABILITY_REVIEW.md checks, and PR reviews needed before Sprint 3 review.]
+
+Impediment Log
+- Impediment 1: [Describe test environment, database migration, or carryover blocker] | Owner: [Name] | Status: Open / Blocked / Resolved
+- Impediment 2: [Describe pending PR review, dependency, or usability issue] | Owner: [Name] | Status: Open / Blocked / Resolved
+- No Active Blockers (if none): [State if there are currently no blockers holding up Sprint 3 progress.]
+
+Action Items and Next Steps
+- [Action 1: Resolve or unblock P1/Open impediments with assigned owners and target dates.]
+- [Action 2: Complete Guide Module 5 testing/verification and USABILITY_REVIEW.md checks on dedicated branches.]
+- [Action 3: Open or update Pull Requests targeting main with clear summaries and verify no merge conflicts.]
