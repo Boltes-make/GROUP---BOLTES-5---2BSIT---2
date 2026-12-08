@@ -12,11 +12,36 @@ const frontendPath = path.resolve(__dirname, '../Frontend');
 const permissionModules = ['customer', 'product', 'hr', 'sales', 'reports'];
 const permissionActions = ['view', 'create', 'edit', 'delete'];
 const hrPermissionActions = [...permissionActions, 'view_job_history'];
+const reportPermissionActions = [
+    'view_product_master_list',
+    'view_active_employees',
+    'view_all_employees',
+    'view_employee_job_history'
+];
+const reportDefinitions = {
+    product_master_list: {
+        permission: 'view_product_master_list',
+        title: 'Product Master List'
+    },
+    active_employees: {
+        permission: 'view_active_employees',
+        title: 'Active Employees'
+    },
+    all_employees: {
+        permission: 'view_all_employees',
+        title: 'All Employees'
+    },
+    employee_job_history: {
+        permission: 'view_employee_job_history',
+        title: 'Employee Job History'
+    }
+};
 const productPageSize = 25;
 const productFetchPageSize = 500;
 const priceHistoryFetchPageSize = 500;
 const jobHistoryFetchPageSize = 500;
 const salesPageSize = 25;
+const reportFetchPageSize = 500;
 
 function emptyPermissions() {
     return Object.fromEntries(permissionModules.map((module) => [
@@ -26,7 +51,9 @@ function emptyPermissions() {
 }
 
 function permissionActionsFor(module) {
-    return module === 'hr' ? hrPermissionActions : permissionActions;
+    if (module === 'hr') return hrPermissionActions;
+    if (module === 'reports') return [...permissionActions, ...reportPermissionActions];
+    return permissionActions;
 }
 
 function normalizePermissions(value) {
@@ -53,6 +80,14 @@ function validPermissions(value) {
             value[module] && typeof value[module] === 'object' && !Array.isArray(value[module]) &&
             permissionActionsFor(module).every((action) => typeof value[module][action] === 'boolean')
         );
+}
+
+function canViewModule(permissions, module) {
+    return permissions[module]?.view === true ||
+        (module === 'reports' && reportPermissionActions.some((action) =>
+            permissions.reports[action] === true &&
+            (action !== 'view_employee_job_history' || permissions.hr.view_job_history === true)
+        ));
 }
 
 app.use(cors());
@@ -382,8 +417,9 @@ app.get('/api/modules/:module', async (req, res) => {
         if (module === 'users' && !isAdmin(data.user)) {
             return res.status(403).json({ success: false, message: 'Administrator access is required.' });
         }
+        const permissions = normalizePermissions(data.user.app_metadata?.permissions);
         if (permissionModules.includes(module) &&
-            !normalizePermissions(data.user.app_metadata?.permissions)[module].view &&
+            !canViewModule(permissions, module) &&
             !isAdmin(data.user)) {
             return res.status(403).json({ success: false, message: 'You do not have permission to view this module.' });
         }
@@ -3225,7 +3261,9 @@ app.post('/api/modules/:module/authorize/:action', async (req, res) => {
     }
     const { module, action } = req.params;
     if (!permissionModules.includes(module) ||
-        (!permissionActions.includes(action) && !(module === 'hr' && action === 'view_job_history'))) {
+        (!permissionActions.includes(action) &&
+            !(module === 'hr' && action === 'view_job_history') &&
+            !(module === 'reports' && reportPermissionActions.includes(action)))) {
         return res.status(404).json({ success: false, message: 'Module action not found.' });
     }
 
@@ -3241,7 +3279,10 @@ app.post('/api/modules/:module/authorize/:action', async (req, res) => {
                 message: 'Your account has been blocked. Contact an administrator.'
             });
         }
-        const hasPermission = normalizePermissions(data.user.app_metadata?.permissions)[module][action];
+        const permissions = normalizePermissions(data.user.app_metadata?.permissions);
+        const hasPermission = action === 'view'
+            ? canViewModule(permissions, module)
+            : permissions[module][action];
         if (!hasPermission && !(action === 'view_job_history' && isAdmin(data.user))) {
             return res.status(403).json({
                 success: false,
@@ -3254,6 +3295,264 @@ app.post('/api/modules/:module/authorize/:action', async (req, res) => {
     } catch (error) {
         console.error('MODULE ACTION AUTHORIZATION ERROR:', error.message);
         return res.status(503).json({ success: false, message: 'Could not verify module permissions. Please try again.' });
+    }
+});
+
+async function fetchReportRows(adminClient, table, columns, orderFields, filters = []) {
+    const rows = [];
+    for (let offset = 0; ; offset += reportFetchPageSize) {
+        let query = adminClient.from(table).select(columns);
+        filters.forEach(({ field, value }) => {
+            query = query.eq(field, value);
+        });
+        orderFields.forEach((field) => {
+            query = query.order(field, { ascending: true });
+        });
+        const { data, error } = await query.range(offset, offset + reportFetchPageSize - 1);
+        if (error || !Array.isArray(data)) {
+            return { data: null, error: error || new Error(`${table} report query returned an invalid response.`) };
+        }
+
+        rows.push(...data);
+        if (data.length < reportFetchPageSize) {
+            break;
+        }
+    }
+    return { data: rows, error: null };
+}
+
+async function fetchReportCurrentPrices(adminClient, productCodes, today) {
+    const currentPrices = new Map();
+    for (let start = 0; start < productCodes.length; start += productFetchPageSize) {
+        const codes = productCodes.slice(start, start + productFetchPageSize);
+        for (let offset = 0; ; offset += priceHistoryFetchPageSize) {
+            const { data, error } = await adminClient
+                .from('pricehist')
+                .select('prodcode,effdate,unitprice')
+                .in('prodcode', codes)
+                .eq('is_deleted', false)
+                .lte('effdate', today)
+                .order('effdate', { ascending: false })
+                .order('prodcode', { ascending: true })
+                .range(offset, offset + priceHistoryFetchPageSize - 1);
+            if (error || !Array.isArray(data)) {
+                return {
+                    data: null,
+                    error: error || new Error('Current product price query returned an invalid response.')
+                };
+            }
+
+            for (const price of data) {
+                const unitPrice = Number(price.unitprice);
+                if (!codes.includes(price.prodcode) || typeof price.effdate !== 'string' ||
+                    !Number.isFinite(unitPrice) || unitPrice <= 0) {
+                    return { data: null, error: new Error('Current product price query returned an invalid record.') };
+                }
+                if (!currentPrices.has(price.prodcode)) {
+                    currentPrices.set(price.prodcode, {
+                        unitPrice,
+                        effectiveDate: price.effdate
+                    });
+                }
+            }
+
+            const allCodesHavePrices = codes.every((code) => currentPrices.has(code));
+            if (data.length < priceHistoryFetchPageSize || allCodesHavePrices) {
+                break;
+            }
+        }
+    }
+    return { data: currentPrices, error: null };
+}
+
+app.get('/api/reports/:reportId', async (req, res) => {
+    const reportId = req.params.reportId;
+    const report = Object.prototype.hasOwnProperty.call(reportDefinitions, reportId)
+        ? reportDefinitions[reportId]
+        : null;
+    if (!report) {
+        return res.status(404).json({ success: false, message: 'Report not found.' });
+    }
+
+    const accessToken = getBearerToken(req);
+    if (!accessToken) {
+        return res.status(401).json({ success: false, message: 'Please sign in to continue.' });
+    }
+
+    let user;
+    try {
+        const client = createSupabaseClient();
+        const { data, error } = await client.auth.getUser(accessToken);
+        if (error || !data.user) {
+            return res.status(401).json({ success: false, message: 'Your session has expired. Please sign in again.' });
+        }
+        user = data.user;
+    } catch (error) {
+        console.error('REPORT AUTHORIZATION ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not verify report permissions. Please try again.' });
+    }
+
+    if (isBlocked(user) || isPending(user)) {
+        return res.status(403).json({
+            success: false,
+            message: isBlocked(user)
+                ? 'Your account has been blocked. Contact an administrator.'
+                : 'Your account is pending approval.'
+        });
+    }
+    const permissions = normalizePermissions(user.app_metadata?.permissions);
+    if (!permissions.reports[report.permission] && !isAdmin(user)) {
+        return res.status(403).json({ success: false, message: 'You do not have permission to view this report.' });
+    }
+    if (reportId === 'employee_job_history' &&
+        !permissions.hr.view_job_history && !isAdmin(user)) {
+        return res.status(403).json({ success: false, message: 'You do not have permission to view job history.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        let rows;
+
+        if (reportId === 'product_master_list') {
+            const productsResult = await fetchReportRows(
+                adminClient,
+                'product',
+                'prodcode,description,unit,status',
+                ['prodcode'],
+                [{ field: 'is_deleted', value: false }]
+            );
+            if (productsResult.error) {
+                console.error('PRODUCT MASTER REPORT ERROR:', productsResult.error.message);
+                return res.status(503).json({ success: false, message: 'Could not load the Product Master List. Please try again.' });
+            }
+            if (productsResult.data.some((product) =>
+                typeof product.prodcode !== 'string' ||
+                (product.description !== null && typeof product.description !== 'string') ||
+                (product.unit !== null && typeof product.unit !== 'string') ||
+                (product.status !== null && typeof product.status !== 'string'))) {
+                console.error('PRODUCT MASTER REPORT ERROR: Product query returned invalid records.');
+                return res.status(503).json({ success: false, message: 'Could not load the Product Master List. Please try again.' });
+            }
+            const pricesResult = await fetchReportCurrentPrices(
+                adminClient,
+                productsResult.data.map((product) => product.prodcode),
+                new Date().toISOString().slice(0, 10)
+            );
+            if (pricesResult.error) {
+                console.error('PRODUCT MASTER REPORT PRICE ERROR:', pricesResult.error.message);
+                return res.status(503).json({ success: false, message: 'Could not load current product prices. Please try again.' });
+            }
+            rows = productsResult.data.map((product) => {
+                const price = pricesResult.data.get(product.prodcode);
+                return {
+                    code: product.prodcode,
+                    description: product.description || '',
+                    unit: product.unit || '',
+                    status: product.status || '',
+                    currentPrice: price?.unitPrice ?? null,
+                    currentPriceEffectiveDate: price?.effectiveDate ?? null
+                };
+            });
+        } else if (reportId === 'active_employees' || reportId === 'all_employees') {
+            const employeesResult = await fetchReportRows(
+                adminClient,
+                'employee',
+                'empno,firstname,lastname,hiredate,sepdate',
+                ['lastname', 'firstname', 'empno'],
+                [{ field: 'is_deleted', value: false }]
+            );
+            if (employeesResult.error || employeesResult.data.some((employee) =>
+                typeof employee.empno !== 'string' ||
+                (employee.firstname !== null && typeof employee.firstname !== 'string') ||
+                (employee.lastname !== null && typeof employee.lastname !== 'string') ||
+                (employee.hiredate !== null && typeof employee.hiredate !== 'string') ||
+                (employee.sepdate !== null && typeof employee.sepdate !== 'string'))) {
+                console.error('EMPLOYEE REPORT ERROR:', employeesResult.error?.message || 'Employee query returned invalid records.');
+                return res.status(503).json({ success: false, message: 'Could not load the employee report. Please try again.' });
+            }
+            rows = employeesResult.data
+                .filter((employee) => reportId === 'all_employees' || employee.sepdate === null)
+                .map(employeeResponse);
+        } else {
+            const [employeesResult, historyResult, jobsResult, departmentsResult] = await Promise.all([
+                fetchReportRows(
+                    adminClient,
+                    'employee',
+                    'empno,firstname,lastname',
+                    ['lastname', 'firstname', 'empno'],
+                    [{ field: 'is_deleted', value: false }]
+                ),
+                fetchReportRows(
+                    adminClient,
+                    'jobhistory',
+                    'empno,jobcode,effdate,salary,deptcode',
+                    ['empno', 'effdate'],
+                    [{ field: 'is_deleted', value: false }]
+                ),
+                fetchReportRows(adminClient, 'job', 'jobcode,jobdesc', ['jobcode']),
+                fetchReportRows(adminClient, 'department', 'deptcode,deptname', ['deptcode'])
+            ]);
+            const queryError = employeesResult.error || historyResult.error ||
+                jobsResult.error || departmentsResult.error;
+            if (queryError) {
+                console.error('EMPLOYEE JOB HISTORY REPORT ERROR:', queryError.message);
+                return res.status(503).json({ success: false, message: 'Could not load the Employee Job History report. Please try again.' });
+            }
+            if (employeesResult.data.some((employee) =>
+                typeof employee.empno !== 'string' ||
+                (employee.firstname !== null && typeof employee.firstname !== 'string') ||
+                (employee.lastname !== null && typeof employee.lastname !== 'string')) ||
+                historyResult.data.some((record) =>
+                    typeof record.empno !== 'string' ||
+                    typeof record.jobcode !== 'string' ||
+                    typeof record.effdate !== 'string' ||
+                    (record.salary !== null && !Number.isFinite(Number(record.salary))) ||
+                    (record.deptcode !== null && typeof record.deptcode !== 'string')) ||
+                jobsResult.data.some((job) =>
+                    typeof job.jobcode !== 'string' ||
+                    (job.jobdesc !== null && typeof job.jobdesc !== 'string')) ||
+                departmentsResult.data.some((department) =>
+                    typeof department.deptcode !== 'string' ||
+                    (department.deptname !== null && typeof department.deptname !== 'string'))) {
+                console.error('EMPLOYEE JOB HISTORY REPORT ERROR: Report query returned invalid records.');
+                return res.status(503).json({ success: false, message: 'Could not load the Employee Job History report. Please try again.' });
+            }
+
+            const employeeByNumber = new Map(employeesResult.data.map((employee) => [
+                employee.empno,
+                employeeResponse({ ...employee, hiredate: null, sepdate: null }).fullName
+            ]));
+            const jobByCode = new Map(jobsResult.data.map((job) => [job.jobcode, job.jobdesc || job.jobcode]));
+            const departmentByCode = new Map(departmentsResult.data.map((department) => [
+                department.deptcode,
+                department.deptname || department.deptcode
+            ]));
+            rows = historyResult.data
+                .filter((record) => employeeByNumber.has(record.empno))
+                .map((record) => ({
+                    employeeNo: record.empno,
+                    fullName: employeeByNumber.get(record.empno),
+                    effectiveDate: record.effdate,
+                    jobCode: record.jobcode,
+                    jobDescription: jobByCode.get(record.jobcode) || record.jobcode,
+                    departmentCode: record.deptcode,
+                    departmentName: record.deptcode
+                        ? departmentByCode.get(record.deptcode) || record.deptcode
+                        : '',
+                    salary: record.salary === null ? null : Number(record.salary)
+                }));
+        }
+
+        return res.json({
+            success: true,
+            reportId,
+            title: report.title,
+            generatedAt: new Date().toISOString(),
+            rows
+        });
+    } catch (error) {
+        console.error('REPORT GENERATION ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not generate the report. Please try again.' });
     }
 });
 

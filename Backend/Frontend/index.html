@@ -428,7 +428,24 @@
 
           <section class="app-view" id="reports-view" aria-labelledby="reports-title" hidden>
             <div class="page-heading"><span class="section-label">COMMUNITY PORTAL</span><h1 id="reports-title">Reports</h1></div>
-            <div class="dashboard-welcome"><h2>Reports workspace</h2><p>This module is ready for reports workflows; data operations are not connected yet.</p></div>
+            <div class="report-cards" id="report-cards"></div>
+            <p class="form-message" id="reports-message" role="status" aria-live="polite" hidden></p>
+            <section class="report-output" id="report-output" aria-labelledby="report-output-title" hidden>
+              <div class="report-output-heading">
+                <div>
+                  <h2 id="report-output-title"></h2>
+                  <p id="report-generated-at"></p>
+                </div>
+                <button class="secondary-button" id="report-print-button" type="button">Print / Save as PDF</button>
+              </div>
+              <div class="table-scroll">
+                <table class="user-table report-table">
+                  <thead id="report-table-head"></thead>
+                  <tbody id="report-table-body"></tbody>
+                </table>
+                <p class="empty-users" id="empty-report" hidden>No records found for this report.</p>
+              </div>
+            </section>
           </section>
 
           <section class="app-view" id="users-view" aria-labelledby="users-title" hidden>
@@ -516,7 +533,7 @@
             <p class="card-note" id="rights-user-label"></p>
           </div>
           <div class="rights-toolbar">
-            <span>Choose module access and per-action rights.</span>
+            <span>An eligible report right automatically enables Reports View. Employee Job History also requires HR View Job History; reports are read-only.</span>
             <div>
               <button class="secondary-button" id="rights-all-button" type="button">All</button>
               <button class="secondary-button" id="rights-none-button" type="button">None</button>
@@ -525,7 +542,7 @@
           <div class="rights-table-scroll">
             <table class="rights-table">
               <thead>
-                <tr><th scope="col">Module</th><th scope="col">View</th><th scope="col">Create</th><th scope="col">Edit</th><th scope="col">Delete</th><th scope="col">View Job History</th></tr>
+                <tr><th scope="col">Module</th><th scope="col">View</th><th scope="col">Create</th><th scope="col">Edit</th><th scope="col">Delete</th><th scope="col">View Job History</th><th scope="col">Product Master List</th><th scope="col">Active Employees</th><th scope="col">All Employees</th><th scope="col">Employee Job History</th></tr>
               </thead>
               <tbody id="rights-table-body"></tbody>
             </table>
