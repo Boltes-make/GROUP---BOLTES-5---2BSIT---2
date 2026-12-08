@@ -1,0 +1,28 @@
+Sprint 2 Review and Retrospective Report: GROUP---BOLTES-5---2BSIT---2
+
+Overview
+- Sprint: Sprint 2 (Weeks 3–4 of the 8-week schedule)
+- Repository: GROUP---BOLTES-5---2BSIT---2
+- Target Branch: main
+- Focus: Sprint 2 deliverable check, core implementation review, and team retrospective
+
+Sprint 2 Review Summary
+| Story / Area | Planned Scope | Outcome / Status | Notes |
+| --- | --- | --- | --- |
+| S2-01 (Guide Module 4) | [Core feature/module notes & updates] | [Completed / Partial / Carryover] | [Add branch, commit, or PR reference] |
+| S2-02 (File & Workflow Alignment) | [Integration with existing project files] | [Completed / Partial / Carryover] | [Check diffs, conflicts, or test impact] |
+| S2-03 (Mid-Sprint & Impediments) | [Progress check-ins & blocker tracking] | [Completed / Partial / Carryover] | [Note resolved or open blockers] |
+
+Sprint 2 Retrospective
+- Keep Doing:
+  - Working on dedicated branches and opening Pull Requests against main rather than committing unreviewed work directly to main.
+  - Checking related project files and reviewing changes before merge.
+- Adjust / Improve:
+  - Log blockers, owners, and statuses earlier so impediments do not stall tasks near sprint end.
+  - Replace placeholders with exact task outcomes, file names, and verification notes before requesting PR review.
+- Carryover to Sprint 3:
+  - [List any unfinished Sprint 2 items, open impediments, or PR comments, or write "None."]
+- Next Actions for Sprint 3:
+  - [Action 1: Address carryover items or PR feedback first.]
+  - [Action 2: Focus on testing, verification, and usability checks (Guide Module 5 / USABILITY_REVIEW.md).]
+  - [Action 3: Confirm owners and target dates for remaining work.]

@@ -1,0 +1,33 @@
+Regression Test: Sprint 1
+
+Scope
+- Re-verify core Sprint 1 authentication, account lifecycle, role/permission rules, main views, and previously reported fixes after new changes are introduced.
+- Target areas: register, login and logout, set and reset password (including expired and reused tokens), user management, role permissions, main/dashboard views, backend, database, and scripts.
+
+TC-01: Register Flow Still Works After New Changes
+- Action: Register a new account with valid details, then test duplicate email/username and blank/invalid field rejections.
+- Expected Result: Valid account creation still succeeds and saves to the database, while duplicate or invalid inputs are still blocked with clear error messages.
+
+TC-02: Login and Logout Session Behavior Intact
+- Action: Log in with valid and invalid credentials, then log out and try accessing protected pages or using browser Back.
+- Expected Result: Valid login reaches the authenticated view, invalid login is rejected, and logout clears session/token state while blocking post-logout access to protected views.
+
+TC-03: Set and Reset Password Including Expired and Reused Tokens
+- Action: Request or run set/reset password, complete a reset with a valid fresh token, then attempt resets using an expired token and an already-used token.
+- Expected Result: Valid token updates the password and allows login with the new password, while both expired tokens and reused tokens are rejected without changing the password.
+
+TC-04: User Management and Last-Superadmin Guard Unbroken
+- Action: Verify add, edit, block/unblock, approve, and designate admin flows, confirm Admin cannot see or edit Superadmin, and test the last-superadmin guard.
+- Expected Result: Permitted user actions work as expected, Admin remains unable to view or modify Superadmin, and the last remaining Superadmin cannot be demoted, blocked, or removed.
+
+TC-05: Role Permission Matrix Still Enforced Across Menu, Buttons, and Server
+- Action: Using registered and approved Superadmin, Admin, and User test accounts, re-check key rights across navigation menu, action buttons, and server requests.
+- Expected Result: Menu visibility, button states, and server authorization still match each role's allowed and restricted rights with no regressions.
+
+TC-06: Main Page, Navigation, and Fixed Bugs Still Pass
+- Action: Open and refresh the main page or dashboard, check core navigation and UI views, and re-run steps for previously fixed Sprint 1 bugs.
+- Expected Result: Main page and core views load cleanly with no console errors, HTTP 5xx failures, or reoccurrence of previously fixed bugs.
+
+Pass Criteria
+- All Sprint 1 regression test cases (TC-01 to TC-06) pass without blocking defects or regressions in previously verified flows.
+- No uncaught console errors, server errors, or broken authorization guards occur.

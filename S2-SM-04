@@ -1,0 +1,24 @@
+Velocity and Burndown Update: GROUP---BOLTES-5---2BSIT---2
+
+Overview
+- Sprint / Period: [Sprint Number, e.g., Sprint 2 / Sprint 3]
+- Repository: GROUP---BOLTES-5---2BSIT---2
+- Target Branch: main
+- Unit Tracked: [Story Points / Task Count / Items]
+
+Velocity Update
+- Planned Scope: [Total points or items planned for the current sprint]
+- Completed to Date: [Points or items completed and verified]
+- Remaining Scope: [Points or items still open or in progress]
+- Previous Sprint Velocity: [Completed points or items from the prior sprint, if tracked]
+- Trend / Forecast: [On track / Slightly behind / Ahead — brief note on expected sprint completion]
+
+Burndown Log
+- Day / Checkpoint 1 (Start): Remaining = [Total Planned] | Notes: Sprint started and scope locked.
+- Day / Checkpoint 2 (Mid-Sprint): Remaining = [Remaining Count] | Notes: [Completed items or blockers logged.]
+- Day / Checkpoint 3 (Current): Remaining = [Current Remaining] | Notes: [Latest completed work, PR merges, or carryover adjustments.]
+- Day / Checkpoint 4 (Sprint End Target): Remaining = 0 (Target) | Notes: [Expected completion or items to review before closing sprint.]
+
+Notes and Adjustments
+- Scope Changes: [Note any added, removed, or carried-over items.]
+- Blockers Affecting Burndown: [Mention any open impediments slowing completion, with owner and status.]

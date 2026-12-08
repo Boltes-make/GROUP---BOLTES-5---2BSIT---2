@@ -1,0 +1,42 @@
+Permission Matrix Tests (Superadmin / Admin / User x Each Right)
+
+Test Accounts Setup (Registered and Approved)
+- Superadmin Account: Registered, approved, and assigned the Superadmin role.
+- Admin Account: Registered, approved, and assigned the Admin role.
+- User Account: Registered, approved, and assigned the standard User role.
+
+Permission Matrix Overview (Role x Right -> Menu | Buttons | Server)
+- For every right in the system (view/access, create/add, edit/update, delete/remove, approve, block/unblock, role/admin management, and restricted superadmin actions):
+  - Superadmin: Allowed where permitted by role rules -> visible in menu, enabled/visible on buttons, and accepted by server.
+  - Admin: Allowed only on permitted rights -> visible/enabled on permitted menu and buttons and accepted by server; hidden/disabled/blocked on restricted rights (such as Superadmin actions) and rejected by server.
+  - User: Allowed only on permitted basic rights -> visible/enabled only on allowed menu and buttons and accepted by server; hidden/disabled/blocked on admin or superadmin rights and rejected by server.
+
+TC-01: Superadmin - Permitted Rights Across Menu, Buttons, and Server
+- Account: Registered and approved Superadmin account.
+- Action: Exercise each permitted right through the navigation menu, action buttons, and corresponding server requests.
+- Expected Result: Permitted menu items and buttons are visible and usable, and the server processes each allowed request successfully.
+
+TC-02: Admin - Permitted Rights Across Menu, Buttons, and Server
+- Account: Registered and approved Admin account.
+- Action: Exercise each right granted to Admin through the menu, buttons, and server endpoints.
+- Expected Result: Permitted Admin menu entries and buttons are accessible, and the server honors each allowed Admin action.
+
+TC-03: Admin - Restricted Rights Blocked Across Menu, Buttons, and Server
+- Account: Registered and approved Admin account.
+- Action: Check menu and buttons for rights outside Admin scope (including Superadmin-only rights), and send direct requests to those server actions/endpoints.
+- Expected Result: Restricted options are hidden or disabled in the menu and buttons, and the server rejects unauthorized requests with a forbidden or denied response without modifying data.
+
+TC-04: User - Permitted Rights Across Menu, Buttons, and Server
+- Account: Registered and approved User account.
+- Action: Exercise each right granted to standard User through the menu, buttons, and server requests.
+- Expected Result: Allowed User menu items and buttons work as expected, and the server accepts valid requests within User rights.
+
+TC-05: User - Restricted Rights Blocked Across Menu, Buttons, and Server
+- Account: Registered and approved User account.
+- Action: Check menu and buttons for Admin and Superadmin rights, and attempt direct server calls for restricted actions.
+- Expected Result: Restricted menu items and buttons are hidden or disabled for the User, and the server blocks every unauthorized request without state or database changes.
+
+TC-06: End-to-End UI and Server Alignment Across Roles (Superadmin, Admin, User)
+- Accounts: Registered and approved Superadmin, Admin, and User accounts.
+- Action: For every right in the matrix, compare what is shown in the menu, what is clickable on buttons, and what the server allows or denies for each of the three roles.
+- Expected Result: Menu visibility, button state, and server enforcement match consistently for every role and every right, with no UI-only bypass or server-side mismatch.

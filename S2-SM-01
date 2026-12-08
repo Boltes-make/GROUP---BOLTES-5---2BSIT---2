@@ -1,0 +1,20 @@
+Sprint 2 Planning Notes and Board: GROUP---BOLTES-5---2BSIT---2
+
+Overview
+- Sprint: Sprint 2 (Weeks 3–4 of the 8-week schedule)
+- Repository: GROUP---BOLTES-5---2BSIT---2
+- Target Branch: main
+- Focus: Core implementation, project file integration, and Guide Module 4
+
+Planning Notes
+- Objective: Complete core feature/application updates and align task files with existing project structure and workflows.
+- Carryover Check: Review any unfinished Sprint 1 items, open blockers, or PR review notes before finalizing Sprint 2 work.
+- Branching and PRs: Use a dedicated branch for each task or story, keep commits scoped, and open Pull Requests against main with clear summaries.
+- Files to Check: Reference README.md, USABILITY_REVIEW.md, and existing code/data/doc files relevant to your Sprint 2 changes.
+
+Sprint 2 Board
+| ID | Story / Task | Acceptance Criteria | Status |
+| --- | --- | --- | --- |
+| S2-01 | Guide Module 4 implementation & notes | Module 4 deliverables/notes are documented clearly, committed on a dedicated branch, and ready for PR review into main. | To Do |
+| S2-02 | Project file & workflow alignment | Changes match project conventions in GROUP---BOLTES-5---2BSIT---2 with no unintended files or merge conflicts. | To Do |
+| S2-03 | Mid-sprint check & impediment tracking | Mid-sprint progress, blocker owners/statuses, and next steps are recorded and updated before PR merge. | To Do |

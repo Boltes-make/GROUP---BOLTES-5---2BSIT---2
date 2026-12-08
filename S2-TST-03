@@ -1,0 +1,15 @@
+Test Cases: Soft Delete and Restore (Including Delete Blocked by Active Children)
+
+Soft Delete
+TC-01: Soft delete record with no active children - Trigger soft delete on an eligible record that has no active child records -> Record is marked as deleted/inactive (not hard-deleted), disappears from active list/search views, and remains traceable in deleted/archived state or database without console or server errors.
+TC-02: Soft delete blocks when active children exist - Attempt to soft delete a parent record that still has one or more active child records -> Delete is blocked with a clear error/guard message, parent record stays active, and active child records remain intact and unaffected.
+TC-03: Soft delete allowed after children are resolved or deleted - Remove, archive, or resolve active child records on a previously blocked parent, then retry soft delete -> Parent soft delete succeeds cleanly once no active children block the action.
+
+Restore
+TC-04: Restore soft-deleted record - Select a soft-deleted record from deleted/archived view and trigger restore -> Record is restored to active state, reappears in active list/search views, and retains its saved data without errors.
+TC-05: Restore record whose parent is still soft-deleted or inactive - Attempt to restore a child record while its parent record is still soft-deleted or inactive (if parent dependency applies) -> Restore is blocked or handled according to dependency rules with a clear message, preventing orphaned active child state.
+TC-06: Prevent duplicate conflict on restore - Attempt to restore a soft-deleted record when a conflicting active record with the same unique identifier already exists -> Restore is blocked with a clear conflict message and no duplicate active record is created.
+
+Visibility, Permissions, and Audit
+TC-07: Deleted records excluded from normal active workflows - Create or use a soft-deleted record and check standard selection lists, active reports, or dependent transactions -> Soft-deleted record does not appear as selectable or active in normal workflows.
+TC-08: Unauthorized soft delete or restore blocked - Attempt soft delete or restore without required role permissions -> Action is hidden/disabled in UI and rejected by the server without changing record status.
