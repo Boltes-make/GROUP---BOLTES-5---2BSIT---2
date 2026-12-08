@@ -49,3 +49,9 @@ LEFT JOIN public.sales_line_amounts AS line
     ON line.transno = sale.transno
 WHERE NOT sale.is_deleted
 GROUP BY sale.transno, sale.salesdate, sale.custno, sale.empno;
+
+REVOKE ALL ON TABLE public.sales_line_amounts, public.sales_totals
+    FROM PUBLIC, anon, authenticated;
+
+GRANT SELECT ON TABLE public.sales_line_amounts, public.sales_totals
+    TO service_role;

@@ -23,4 +23,6 @@ test('Task 1 keeps sales totals explicit when any line has no effective price', 
   assert.match(migration, /COALESCE\(SUM\(line\.line_amount\), 0\)/i);
   assert.match(migration, /NOT sale\.is_deleted/i);
   assert.match(migration, /NOT detail\.is_deleted/i);
+  assert.match(migration, /REVOKE ALL ON TABLE public\.sales_line_amounts, public\.sales_totals[\s\S]*FROM PUBLIC, anon, authenticated/i);
+  assert.match(migration, /GRANT SELECT ON TABLE public\.sales_line_amounts, public\.sales_totals[\s\S]*TO service_role/i);
 });
