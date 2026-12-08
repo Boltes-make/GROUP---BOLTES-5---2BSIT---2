@@ -557,6 +557,29 @@ function parseSaleHeaderInput(value) {
     return { saleDate, customerNo, salespersonNo };
 }
 
+function parseSaleDetailInput(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+        return null;
+    }
+
+    const productCode = typeof value.productCode === 'string'
+        ? value.productCode.trim().toUpperCase()
+        : '';
+    const quantityText = typeof value.quantity === 'number'
+        ? String(value.quantity)
+        : typeof value.quantity === 'string' ? value.quantity.trim() : '';
+    if (!/^[A-Z0-9]{1,6}$/.test(productCode) ||
+        !/^\d{1,8}(?:\.\d{1,2})?$/.test(quantityText)) {
+        return null;
+    }
+
+    const quantity = Number(quantityText);
+    if (!Number.isFinite(quantity) || quantity <= 0) {
+        return null;
+    }
+    return { productCode, quantity };
+}
+
 function parseEmployeeFields(value) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) {
         return null;
@@ -2622,6 +2645,441 @@ app.post('/api/sales', requireSalesPermission('create'), async (req, res) => {
     } catch (error) {
         console.error('SALE CREATE ERROR:', error.message);
         return res.status(503).json({ success: false, message: 'Could not create the sale. Please try again.' });
+    }
+});
+
+async function findActiveSale(adminClient, transactionNo) {
+    return adminClient
+        .from('sales')
+        .select('transno,salesdate,is_deleted')
+        .eq('transno', transactionNo)
+        .eq('is_deleted', false)
+        .maybeSingle();
+}
+
+async function findSaleDateUnitPrice(adminClient, productCode, saleDate) {
+    if (!validEffectiveDate(saleDate)) {
+        return { price: null, error: null };
+    }
+
+    const { data, error } = await adminClient
+        .from('pricehist')
+        .select('prodcode,effdate,unitprice,is_deleted')
+        .eq('prodcode', productCode)
+        .eq('is_deleted', false)
+        .lte('effdate', saleDate)
+        .order('effdate', { ascending: false })
+        .range(0, 0);
+    if (error) {
+        return { price: null, error };
+    }
+    if (!Array.isArray(data)) {
+        return { price: null, error: new Error('Price history returned an invalid response.') };
+    }
+    if (!data.length) {
+        return { price: null, error: null };
+    }
+
+    const price = Number(data[0].unitprice);
+    if (!Number.isFinite(price) || price <= 0) {
+        return { price: null, error: new Error('Price history returned an invalid unit price.') };
+    }
+    return { price, error: null };
+}
+
+async function loadSaleDetailProducts(adminClient, saleDate) {
+    const products = [];
+    for (let offset = 0; ; offset += productFetchPageSize) {
+        const { data, error } = await adminClient
+            .from('product')
+            .select('prodcode,description,unit,is_deleted')
+            .eq('is_deleted', false)
+            .order('prodcode', { ascending: true })
+            .range(offset, offset + productFetchPageSize - 1);
+        if (error) {
+            return { products: [], prices: new Map(), error };
+        }
+        if (!Array.isArray(data) || data.some((product) =>
+            !product || typeof product.prodcode !== 'string' ||
+            (product.description !== null && typeof product.description !== 'string') ||
+            (product.unit !== null && typeof product.unit !== 'string')
+        )) {
+            return {
+                products: [],
+                prices: new Map(),
+                error: new Error('Product query returned an invalid response.')
+            };
+        }
+        products.push(...data);
+        if (data.length < productFetchPageSize) {
+            break;
+        }
+    }
+
+    const prices = new Map();
+    if (!validEffectiveDate(saleDate) || products.length === 0) {
+        return { products, prices, error: null };
+    }
+
+    const productCodes = products.map((product) => product.prodcode);
+    for (let offset = 0; ; offset += priceHistoryFetchPageSize) {
+        const { data, error } = await adminClient
+            .from('pricehist')
+            .select('prodcode,effdate,unitprice,is_deleted')
+            .in('prodcode', productCodes)
+            .eq('is_deleted', false)
+            .lte('effdate', saleDate)
+            .order('effdate', { ascending: false })
+            .order('prodcode', { ascending: true })
+            .range(offset, offset + priceHistoryFetchPageSize - 1);
+        if (error) {
+            return { products: [], prices: new Map(), error };
+        }
+        if (!Array.isArray(data) || data.some((price) =>
+            !price || typeof price.prodcode !== 'string' ||
+            typeof price.effdate !== 'string' ||
+            !Number.isFinite(Number(price.unitprice)) ||
+            Number(price.unitprice) <= 0
+        )) {
+            return {
+                products: [],
+                prices: new Map(),
+                error: new Error('Price history query returned an invalid response.')
+            };
+        }
+        for (const price of data) {
+            if (!prices.has(price.prodcode)) {
+                prices.set(price.prodcode, Number(price.unitprice));
+            }
+        }
+        if (data.length < priceHistoryFetchPageSize) {
+            break;
+        }
+    }
+
+    return { products, prices, error: null };
+}
+
+function saleDetailResponse(item, product, effectivePrice) {
+    const unitPrice = item.unitprice === null || item.unitprice === undefined
+        ? effectivePrice ?? null
+        : Number(item.unitprice);
+    return {
+        productCode: item.prodcode,
+        description: product?.description || item.prodcode,
+        unit: product?.unit || '',
+        quantity: Number(item.quantity),
+        unitPrice,
+        lineTotal: unitPrice === null ? null : Number(item.quantity) * unitPrice
+    };
+}
+
+app.get('/api/sales/:transactionNo/details', requireSalesPermission('view'), async (req, res) => {
+    const transactionNo = typeof req.params.transactionNo === 'string'
+        ? req.params.transactionNo.trim().toUpperCase()
+        : '';
+    if (!/^TR\d{6}$/.test(transactionNo)) {
+        return res.status(400).json({ success: false, message: 'Provide a valid transaction number.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data: sale, error: saleError } = await findActiveSale(adminClient, transactionNo);
+        if (saleError) {
+            console.error('SALE DETAILS HEADER LOOKUP ERROR:', saleError.message);
+            return res.status(503).json({ success: false, message: 'Could not load sale details. Please try again.' });
+        }
+        if (!sale) {
+            return res.status(404).json({ success: false, message: 'Sale not found.' });
+        }
+
+        const items = [];
+        for (let offset = 0; ; offset += productFetchPageSize) {
+            const { data, error } = await adminClient
+                .from('salesdetail')
+                .select('transno,prodcode,quantity,unitprice,is_deleted')
+                .eq('transno', transactionNo)
+                .eq('is_deleted', false)
+                .order('prodcode', { ascending: true })
+                .range(offset, offset + productFetchPageSize - 1);
+            if (error) {
+                console.error('SALE DETAILS LIST ERROR:', error.message);
+                return res.status(503).json({ success: false, message: 'Could not load sale details. Please try again.' });
+            }
+            if (!Array.isArray(data) || data.some((item) =>
+                !item || typeof item.prodcode !== 'string' ||
+                !Number.isFinite(Number(item.quantity)) ||
+                Number(item.quantity) <= 0 ||
+                (item.unitprice !== null && item.unitprice !== undefined &&
+                    (!Number.isFinite(Number(item.unitprice)) || Number(item.unitprice) <= 0))
+            )) {
+                console.error('SALE DETAILS LIST ERROR: Detail query returned an invalid response.');
+                return res.status(503).json({ success: false, message: 'Could not load sale details. Please try again.' });
+            }
+            items.push(...data);
+            if (data.length < productFetchPageSize) {
+                break;
+            }
+        }
+
+        const { products, prices, error: productError } = await loadSaleDetailProducts(adminClient, sale.salesdate);
+        if (productError) {
+            console.error('SALE DETAILS PRODUCT LOOKUP ERROR:', productError.message);
+            return res.status(503).json({ success: false, message: 'Could not load sale details. Please try again.' });
+        }
+        const productsByCode = new Map(products.map((product) => [product.prodcode, product]));
+        return res.json({
+            success: true,
+            sale: { transactionNo: sale.transno, saleDate: sale.salesdate },
+            items: items.map((item) =>
+                saleDetailResponse(item, productsByCode.get(item.prodcode), prices.get(item.prodcode))
+            ),
+            products: products.map((product) => ({
+                productCode: product.prodcode,
+                description: product.description || product.prodcode,
+                unit: product.unit || '',
+                effectiveUnitPrice: prices.get(product.prodcode) ?? null
+            }))
+        });
+    } catch (error) {
+        console.error('SALE DETAILS LIST ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not load sale details. Please try again.' });
+    }
+});
+
+app.post('/api/sales/:transactionNo/details', requireSalesPermission('create'), async (req, res) => {
+    const transactionNo = typeof req.params.transactionNo === 'string'
+        ? req.params.transactionNo.trim().toUpperCase()
+        : '';
+    const input = parseSaleDetailInput(req.body);
+    if (!/^TR\d{6}$/.test(transactionNo) || !input) {
+        return res.status(400).json({ success: false, message: 'Choose a valid product and quantity.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data: sale, error: saleError } = await findActiveSale(adminClient, transactionNo);
+        if (saleError) {
+            console.error('SALE DETAIL CREATE HEADER LOOKUP ERROR:', saleError.message);
+            return res.status(503).json({ success: false, message: 'Could not add the sale item. Please try again.' });
+        }
+        if (!sale) {
+            return res.status(404).json({ success: false, message: 'Sale not found.' });
+        }
+
+        const { data: product, error: productError } = await findActiveProduct(adminClient, input.productCode);
+        if (productError) {
+            console.error('SALE DETAIL CREATE PRODUCT LOOKUP ERROR:', productError.message);
+            return res.status(503).json({ success: false, message: 'Could not add the sale item. Please try again.' });
+        }
+        if (!product) {
+            return res.status(400).json({ success: false, message: 'Choose an active product.' });
+        }
+
+        const { price, error: priceError } = await findSaleDateUnitPrice(adminClient, input.productCode, sale.salesdate);
+        if (priceError) {
+            console.error('SALE DETAIL CREATE PRICE LOOKUP ERROR:', priceError.message);
+            return res.status(503).json({ success: false, message: 'Could not determine the sale-date price. Please try again.' });
+        }
+        if (price === null) {
+            return res.status(409).json({ success: false, message: 'No unit price exists on or before this sale date.' });
+        }
+
+        const { data: existing, error: existingError } = await adminClient
+            .from('salesdetail')
+            .select('transno,prodcode,is_deleted')
+            .eq('transno', transactionNo)
+            .eq('prodcode', input.productCode)
+            .maybeSingle();
+        if (existingError) {
+            console.error('SALE DETAIL CREATE EXISTING ITEM LOOKUP ERROR:', existingError.message);
+            return res.status(503).json({ success: false, message: 'Could not add the sale item. Please try again.' });
+        }
+        if (existing && !existing.is_deleted) {
+            return res.status(409).json({ success: false, message: 'This product is already on the sale.' });
+        }
+
+        let data;
+        let error;
+        if (existing) {
+            ({ data, error } = await adminClient
+                .from('salesdetail')
+                .update({ quantity: input.quantity, unitprice: price, is_deleted: false })
+                .eq('transno', transactionNo)
+                .eq('prodcode', input.productCode)
+                .eq('is_deleted', true)
+                .select('transno,prodcode,quantity,unitprice,is_deleted')
+                .maybeSingle());
+        } else {
+            ({ data, error } = await adminClient
+                .from('salesdetail')
+                .insert({
+                    transno: transactionNo,
+                    prodcode: input.productCode,
+                    quantity: input.quantity,
+                    unitprice: price,
+                    is_deleted: false
+                })
+                .select('transno,prodcode,quantity,unitprice,is_deleted')
+                .single());
+        }
+        if (error) {
+            if (error.code === '23505') {
+                return res.status(409).json({ success: false, message: 'This product is already on the sale.' });
+            }
+            console.error('SALE DETAIL CREATE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not add the sale item. Please try again.' });
+        }
+        if (!data || data.prodcode !== input.productCode) {
+            console.error('SALE DETAIL CREATE ERROR: Insert returned an invalid response.');
+            return res.status(503).json({ success: false, message: 'Could not confirm the sale item was added.' });
+        }
+        return res.status(201).json({
+            success: true,
+            item: saleDetailResponse(data, product, price)
+        });
+    } catch (error) {
+        console.error('SALE DETAIL CREATE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not add the sale item. Please try again.' });
+    }
+});
+
+app.patch('/api/sales/:transactionNo/details/:productCode', requireSalesPermission('edit'), async (req, res) => {
+    const transactionNo = typeof req.params.transactionNo === 'string'
+        ? req.params.transactionNo.trim().toUpperCase()
+        : '';
+    const productCode = typeof req.params.productCode === 'string'
+        ? req.params.productCode.trim().toUpperCase()
+        : '';
+    const input = parseSaleDetailInput(req.body);
+    if (!/^TR\d{6}$/.test(transactionNo) || !/^[A-Z0-9]{1,6}$/.test(productCode) || !input) {
+        return res.status(400).json({ success: false, message: 'Choose a valid product and quantity.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data: sale, error: saleError } = await findActiveSale(adminClient, transactionNo);
+        if (saleError) {
+            console.error('SALE DETAIL UPDATE HEADER LOOKUP ERROR:', saleError.message);
+            return res.status(503).json({ success: false, message: 'Could not update the sale item. Please try again.' });
+        }
+        if (!sale) {
+            return res.status(404).json({ success: false, message: 'Sale not found.' });
+        }
+
+        const { data: existing, error: existingError } = await adminClient
+            .from('salesdetail')
+            .select('transno,prodcode,quantity,unitprice,is_deleted')
+            .eq('transno', transactionNo)
+            .eq('prodcode', productCode)
+            .eq('is_deleted', false)
+            .maybeSingle();
+        if (existingError) {
+            console.error('SALE DETAIL UPDATE ITEM LOOKUP ERROR:', existingError.message);
+            return res.status(503).json({ success: false, message: 'Could not update the sale item. Please try again.' });
+        }
+        if (!existing) {
+            return res.status(404).json({ success: false, message: 'Sale item not found.' });
+        }
+
+        let unitPrice = input.productCode === productCode ? Number(existing.unitprice) : null;
+        let product = null;
+        if (input.productCode !== productCode) {
+            const productResult = await findActiveProduct(adminClient, input.productCode);
+            if (productResult.error) {
+                console.error('SALE DETAIL UPDATE PRODUCT LOOKUP ERROR:', productResult.error.message);
+                return res.status(503).json({ success: false, message: 'Could not update the sale item. Please try again.' });
+            }
+            product = productResult.data;
+            if (!product) {
+                return res.status(400).json({ success: false, message: 'Choose an active product.' });
+            }
+        }
+        if (!Number.isFinite(unitPrice) || unitPrice <= 0) {
+            const priceResult = await findSaleDateUnitPrice(adminClient, input.productCode, sale.salesdate);
+            if (priceResult.error) {
+                console.error('SALE DETAIL UPDATE PRICE LOOKUP ERROR:', priceResult.error.message);
+                return res.status(503).json({ success: false, message: 'Could not determine the sale-date price. Please try again.' });
+            }
+            unitPrice = priceResult.price;
+        }
+        if (unitPrice === null) {
+            return res.status(409).json({ success: false, message: 'No unit price exists on or before this sale date.' });
+        }
+
+        const { data, error } = await adminClient
+            .from('salesdetail')
+            .update({
+                prodcode: input.productCode,
+                quantity: input.quantity,
+                unitprice: unitPrice
+            })
+            .eq('transno', transactionNo)
+            .eq('prodcode', productCode)
+            .eq('is_deleted', false)
+            .select('transno,prodcode,quantity,unitprice,is_deleted')
+            .maybeSingle();
+        if (error) {
+            if (error.code === '23505') {
+                return res.status(409).json({ success: false, message: 'This product is already on the sale.' });
+            }
+            console.error('SALE DETAIL UPDATE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not update the sale item. Please try again.' });
+        }
+        if (!data) {
+            return res.status(404).json({ success: false, message: 'Sale item not found.' });
+        }
+        return res.json({
+            success: true,
+            item: saleDetailResponse(data, product, unitPrice)
+        });
+    } catch (error) {
+        console.error('SALE DETAIL UPDATE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not update the sale item. Please try again.' });
+    }
+});
+
+app.delete('/api/sales/:transactionNo/details/:productCode', requireSalesPermission('delete'), async (req, res) => {
+    const transactionNo = typeof req.params.transactionNo === 'string'
+        ? req.params.transactionNo.trim().toUpperCase()
+        : '';
+    const productCode = typeof req.params.productCode === 'string'
+        ? req.params.productCode.trim().toUpperCase()
+        : '';
+    if (!/^TR\d{6}$/.test(transactionNo) || !/^[A-Z0-9]{1,6}$/.test(productCode)) {
+        return res.status(400).json({ success: false, message: 'Provide a valid transaction and product number.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data: sale, error: saleError } = await findActiveSale(adminClient, transactionNo);
+        if (saleError) {
+            console.error('SALE DETAIL DELETE HEADER LOOKUP ERROR:', saleError.message);
+            return res.status(503).json({ success: false, message: 'Could not remove the sale item. Please try again.' });
+        }
+        if (!sale) {
+            return res.status(404).json({ success: false, message: 'Sale not found.' });
+        }
+
+        const { data, error } = await adminClient
+            .from('salesdetail')
+            .update({ is_deleted: true })
+            .eq('transno', transactionNo)
+            .eq('prodcode', productCode)
+            .eq('is_deleted', false)
+            .select('transno,prodcode')
+            .maybeSingle();
+        if (error) {
+            console.error('SALE DETAIL DELETE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not remove the sale item. Please try again.' });
+        }
+        if (!data) {
+            return res.status(404).json({ success: false, message: 'Sale item not found.' });
+        }
+        return res.json({ success: true });
+    } catch (error) {
+        console.error('SALE DETAIL DELETE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not remove the sale item. Please try again.' });
     }
 });
 

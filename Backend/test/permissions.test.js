@@ -80,6 +80,10 @@ const saleRecords = [
     { transno: 'TR000001', salesdate: '2026-01-01', custno: 'C0001', empno: '00001', is_deleted: false },
     { transno: 'TR000002', salesdate: '2026-01-02', custno: 'C0001', empno: '00003', is_deleted: false }
 ];
+const salesDetailRecords = [
+    { transno: 'TR000001', prodcode: 'AD0001', quantity: 2, unitprice: 100, is_deleted: false },
+    { transno: 'TR000001', prodcode: 'AK0001', quantity: 1, unitprice: 90, is_deleted: true }
+];
 let nextSalesNumber = 2;
 const employeeRecords = [
     { empno: '00001', firstname: 'John', lastname: 'Smith', gender: 'M', birthdate: '1985-02-20', hiredate: '2010-05-11', sepdate: null, is_deleted: false },
@@ -353,6 +357,103 @@ require.cache[require.resolve('../src/config/supabaseAdmin')] = {
             return { data: null, error: new Error('Unknown RPC') };
         },
         from: (table) => {
+            if (table === 'sales') {
+                return {
+                    select: () => {
+                        const filters = {};
+                        const query = {
+                            eq: (field, value) => { filters[field] = value; return query; },
+                            maybeSingle: async () => {
+                                const sale = saleRecords.find((item) =>
+                                    Object.entries(filters).every(([field, value]) => item[field] === value)
+                                );
+                                return { data: sale ? structuredClone(sale) : null, error: null };
+                            }
+                        };
+                        return query;
+                    }
+                };
+            }
+            if (table === 'salesdetail') {
+                return {
+                    insert: (entry) => ({
+                        select: () => ({
+                            single: async () => {
+                                const duplicate = salesDetailRecords.some((item) =>
+                                    item.transno === entry.transno && item.prodcode === entry.prodcode
+                                );
+                                if (duplicate) {
+                                    return {
+                                        data: null,
+                                        error: Object.assign(new Error('duplicate sale detail key'), { code: '23505' })
+                                    };
+                                }
+                                const item = { ...structuredClone(entry), is_deleted: false };
+                                salesDetailRecords.push(item);
+                                return { data: structuredClone(item), error: null };
+                            }
+                        })
+                    }),
+                    update: (changes) => {
+                        const filters = {};
+                        const query = {
+                            eq: (field, value) => { filters[field] = value; return query; },
+                            select: () => query,
+                            maybeSingle: async () => {
+                                const item = salesDetailRecords.find((record) =>
+                                    Object.entries(filters).every(([field, value]) => record[field] === value)
+                                );
+                                if (!item) return { data: null, error: null };
+                                const nextProductCode = changes.prodcode || item.prodcode;
+                                const duplicate = salesDetailRecords.some((record) =>
+                                    record !== item && record.transno === item.transno &&
+                                    record.prodcode === nextProductCode
+                                );
+                                if (duplicate) {
+                                    return {
+                                        data: null,
+                                        error: Object.assign(new Error('duplicate sale detail key'), { code: '23505' })
+                                    };
+                                }
+                                Object.assign(item, structuredClone(changes));
+                                return { data: structuredClone(item), error: null };
+                            }
+                        };
+                        return query;
+                    },
+                    select: () => {
+                        const filters = {};
+                        const orders = [];
+                        const query = {
+                            eq: (field, value) => { filters[field] = value; return query; },
+                            order: (field, options = {}) => {
+                                orders.push({ field, ascending: options.ascending !== false });
+                                return query;
+                            },
+                            range: async (start, end) => {
+                                const rows = salesDetailRecords
+                                    .filter((item) => Object.entries(filters).every(([field, value]) => item[field] === value))
+                                    .sort((left, right) => {
+                                        for (const order of orders) {
+                                            const result = String(left[order.field] || '').localeCompare(String(right[order.field] || ''));
+                                            if (result) return order.ascending ? result : -result;
+                                        }
+                                        return 0;
+                                    })
+                                    .slice(start, end + 1);
+                                return { data: structuredClone(rows), error: null };
+                            },
+                            maybeSingle: async () => {
+                                const item = salesDetailRecords.find((record) =>
+                                    Object.entries(filters).every(([field, value]) => record[field] === value)
+                                );
+                                return { data: item ? structuredClone(item) : null, error: null };
+                            }
+                        };
+                        return query;
+                    }
+                };
+            }
             assert.equal(table, 'application_audit_log');
             if (table === 'auth_email_tokens') {
                 return {
@@ -1530,6 +1631,110 @@ test('sale header options and creation require sales.create and assign transacti
     } finally {
         saleRecords.splice(previousSales);
         nextSalesNumber = previousSequence;
+        users.get('user').app_metadata.permissions = rights();
+    }
+});
+
+test('sale details require sales.view and show captured and sale-date prices', async () => {
+    try {
+        users.get('user').app_metadata.permissions = rights();
+        assert.equal((await request('/api/sales/TR000001/details', 'user')).status, 403);
+
+        users.get('user').app_metadata.permissions = rights({ sales: ['view'] });
+        const result = await request('/api/sales/TR000001/details', 'user');
+        assert.equal(result.status, 200);
+        assert.deepEqual(result.body.sale, { transactionNo: 'TR000001', saleDate: '2026-01-01' });
+        assert.deepEqual(result.body.items, [{
+            productCode: 'AD0001',
+            description: 'Toshiba Canvio 1 TB',
+            unit: 'ea',
+            quantity: 2,
+            unitPrice: 100,
+            lineTotal: 200
+        }]);
+        assert.equal(
+            result.body.products.find((product) => product.productCode === 'AD0001').effectiveUnitPrice,
+            125.5
+        );
+    } finally {
+        users.get('user').app_metadata.permissions = rights();
+    }
+});
+
+test('sale item CRUD enforces sales rights, snapshots price by sale date, and soft-deletes', async () => {
+    const originalItems = structuredClone(salesDetailRecords);
+    try {
+        users.get('user').app_metadata.permissions = rights({ sales: ['view'] });
+        assert.equal((await request('/api/sales/TR000002/details', 'user', {
+            method: 'POST',
+            body: { productCode: 'AD0001', quantity: 1 }
+        })).status, 403);
+
+        users.get('user').app_metadata.permissions = rights({ sales: ['create'] });
+        assert.equal((await request('/api/sales/TR000002/details', 'user', {
+            method: 'POST',
+            body: { productCode: 'AD0001', quantity: '0' }
+        })).status, 400);
+        assert.equal((await request('/api/sales/TR000002/details', 'user', {
+            method: 'POST',
+            body: { productCode: 'ZZ0001', quantity: 1 }
+        })).status, 400);
+        assert.equal((await request('/api/sales/TR000002/details', 'user', {
+            method: 'POST',
+            body: { productCode: 'AK0001', quantity: 1 }
+        })).status, 409);
+
+        const created = await request('/api/sales/TR000002/details', 'user', {
+            method: 'POST',
+            body: { productCode: 'AD0001', quantity: '2.5' }
+        });
+        assert.equal(created.status, 201);
+        assert.equal(created.body.item.unitPrice, 125.5);
+        assert.equal(created.body.item.quantity, 2.5);
+        assert.equal((await request('/api/sales/TR000002/details', 'user', {
+            method: 'POST',
+            body: { productCode: 'AD0001', quantity: 1 }
+        })).status, 409);
+
+        users.get('user').app_metadata.permissions = rights({ sales: ['edit'] });
+        const updated = await request('/api/sales/TR000001/details/AD0001', 'user', {
+            method: 'PATCH',
+            body: { productCode: 'AD0001', quantity: 3 }
+        });
+        assert.equal(updated.status, 200);
+        assert.equal(updated.body.item.quantity, 3);
+        assert.equal(updated.body.item.unitPrice, 100);
+        assert.equal((await request('/api/sales/TR000001/details/AD0001', 'user', {
+            method: 'PATCH',
+            body: { productCode: 'AD0001', quantity: 0 }
+        })).status, 400);
+        assert.equal((await request('/api/sales/TR000001/details/AD0001', 'user', {
+            method: 'PATCH',
+            body: { productCode: 'AK0001', quantity: 3 }
+        })).status, 409);
+        assert.equal((await request('/api/sales/TR000001/details/AD0001', 'user', {
+            method: 'DELETE'
+        })).status, 403);
+
+        users.get('user').app_metadata.permissions = rights({ sales: ['delete'] });
+        const removed = await request('/api/sales/TR000001/details/AD0001', 'user', { method: 'DELETE' });
+        assert.equal(removed.status, 200);
+        assert.equal(salesDetailRecords.find((item) =>
+            item.transno === 'TR000001' && item.prodcode === 'AD0001'
+        ).is_deleted, true);
+
+        users.get('user').app_metadata.permissions = rights({ sales: ['create'] });
+        const restored = await request('/api/sales/TR000001/details', 'user', {
+            method: 'POST',
+            body: { productCode: 'AD0001', quantity: 4 }
+        });
+        assert.equal(restored.status, 201);
+        assert.equal(restored.body.item.unitPrice, 125.5);
+        assert.equal(salesDetailRecords.find((item) =>
+            item.transno === 'TR000001' && item.prodcode === 'AD0001'
+        ).is_deleted, false);
+    } finally {
+        salesDetailRecords.splice(0, salesDetailRecords.length, ...originalItems);
         users.get('user').app_metadata.permissions = rights();
     }
 });
