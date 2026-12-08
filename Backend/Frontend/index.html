@@ -412,6 +412,7 @@
                     <th scope="col">Sale date</th>
                     <th scope="col">Customer</th>
                     <th scope="col">Salesperson</th>
+                    <th scope="col">Actions</th>
                   </tr>
                 </thead>
                 <tbody id="sales-table-body"></tbody>
@@ -805,6 +806,61 @@
           <div class="editor-actions">
             <button class="submit-button" id="save-sale-button" type="submit"><span>Create Sale</span></button>
             <button class="secondary-button" id="cancel-sale-button" type="button">Cancel</button>
+          </div>
+        </form>
+      </dialog>
+
+      <dialog class="rights-dialog sale-details-dialog" id="sale-details-dialog"
+        aria-labelledby="sale-details-dialog-title">
+        <div class="card-heading">
+          <span class="section-label">SALES</span>
+          <h2 id="sale-details-dialog-title">Sale Items</h2>
+          <p class="card-note" id="sale-details-sale-label"></p>
+        </div>
+        <p class="form-message" id="sale-details-message" role="status" aria-live="polite" hidden></p>
+        <div class="table-scroll">
+          <table class="user-table sale-detail-table">
+            <thead>
+              <tr>
+                <th scope="col">Product</th>
+                <th scope="col">Quantity</th>
+                <th scope="col">Unit price</th>
+                <th scope="col">Line total</th>
+                <th scope="col">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="sale-details-table-body"></tbody>
+          </table>
+          <p class="empty-users" id="empty-sale-details" hidden>No items on this sale yet.</p>
+        </div>
+        <div class="editor-actions sale-details-actions">
+          <button class="submit-button" id="add-sale-item-button" type="button" hidden>+ Add Item</button>
+          <button class="secondary-button" id="close-sale-details-button" type="button">Close</button>
+        </div>
+        <form class="sale-item-editor" id="sale-item-form" hidden>
+          <div class="card-heading">
+            <span class="section-label">SALE ITEM</span>
+            <h3 id="sale-item-form-title">Add Item</h3>
+          </div>
+          <div class="field">
+            <label for="sale-item-product">Product</label>
+            <select id="sale-item-product" name="productCode" required>
+              <option value="">Select a product</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="sale-item-quantity">Quantity</label>
+            <input id="sale-item-quantity" name="quantity" type="number" min="0.01"
+              max="99999999.99" step="0.01" required>
+          </div>
+          <div class="field">
+            <label for="sale-item-unit-price">Unit price on sale date</label>
+            <input id="sale-item-unit-price" type="text" value="Select a product" readonly>
+          </div>
+          <p class="form-message" id="sale-item-form-message" role="status" aria-live="polite" hidden></p>
+          <div class="editor-actions">
+            <button class="submit-button" id="save-sale-item-button" type="submit"><span>Add Item</span></button>
+            <button class="secondary-button" id="cancel-sale-item-button" type="button">Cancel</button>
           </div>
         </form>
       </dialog>
