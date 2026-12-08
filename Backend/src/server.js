@@ -11,6 +11,8 @@ const PORT = Number(process.env.PORT || process.env.APP_PORT) || 3000;
 const frontendPath = path.resolve(__dirname, '../Frontend');
 const permissionModules = ['customer', 'product', 'hr', 'sales', 'reports'];
 const permissionActions = ['view', 'create', 'edit', 'delete'];
+const productPageSize = 25;
+const productFetchPageSize = 500;
 
 function emptyPermissions() {
     return Object.fromEntries(permissionModules.map((module) => [
@@ -469,6 +471,113 @@ app.get('/api/customers', async (req, res) => {
     } catch (error) {
         console.error('CUSTOMER LIST ERROR:', error.message);
         return res.status(503).json({ success: false, message: 'Could not load customers. Please try again.' });
+    }
+});
+
+app.get('/api/products', async (req, res) => {
+    const accessToken = getBearerToken(req);
+    if (!accessToken) {
+        return res.status(401).json({ success: false, message: 'Please sign in to continue.' });
+    }
+
+    const searchParam = req.query.search;
+    const statusParam = req.query.status;
+    const unitParam = req.query.unit;
+    const pageParam = req.query.page;
+    if ((searchParam !== undefined && typeof searchParam !== 'string') ||
+        (statusParam !== undefined && typeof statusParam !== 'string') ||
+        (unitParam !== undefined && typeof unitParam !== 'string') ||
+        (pageParam !== undefined && typeof pageParam !== 'string')) {
+        return res.status(400).json({ success: false, message: 'Provide a valid product search, status, unit, and page.' });
+    }
+
+    const search = (searchParam || '').trim();
+    const status = (statusParam || 'all').trim().toLowerCase();
+    const unit = (unitParam || 'all').trim().toLowerCase();
+    const page = pageParam === undefined ? 1 : Number(pageParam);
+    const validFilter = (value, maxLength) =>
+        value === 'all' || (value.length > 0 && value.length <= maxLength && /^[a-z0-9 _-]+$/.test(value));
+    if (search.length > 100 || !validFilter(status, 30) || !validFilter(unit, 20) ||
+        !Number.isSafeInteger(page) || page < 1 || page > 1000000) {
+        return res.status(400).json({ success: false, message: 'Provide a valid product search, status, unit, and page.' });
+    }
+
+    try {
+        const client = createSupabaseClient();
+        const { data: userData, error: userError } = await client.auth.getUser(accessToken);
+        if (userError || !userData.user) {
+            return res.status(401).json({ success: false, message: 'Your session has expired. Please sign in again.' });
+        }
+        if (isBlocked(userData.user) || isPending(userData.user)) {
+            return res.status(403).json({
+                success: false,
+                message: isBlocked(userData.user)
+                    ? 'Your account has been blocked. Contact an administrator.'
+                    : 'Your account is pending approval.'
+            });
+        }
+        if (!normalizePermissions(userData.user.app_metadata?.permissions).product.view &&
+            !isAdmin(userData.user)) {
+            return res.status(403).json({ success: false, message: 'You do not have permission to view products.' });
+        }
+
+        const adminClient = createSupabaseAdminClient();
+        const allProducts = [];
+        for (let offset = 0; ; offset += productFetchPageSize) {
+            const { data, error } = await adminClient
+                .from('product')
+                .select('prodcode,description,unit,status,is_deleted')
+                .eq('is_deleted', false)
+                .order('prodcode', { ascending: true })
+                .range(offset, offset + productFetchPageSize - 1);
+            if (error) {
+                console.error('PRODUCT LIST ERROR:', error.message);
+                return res.status(503).json({ success: false, message: 'Could not load products. Please try again.' });
+            }
+            if (!Array.isArray(data)) {
+                console.error('PRODUCT LIST ERROR: Product query returned an invalid response.');
+                return res.status(503).json({ success: false, message: 'Could not load products. Please try again.' });
+            }
+
+            allProducts.push(...data);
+            if (data.length < productFetchPageSize) {
+                break;
+            }
+        }
+
+        const matches = allProducts.filter((product) => {
+            const searchableText = `${product.prodcode || ''} ${product.description || ''}`.toLowerCase();
+            return (!search || searchableText.includes(search.toLowerCase())) &&
+                (status === 'all' || String(product.status || '').trim().toLowerCase() === status) &&
+                (unit === 'all' || String(product.unit || '').trim().toLowerCase() === unit);
+        });
+        const units = [...new Set(allProducts
+            .map((product) => String(product.unit || '').trim())
+            .filter(Boolean))]
+            .sort((left, right) => left.localeCompare(right));
+        const statuses = [...new Set(allProducts
+            .map((product) => String(product.status || '').trim())
+            .filter(Boolean))]
+            .sort((left, right) => left.localeCompare(right));
+        const pageProducts = matches.slice((page - 1) * productPageSize, page * productPageSize);
+
+        return res.json({
+            success: true,
+            products: pageProducts.map((product) => ({
+                code: product.prodcode,
+                description: product.description,
+                unit: product.unit,
+                status: product.status
+            })),
+            units,
+            statuses,
+            total: matches.length,
+            page,
+            pageSize: productPageSize
+        });
+    } catch (error) {
+        console.error('PRODUCT LIST ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not load products. Please try again.' });
     }
 });
 

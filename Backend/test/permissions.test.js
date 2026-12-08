@@ -50,6 +50,12 @@ const customerRecords = [
         deleted_at: null
     }))
 ];
+const productRecords = [
+    { prodcode: 'AD0001', description: 'Toshiba Canvio 1 TB', unit: 'ea', status: 'Active', is_deleted: false },
+    { prodcode: 'AK0001', description: 'HP Pavilion DV6000', unit: 'pc', status: 'Active', is_deleted: false },
+    { prodcode: 'AM0001', description: 'MS Wireless Mouse', unit: 'pc', status: 'Inactive', is_deleted: false },
+    { prodcode: 'ZZ0001', description: 'Retired product', unit: 'ea', status: 'Active', is_deleted: true }
+];
 const sentAuthEmails = [];
 let auditUnavailable = false;
 let createUserError = null;
@@ -309,6 +315,25 @@ require.cache[require.resolve('../src/config/supabaseAdmin')] = {
                     }
                 };
             }
+            if (table === 'product') {
+                return {
+                    select: () => {
+                        const filters = {};
+                        const query = {
+                            eq: (field, value) => { filters[field] = value; return query; },
+                            order: () => query,
+                            range: async (start, end) => {
+                                const rows = productRecords
+                                    .filter((product) => Object.entries(filters).every(([field, value]) => product[field] === value))
+                                    .sort((left, right) => left.prodcode.localeCompare(right.prodcode))
+                                    .slice(start, end + 1);
+                                return { data: rows, error: null };
+                            }
+                        };
+                        return query;
+                    }
+                };
+            }
             assert.equal(table, 'audit_log');
             return {
                 insert: (entry) => {
@@ -403,6 +428,32 @@ test('customer list requires view permission and supports search, status filters
     assert.equal(pageResult.body.total, 27);
 
     assert.equal((await request('/api/customers?status=unknown', 'user')).status, 400);
+});
+
+test('product list requires product.view and supports search, unit, status, and deleted-record filters', async () => {
+    users.get('user').app_metadata.permissions = rights();
+    assert.equal((await request('/api/products', 'user')).status, 403);
+
+    users.get('user').app_metadata.permissions = rights({ product: ['view'] });
+    const searchResult = await request('/api/products?search=hp&unit=pc&status=active', 'user');
+    assert.equal(searchResult.status, 200);
+    assert.equal(searchResult.body.total, 1);
+    assert.equal(searchResult.body.products[0].code, 'AK0001');
+    assert.deepEqual(searchResult.body.units, ['ea', 'pc']);
+    assert.deepEqual(searchResult.body.statuses, ['Active', 'Inactive']);
+
+    const inactiveResult = await request('/api/products?status=inactive', 'user');
+    assert.equal(inactiveResult.status, 200);
+    assert.equal(inactiveResult.body.total, 1);
+    assert.equal(inactiveResult.body.products[0].code, 'AM0001');
+
+    const allProducts = await request('/api/products', 'user');
+    assert.equal(allProducts.status, 200);
+    assert.equal(allProducts.body.total, 3);
+    assert.equal(allProducts.body.products.some((product) => product.code === 'ZZ0001'), false);
+
+    assert.equal((await request('/api/products?status=active%2Cstatus.eq.inactive', 'user')).status, 400);
+    assert.equal((await request('/api/products?page=0', 'user')).status, 400);
 });
 
 test('registration creates a pending Supabase user without email; approval confirms and emails the user', async () => {

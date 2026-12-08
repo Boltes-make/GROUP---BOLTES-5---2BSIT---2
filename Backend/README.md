@@ -34,3 +34,7 @@ If an existing database was created from `database/HopeDB_audit.sql`, also apply
 ### Customer list
 
 Apply `supabase/migrations/202612080002_soft_delete_customers.sql` in the Supabase SQL Editor before using the Customers page. This idempotent migration creates the customer table if needed, adds soft deletion, and installs active/archived search functions. The page supports listing, creating, editing, archiving, and restoring customers; archived records remain in the database and can be restored from the Archived customers view. Only the backend service role can access the table. The API checks each signed-in user's `customer.view`, `customer.create`, `customer.edit`, or `customer.delete` permission for the corresponding operation. The delete permission also controls archive viewing and restore. Admins and Superadmins bypass module permissions.
+
+### Product list
+
+The Products page reads non-deleted rows from the existing `product` table. It supports searching product code and description, filtering by unit and status, and paginating results. The backend checks the signed-in user's `product.view` permission and uses the service role for database access; Admins and Superadmins bypass module permissions. No additional database migration is needed when the existing `product` table is present.

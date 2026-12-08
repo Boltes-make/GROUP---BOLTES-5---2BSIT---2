@@ -19,6 +19,7 @@ const usersMessage = document.querySelector('#users-message');
 const userFormMessage = document.querySelector('#user-form-message');
 const rightsMessage = document.querySelector('#rights-message');
 const customersMessage = document.querySelector('#customers-message');
+const productsMessage = document.querySelector('#products-message');
 const customerViewFilter = document.querySelector('#customer-view-filter');
 const customerDialog = document.querySelector('#customer-dialog');
 const customerForm = document.querySelector('#customer-form');
@@ -34,7 +35,7 @@ const saveCustomerButton = document.querySelector('#save-customer-button');
 const storageKey = 'hope-community-session';
 const moduleDefinitions = [
   { id: 'customer', title: 'Customer', description: 'Customer workspace.' },
-  { id: 'product', title: 'Product', description: 'Product workspace.' },
+  { id: 'product', title: 'Product', description: 'Browse, search, and filter products.' },
   { id: 'hr', title: 'Human Resources', description: 'Human Resources workspace.' },
   { id: 'sales', title: 'Sales', description: 'Sales workspace.' },
   { id: 'reports', title: 'Reports', description: 'Reports workspace.' }
@@ -46,10 +47,15 @@ const apiBaseUrl = isLocalPreview ? 'http://localhost:3000' : window.location.or
 let currentUser = null;
 let users = [];
 let customers = [];
+let products = [];
 let customerPage = 1;
 const customerPageSize = 25;
+let productPage = 1;
+const productPageSize = 25;
 let customerSearchTimer = null;
 let customerRequestId = 0;
+let productSearchTimer = null;
+let productRequestId = 0;
 let sessionRefreshPromise = null;
 let pendingResetEmail = '';
 let otpResendTimer = null;
@@ -145,6 +151,31 @@ document.querySelector('#customer-search').addEventListener('input', () => {
     customerPage = 1;
     loadCustomers();
   }, 250);
+});
+document.querySelector('#product-search').addEventListener('input', () => {
+  clearTimeout(productSearchTimer);
+  productSearchTimer = setTimeout(() => {
+    productPage = 1;
+    loadProducts();
+  }, 250);
+});
+document.querySelector('#product-unit-filter').addEventListener('change', () => {
+  productPage = 1;
+  loadProducts();
+});
+document.querySelector('#product-status-filter').addEventListener('change', () => {
+  productPage = 1;
+  loadProducts();
+});
+document.querySelector('#product-previous-page').addEventListener('click', () => {
+  if (productPage > 1) {
+    productPage -= 1;
+    loadProducts();
+  }
+});
+document.querySelector('#product-next-page').addEventListener('click', () => {
+  productPage += 1;
+  loadProducts();
 });
 document.querySelector('#customer-status-filter').addEventListener('change', () => {
   customerPage = 1;
@@ -729,6 +760,10 @@ async function setAppView(viewName) {
     customerPage = 1;
     loadCustomers();
   }
+  if (viewName === 'product') {
+    productPage = 1;
+    loadProducts();
+  }
 }
 
 function showAppView(viewName) {
@@ -812,6 +847,89 @@ async function loadCustomers() {
     renderCustomers(0);
     showMessage(customersMessage, 'error', error.message);
   }
+}
+
+async function loadProducts() {
+  const requestId = ++productRequestId;
+  clearMessage(productsMessage);
+  document.querySelector('#product-count').textContent = 'Loading...';
+
+  const params = new URLSearchParams({
+    page: String(productPage),
+    search: document.querySelector('#product-search').value.trim(),
+    unit: document.querySelector('#product-unit-filter').value,
+    status: document.querySelector('#product-status-filter').value
+  });
+
+  try {
+    const result = await apiRequest(`/api/products?${params}`, {
+      accessToken: readSession()?.accessToken
+    });
+    if (requestId !== productRequestId) {
+      return;
+    }
+    products = result.products;
+    updateProductFilterOptions('#product-unit-filter', result.units, 'All units', (unit) => unit.toUpperCase());
+    updateProductFilterOptions('#product-status-filter', result.statuses, 'All statuses');
+    renderProducts(result.total);
+  } catch (error) {
+    if (requestId !== productRequestId) {
+      return;
+    }
+    products = [];
+    renderProducts(0);
+    showMessage(productsMessage, 'error', error.message);
+  }
+}
+
+function updateProductFilterOptions(selector, values, allLabel, formatValue = (value) => value) {
+  const filter = document.querySelector(selector);
+  const selectedValue = filter.value;
+  const allOption = document.createElement('option');
+  allOption.value = 'all';
+  allOption.textContent = allLabel;
+  filter.replaceChildren(allOption);
+
+  values.forEach((value) => {
+    const option = document.createElement('option');
+    option.value = String(value).trim().toLowerCase();
+    option.textContent = formatValue(value);
+    filter.append(option);
+  });
+
+  filter.value = [...filter.options].some((option) => option.value === selectedValue)
+    ? selectedValue
+    : 'all';
+}
+
+function renderProducts(total) {
+  const tableBody = document.querySelector('#products-table-body');
+  tableBody.replaceChildren();
+
+  products.forEach((product) => {
+    const row = document.createElement('tr');
+    appendTextCell(row, product.code || '—');
+    appendTextCell(row, product.description || '—');
+    appendTextCell(row, product.unit ? product.unit.toUpperCase() : '—');
+
+    const statusCell = document.createElement('td');
+    const status = document.createElement('span');
+    const statusText = String(product.status || 'Unknown');
+    status.className = `user-status ${statusText.toLowerCase().replace(/[^a-z0-9_-]/g, '')}`;
+    status.textContent = statusText;
+    statusCell.append(status);
+    row.append(statusCell);
+    tableBody.append(row);
+  });
+
+  const pageCount = Math.max(1, Math.ceil(total / productPageSize));
+  document.querySelector('#product-count').textContent =
+    `${total} ${total === 1 ? 'product' : 'products'}`;
+  document.querySelector('#empty-products').hidden = products.length !== 0;
+  document.querySelector('#product-pagination').hidden = total <= productPageSize;
+  document.querySelector('#product-previous-page').disabled = productPage <= 1;
+  document.querySelector('#product-next-page').disabled = productPage >= pageCount;
+  document.querySelector('#product-page-label').textContent = `Page ${productPage} of ${pageCount}`;
 }
 
 function renderCustomers(total) {
