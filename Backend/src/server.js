@@ -13,6 +13,7 @@ const permissionModules = ['customer', 'product', 'hr', 'sales', 'reports'];
 const permissionActions = ['view', 'create', 'edit', 'delete'];
 const productPageSize = 25;
 const productFetchPageSize = 500;
+const priceHistoryFetchPageSize = 500;
 
 function emptyPermissions() {
     return Object.fromEntries(permissionModules.map((module) => [
@@ -789,6 +790,217 @@ app.post('/api/products/:code/restore', requireProductPermission('delete'), asyn
     } catch (error) {
         console.error('PRODUCT RESTORE ERROR:', error.message);
         return res.status(503).json({ success: false, message: 'Could not restore the product. Please try again.' });
+    }
+});
+
+function validEffectiveDate(value) {
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+        return false;
+    }
+
+    const [year, month, day] = value.split('-').map(Number);
+    const date = new Date(0);
+    date.setUTCHours(0, 0, 0, 0);
+    date.setUTCFullYear(year, month - 1, day);
+    return year > 0 && date.getUTCFullYear() === year &&
+        date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+function parsePriceHistoryInput(value) {
+    const effectiveDate = typeof value?.effectiveDate === 'string' ? value.effectiveDate.trim() : '';
+    const unitPriceText = typeof value?.unitPrice === 'number'
+        ? String(value.unitPrice)
+        : typeof value?.unitPrice === 'string' ? value.unitPrice.trim() : '';
+    if (!validEffectiveDate(effectiveDate) || !/^\d{1,8}(?:\.\d{1,2})?$/.test(unitPriceText)) {
+        return null;
+    }
+
+    const unitPrice = Number(unitPriceText);
+    if (!Number.isFinite(unitPrice) || unitPrice <= 0) {
+        return null;
+    }
+    return { effdate: effectiveDate, unitprice: unitPrice };
+}
+
+async function findActiveProduct(adminClient, code) {
+    return adminClient
+        .from('product')
+        .select('prodcode')
+        .eq('prodcode', code)
+        .eq('is_deleted', false)
+        .maybeSingle();
+}
+
+function publicPriceHistoryEntry(price) {
+    return {
+        effectiveDate: price.effdate,
+        unitPrice: Number(price.unitprice)
+    };
+}
+
+app.get('/api/products/:code/prices', requireProductPermission('view'), async (req, res) => {
+    const code = typeof req.params.code === 'string' ? req.params.code.trim().toUpperCase() : '';
+    if (!/^[A-Z0-9]{1,6}$/.test(code)) {
+        return res.status(400).json({ success: false, message: 'Provide a valid product code.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data: product, error: productError } = await findActiveProduct(adminClient, code);
+        if (productError) {
+            console.error('PRICE HISTORY PRODUCT LOOKUP ERROR:', productError.message);
+            return res.status(503).json({ success: false, message: 'Could not load price history. Please try again.' });
+        }
+        if (!product) {
+            return res.status(404).json({ success: false, message: 'Active product not found.' });
+        }
+
+        const prices = [];
+        for (let offset = 0; ; offset += priceHistoryFetchPageSize) {
+            const { data, error } = await adminClient
+                .from('pricehist')
+                .select('prodcode,effdate,unitprice,is_deleted')
+                .eq('prodcode', code)
+                .eq('is_deleted', false)
+                .order('effdate', { ascending: false })
+                .range(offset, offset + priceHistoryFetchPageSize - 1);
+            if (error) {
+                console.error('PRICE HISTORY LIST ERROR:', error.message);
+                return res.status(503).json({ success: false, message: 'Could not load price history. Please try again.' });
+            }
+            if (!Array.isArray(data)) {
+                console.error('PRICE HISTORY LIST ERROR: Price query returned an invalid response.');
+                return res.status(503).json({ success: false, message: 'Could not load price history. Please try again.' });
+            }
+
+            prices.push(...data);
+            if (data.length < priceHistoryFetchPageSize) {
+                break;
+            }
+        }
+        return res.json({ success: true, prices: prices.map(publicPriceHistoryEntry) });
+    } catch (error) {
+        console.error('PRICE HISTORY LIST ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not load price history. Please try again.' });
+    }
+});
+
+app.post('/api/products/:code/prices', requireProductPermission('create'), async (req, res) => {
+    const code = typeof req.params.code === 'string' ? req.params.code.trim().toUpperCase() : '';
+    const price = parsePriceHistoryInput(req.body);
+    if (!/^[A-Z0-9]{1,6}$/.test(code) || !price) {
+        return res.status(400).json({
+            success: false,
+            message: 'Enter a valid effective date and a price greater than zero with up to two decimal places.'
+        });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data: product, error: productError } = await findActiveProduct(adminClient, code);
+        if (productError) {
+            console.error('PRICE HISTORY PRODUCT LOOKUP ERROR:', productError.message);
+            return res.status(503).json({ success: false, message: 'Could not add the price. Please try again.' });
+        }
+        if (!product) {
+            return res.status(404).json({ success: false, message: 'Active product not found.' });
+        }
+
+        const { data, error } = await adminClient
+            .from('pricehist')
+            .insert({ prodcode: code, ...price })
+            .select('prodcode,effdate,unitprice')
+            .single();
+        if (error) {
+            if (error.code === '23505') {
+                return res.status(409).json({
+                    success: false,
+                    message: 'A price record already exists for this product and effective date.'
+                });
+            }
+            console.error('PRICE HISTORY CREATE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not add the price. Please try again.' });
+        }
+        if (!data?.effdate) {
+            console.error('PRICE HISTORY CREATE ERROR: Insert returned an invalid response.');
+            return res.status(503).json({ success: false, message: 'Could not confirm the price was added. Please try again.' });
+        }
+        return res.status(201).json({ success: true, price: publicPriceHistoryEntry(data) });
+    } catch (error) {
+        console.error('PRICE HISTORY CREATE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not add the price. Please try again.' });
+    }
+});
+
+app.patch('/api/products/:code/prices/:effectiveDate', requireProductPermission('edit'), async (req, res) => {
+    const code = typeof req.params.code === 'string' ? req.params.code.trim().toUpperCase() : '';
+    const effectiveDate = req.params.effectiveDate;
+    const price = parsePriceHistoryInput(req.body);
+    if (!/^[A-Z0-9]{1,6}$/.test(code) || !validEffectiveDate(effectiveDate) || !price) {
+        return res.status(400).json({
+            success: false,
+            message: 'Provide a valid product code, existing effective date, and updated price details.'
+        });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient
+            .from('pricehist')
+            .update(price)
+            .eq('prodcode', code)
+            .eq('effdate', effectiveDate)
+            .eq('is_deleted', false)
+            .select('prodcode,effdate,unitprice')
+            .maybeSingle();
+        if (error) {
+            if (error.code === '23505') {
+                return res.status(409).json({
+                    success: false,
+                    message: 'A price record already exists for this product and effective date.'
+                });
+            }
+            console.error('PRICE HISTORY UPDATE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not update the price. Please try again.' });
+        }
+        if (!data?.effdate) {
+            return res.status(404).json({ success: false, message: 'Price history record not found.' });
+        }
+        return res.json({ success: true, price: publicPriceHistoryEntry(data) });
+    } catch (error) {
+        console.error('PRICE HISTORY UPDATE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not update the price. Please try again.' });
+    }
+});
+
+app.delete('/api/products/:code/prices/:effectiveDate', requireProductPermission('delete'), async (req, res) => {
+    const code = typeof req.params.code === 'string' ? req.params.code.trim().toUpperCase() : '';
+    const effectiveDate = req.params.effectiveDate;
+    if (!/^[A-Z0-9]{1,6}$/.test(code) || !validEffectiveDate(effectiveDate)) {
+        return res.status(400).json({ success: false, message: 'Provide a valid product code and effective date.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient
+            .from('pricehist')
+            .update({ is_deleted: true })
+            .eq('prodcode', code)
+            .eq('effdate', effectiveDate)
+            .eq('is_deleted', false)
+            .select('effdate')
+            .maybeSingle();
+        if (error) {
+            console.error('PRICE HISTORY DELETE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not delete the price. Please try again.' });
+        }
+        if (!data?.effdate) {
+            return res.status(404).json({ success: false, message: 'Price history record not found.' });
+        }
+        return res.json({ success: true });
+    } catch (error) {
+        console.error('PRICE HISTORY DELETE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not delete the price. Please try again.' });
     }
 });
 

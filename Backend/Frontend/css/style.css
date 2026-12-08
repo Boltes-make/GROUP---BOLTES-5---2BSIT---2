@@ -758,6 +758,23 @@ input {
   max-width: 560px;
 }
 
+.price-history-dialog .user-table {
+  min-width: 420px;
+}
+
+.price-editor {
+  width: min(100%, 520px);
+  margin: 20px auto 0;
+}
+
+.price-editor[hidden] {
+  display: none;
+}
+
+.price-history-close {
+  margin-top: 16px;
+}
+
 .product-dialog input[readonly] {
   color: var(--caption);
   background: #f8f8fa;

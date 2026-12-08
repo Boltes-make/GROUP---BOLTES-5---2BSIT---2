@@ -56,6 +56,11 @@ const productRecords = [
     { prodcode: 'AM0001', description: 'MS Wireless Mouse', unit: 'pc', status: 'Inactive', is_deleted: false },
     { prodcode: 'ZZ0001', description: 'Retired product', unit: 'ea', status: 'Active', is_deleted: true }
 ];
+const priceHistoryRecords = [
+    { prodcode: 'AD0001', effdate: '2020-01-01', unitprice: 100, is_deleted: false },
+    { prodcode: 'AD0001', effdate: '2021-01-01', unitprice: 125.5, is_deleted: false },
+    { prodcode: 'AD0001', effdate: '2019-01-01', unitprice: 90, is_deleted: true }
+];
 const sentAuthEmails = [];
 let auditUnavailable = false;
 let createUserError = null;
@@ -356,12 +361,93 @@ require.cache[require.resolve('../src/config/supabaseAdmin')] = {
                         const query = {
                             eq: (field, value) => { filters[field] = value; return query; },
                             order: () => query,
+                            maybeSingle: async () => {
+                                const product = productRecords.find((item) =>
+                                    Object.entries(filters).every(([field, value]) => item[field] === value)
+                                );
+                                return { data: product ? structuredClone(product) : null, error: null };
+                            },
                             range: async (start, end) => {
                                 const rows = productRecords
                                     .filter((product) => Object.entries(filters).every(([field, value]) => product[field] === value))
                                     .sort((left, right) => left.prodcode.localeCompare(right.prodcode))
                                     .slice(start, end + 1);
                                 return { data: rows, error: null };
+                            }
+                        };
+                        return query;
+                    }
+                };
+            }
+            if (table === 'pricehist') {
+                return {
+                    insert: (entry) => {
+                        const query = {
+                            select: () => query,
+                            single: async () => {
+                                const duplicate = priceHistoryRecords.some((price) =>
+                                    price.prodcode === entry.prodcode && price.effdate === entry.effdate
+                                );
+                                if (duplicate) {
+                                    return {
+                                        data: null,
+                                        error: Object.assign(new Error('duplicate price history key'), { code: '23505' })
+                                    };
+                                }
+                                const price = { ...structuredClone(entry), is_deleted: false };
+                                priceHistoryRecords.push(price);
+                                return { data: structuredClone(price), error: null };
+                            }
+                        };
+                        return query;
+                    },
+                    update: (changes) => {
+                        const filters = {};
+                        const query = {
+                            eq: (field, value) => { filters[field] = value; return query; },
+                            select: () => query,
+                            maybeSingle: async () => {
+                                const price = priceHistoryRecords.find((item) =>
+                                    Object.entries(filters).every(([field, value]) => item[field] === value)
+                                );
+                                if (!price) return { data: null, error: null };
+                                const nextEffectiveDate = changes.effdate || price.effdate;
+                                const duplicate = priceHistoryRecords.some((item) =>
+                                    item !== price && item.prodcode === price.prodcode &&
+                                    item.effdate === nextEffectiveDate
+                                );
+                                if (duplicate) {
+                                    return {
+                                        data: null,
+                                        error: Object.assign(new Error('duplicate price history key'), { code: '23505' })
+                                    };
+                                }
+                                Object.assign(price, structuredClone(changes));
+                                return { data: structuredClone(price), error: null };
+                            }
+                        };
+                        return query;
+                    },
+                    select: () => {
+                        const filters = {};
+                        let orderField = null;
+                        let ascending = true;
+                        const query = {
+                            eq: (field, value) => { filters[field] = value; return query; },
+                            order: (field, options = {}) => {
+                                orderField = field;
+                                ascending = options.ascending !== false;
+                                return query;
+                            },
+                            range: async (start, end) => {
+                                const rows = priceHistoryRecords
+                                    .filter((price) => Object.entries(filters).every(([field, value]) => price[field] === value))
+                                    .sort((left, right) => {
+                                        const result = String(left[orderField]).localeCompare(String(right[orderField]));
+                                        return ascending ? result : -result;
+                                    })
+                                    .slice(start, end + 1);
+                                return { data: structuredClone(rows), error: null };
                             }
                         };
                         return query;
@@ -621,6 +707,121 @@ test('product archive and restore enforce delete permission and preserve archive
         const index = productRecords.indexOf(product);
         if (index >= 0) productRecords.splice(index, 1);
         users.get('user').app_metadata.permissions = rights();
+    }
+});
+
+test('price history listing requires view permission and excludes deleted prices', async () => {
+    users.get('user').app_metadata.permissions = rights();
+    assert.equal((await request('/api/products/AD0001/prices', 'user')).status, 403);
+
+    users.get('user').app_metadata.permissions = rights({ product: ['view'] });
+    const result = await request('/api/products/AD0001/prices', 'user');
+    assert.equal(result.status, 200);
+    assert.deepEqual(result.body.prices, [
+        { effectiveDate: '2021-01-01', unitPrice: 125.5 },
+        { effectiveDate: '2020-01-01', unitPrice: 100 }
+    ]);
+    assert.equal((await request('/api/products/ZZ0001/prices', 'user')).status, 404);
+    assert.equal((await request('/api/products/INVALID!/prices', 'user')).status, 400);
+    users.get('user').app_metadata.permissions = rights();
+});
+
+test('price history create, edit, and delete validate inputs and enforce product permissions', async () => {
+    const initialRecords = structuredClone(priceHistoryRecords);
+    const createBody = { effectiveDate: '2025-02-28', unitPrice: 12.35 };
+    try {
+        users.get('user').app_metadata.permissions = rights();
+        users.get('pending').app_metadata.permissions = rights({ product: ['create'] });
+        assert.equal((await request('/api/products/AD0001/prices', 'user', {
+            method: 'POST',
+            body: createBody
+        })).status, 403);
+        assert.equal((await request('/api/products/AD0001/prices', 'pending', {
+            method: 'POST',
+            body: createBody
+        })).status, 403);
+
+        users.get('user').app_metadata.permissions = rights({ product: ['create'] });
+        assert.equal((await request('/api/products/AD0001/prices', 'user', {
+            method: 'POST',
+            body: { ...createBody, effectiveDate: '2025-02-31' }
+        })).status, 400);
+        assert.equal((await request('/api/products/AD0001/prices', 'user', {
+            method: 'POST',
+            body: { ...createBody, unitPrice: 0 }
+        })).status, 400);
+        assert.equal((await request('/api/products/AD0001/prices', 'user', {
+            method: 'POST',
+            body: { ...createBody, unitPrice: 100000000 }
+        })).status, 400);
+        assert.equal((await request('/api/products/ZZ0001/prices', 'user', {
+            method: 'POST',
+            body: createBody
+        })).status, 404);
+
+        const created = await request('/api/products/AD0001/prices', 'user', {
+            method: 'POST',
+            body: createBody
+        });
+        assert.equal(created.status, 201);
+        assert.deepEqual(created.body.price, createBody);
+        assert.equal((await request('/api/products/AD0001/prices', 'user', {
+            method: 'POST',
+            body: createBody
+        })).status, 409);
+
+        assert.equal((await request('/api/products/AD0001/prices/2025-02-28', 'user', {
+            method: 'PATCH',
+            body: { effectiveDate: '2024-12-01', unitPrice: 15.5 }
+        })).status, 403);
+        users.get('user').app_metadata.permissions = rights({ product: ['edit'] });
+        assert.equal((await request('/api/products/AD0001/prices/not-a-date', 'user', {
+            method: 'PATCH',
+            body: { effectiveDate: '2024-12-01', unitPrice: 15.5 }
+        })).status, 400);
+        assert.equal((await request('/api/products/AD0001/prices/2025-02-28', 'user', {
+            method: 'PATCH',
+            body: { effectiveDate: '2024-12-01', unitPrice: 0 }
+        })).status, 400);
+        const updated = await request('/api/products/AD0001/prices/2025-02-28', 'user', {
+            method: 'PATCH',
+            body: { effectiveDate: '2024-12-01', unitPrice: 15.5 }
+        });
+        assert.equal(updated.status, 200);
+        assert.deepEqual(updated.body.price, { effectiveDate: '2024-12-01', unitPrice: 15.5 });
+        assert.equal((await request('/api/products/AD0001/prices/2024-12-01', 'user', {
+            method: 'PATCH',
+            body: { effectiveDate: '2021-01-01', unitPrice: 20 }
+        })).status, 409);
+
+        assert.equal((await request('/api/products/AD0001/prices/2024-12-01', 'user', {
+            method: 'DELETE'
+        })).status, 403);
+        users.get('user').app_metadata.permissions = rights({ product: ['view', 'delete'] });
+        const deleted = await request('/api/products/AD0001/prices/2024-12-01', 'user', {
+            method: 'DELETE'
+        });
+        assert.equal(deleted.status, 200);
+        const deletedRecord = priceHistoryRecords.find((price) =>
+            price.prodcode === 'AD0001' && price.effdate === '2024-12-01'
+        );
+        assert.equal(deletedRecord.is_deleted, true);
+
+        users.get('user').app_metadata.permissions = rights({ product: ['view', 'create'] });
+        const visiblePrices = await request('/api/products/AD0001/prices', 'user');
+        assert.equal(visiblePrices.body.prices.some((price) => price.effectiveDate === '2024-12-01'), false);
+        assert.equal((await request('/api/products/AD0001/prices', 'user', {
+            method: 'POST',
+            body: { effectiveDate: '2024-12-01', unitPrice: 15.5 }
+        })).status, 409);
+        users.get('user').app_metadata.permissions = rights({ product: ['delete'] });
+        assert.equal((await request('/api/products/AD0001/prices/2024-12-01', 'user', {
+            method: 'DELETE'
+        })).status, 404);
+    } finally {
+        priceHistoryRecords.splice(0, priceHistoryRecords.length, ...initialRecords);
+        users.get('user').app_metadata.permissions = rights();
+        users.get('pending').app_metadata.permissions = rights();
     }
 });
 
