@@ -43,6 +43,10 @@ input {
   flex-direction: column;
 }
 
+.page-shell.signed-in {
+  width: min(1800px, calc(100% - 48px));
+}
+
 .brand {
   width: fit-content;
   display: inline-flex;
@@ -570,14 +574,16 @@ input {
   box-shadow: 0 0 0 3px rgba(49, 95, 197, 0.12);
 }
 
-.customer-controls {
+.customer-controls,
+.product-controls {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(150px, 210px) minmax(160px, 210px);
   gap: 12px;
   align-items: start;
 }
 
-.customer-filter {
+.customer-filter,
+.product-filter {
   min-height: 44px;
   border: 1px solid #dedfe4;
   border-radius: 7px;
@@ -589,12 +595,15 @@ input {
 }
 
 .customer-filter:focus-visible,
-.customer-pagination button:focus-visible {
+.product-filter:focus-visible,
+.customer-pagination button:focus-visible,
+.product-pagination button:focus-visible {
   outline: 3px solid rgba(49, 95, 197, 0.3);
   outline-offset: 2px;
 }
 
-.customer-pagination {
+.customer-pagination,
+.product-pagination {
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -602,11 +611,13 @@ input {
   margin-top: 14px;
 }
 
-.customer-pagination[hidden] {
+.customer-pagination[hidden],
+.product-pagination[hidden] {
   display: none;
 }
 
-.customer-pagination span {
+.customer-pagination span,
+.product-pagination span {
   color: var(--caption);
   font-size: 11px;
 }
@@ -924,6 +935,10 @@ input {
     width: min(760px, calc(100% - 32px));
   }
 
+  .page-shell.signed-in {
+    width: calc(100% - 32px);
+  }
+
   .auth-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1006,12 +1021,14 @@ input {
     min-width: 690px;
   }
 
-  .customer-controls {
+  .customer-controls,
+  .product-controls {
     grid-template-columns: 1fr;
     gap: 0;
   }
 
-  .customer-filter {
+  .customer-filter,
+  .product-filter {
     width: 100%;
     margin-bottom: 15px;
   }
@@ -1024,6 +1041,10 @@ input {
 
 @media (max-width: 420px) {
   .page-shell {
+    width: calc(100% - 22px);
+  }
+
+  .page-shell.signed-in {
     width: calc(100% - 22px);
   }
 

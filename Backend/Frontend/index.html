@@ -220,12 +220,48 @@
               <button class="row-action" id="customer-previous-page" type="button">Previous</button>
               <span id="customer-page-label" aria-live="polite"></span>
               <button class="row-action" id="customer-next-page" type="button">Next</button>
-            </div>
+            </nav>
           </section>
 
           <section class="app-view" id="product-view" aria-labelledby="product-title" hidden>
-            <div class="page-heading"><span class="section-label">COMMUNITY PORTAL</span><h1 id="product-title">Product</h1></div>
-            <div class="dashboard-welcome"><h2>Product workspace</h2><p>This module is ready for product workflows; data operations are not connected yet.</p></div>
+            <div class="page-heading"><span class="section-label">COMMUNITY PORTAL</span><h1 id="product-title">Products</h1></div>
+            <div class="user-list-heading">
+              <h2 id="product-list-heading">Product List</h2>
+              <span id="product-count" aria-live="polite"></span>
+            </div>
+            <div class="product-controls">
+              <label class="visually-hidden" for="product-search">Search products</label>
+              <input class="user-search" id="product-search" type="search" maxlength="100"
+                placeholder="Search by product code or description...">
+              <label class="visually-hidden" for="product-unit-filter">Filter products by unit</label>
+              <select class="product-filter" id="product-unit-filter">
+                <option value="all">All units</option>
+              </select>
+              <label class="visually-hidden" for="product-status-filter">Filter products by status</label>
+              <select class="product-filter" id="product-status-filter">
+                <option value="all">All statuses</option>
+              </select>
+            </div>
+            <p class="form-message" id="products-message" role="status" aria-live="polite" hidden></p>
+            <div class="table-scroll">
+              <table class="user-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Product code</th>
+                    <th scope="col">Description</th>
+                    <th scope="col">Unit</th>
+                    <th scope="col">Status</th>
+                  </tr>
+                </thead>
+                <tbody id="products-table-body"></tbody>
+              </table>
+              <p class="empty-users" id="empty-products" hidden>No products found. Try changing your search or filters.</p>
+            </div>
+            <nav class="product-pagination" id="product-pagination" aria-label="Product list pages" hidden>
+              <button class="row-action" id="product-previous-page" type="button">Previous</button>
+              <span id="product-page-label" aria-live="polite"></span>
+              <button class="row-action" id="product-next-page" type="button">Next</button>
+            </nav>
           </section>
 
           <section class="app-view" id="hr-view" aria-labelledby="hr-title" hidden>
