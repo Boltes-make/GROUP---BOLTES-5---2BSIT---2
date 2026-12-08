@@ -45,6 +45,10 @@ const customerFormMessage = document.querySelector('#customer-form-message');
 const saleDialog = document.querySelector('#sale-dialog');
 const saleForm = document.querySelector('#sale-form');
 const saleFormMessage = document.querySelector('#sale-form-message');
+const saleDetailsDialog = document.querySelector('#sale-details-dialog');
+const saleDetailsMessage = document.querySelector('#sale-details-message');
+const saleItemForm = document.querySelector('#sale-item-form');
+const saleItemFormMessage = document.querySelector('#sale-item-form-message');
 const productDialog = document.querySelector('#product-dialog');
 const productForm = document.querySelector('#product-form');
 const productFormMessage = document.querySelector('#product-form-message');
@@ -68,6 +72,7 @@ const saveUserButton = document.querySelector('#save-user-button');
 const saveCustomerButton = document.querySelector('#save-customer-button');
 const saveProductButton = document.querySelector('#save-product-button');
 const saveSaleButton = document.querySelector('#save-sale-button');
+const saveSaleItemButton = document.querySelector('#save-sale-item-button');
 const saveDepartmentButton = document.querySelector('#save-department-button');
 const saveJobButton = document.querySelector('#save-job-button');
 const saveEmployeeButton = document.querySelector('#save-employee-button');
@@ -92,6 +97,9 @@ let users = [];
 let customers = [];
 let products = [];
 let sales = [];
+let saleDetailItems = [];
+let saleDetailProducts = [];
+let selectedSaleDetails = null;
 let departments = [];
 let jobs = [];
 let employees = [];
@@ -121,6 +129,7 @@ let productRequestId = 0;
 let salesSearchTimer = null;
 let salesRequestId = 0;
 let saleOptionsRequestId = 0;
+let saleDetailsRequestId = 0;
 let departmentSearchTimer = null;
 let departmentRequestId = 0;
 let jobSearchTimer = null;
@@ -225,6 +234,104 @@ saleDialog.addEventListener('close', () => {
   saleOptionsRequestId += 1;
   saleForm.reset();
   clearMessage(saleFormMessage);
+});
+document.querySelector('#close-sale-details-button').addEventListener('click', () => {
+  saleDetailsDialog.close();
+});
+document.querySelector('#add-sale-item-button').addEventListener('click', () => {
+  openSaleItemEditor();
+});
+document.querySelector('#cancel-sale-item-button').addEventListener('click', closeSaleItemEditor);
+document.querySelector('#sale-item-product').addEventListener('change', updateSaleItemPricePreview);
+document.querySelector('#sale-details-table-body').addEventListener('click', async (event) => {
+  const button = event.target.closest('[data-sale-item-action]');
+  if (!button || !selectedSaleDetails) {
+    return;
+  }
+  const item = saleDetailItems.find((record) =>
+    record.productCode === button.dataset.productCode
+  );
+  if (!item) {
+    return;
+  }
+  if (button.dataset.saleItemAction === 'edit') {
+    openSaleItemEditor(item);
+    return;
+  }
+  if (button.dataset.saleItemAction !== 'delete' ||
+      !window.confirm(`Remove ${item.description} (${item.productCode}) from this sale?`)) {
+    return;
+  }
+
+  button.disabled = true;
+  try {
+    await apiRequest(
+      `/api/sales/${encodeURIComponent(selectedSaleDetails.transactionNo)}/details/${encodeURIComponent(item.productCode)}`,
+      { method: 'DELETE', accessToken: readSession()?.accessToken }
+    );
+    await loadSaleDetails();
+    if (!saleDetailsMessage.classList.contains('error')) {
+      showMessage(saleDetailsMessage, 'success', 'Sale item removed.');
+    }
+  } catch (error) {
+    showMessage(saleDetailsMessage, 'error', error.message);
+    button.disabled = false;
+  }
+});
+saleItemForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  clearMessage(saleItemFormMessage);
+  if (!selectedSaleDetails) {
+    return;
+  }
+  const originalProductCode = saleItemForm.dataset.productCode;
+  const isEditing = Boolean(originalProductCode);
+  const formData = new FormData(saleItemForm);
+  const body = {
+    productCode: formData.get('productCode'),
+    quantity: formData.get('quantity')
+  };
+  setButtonBusy(saveSaleItemButton, true, isEditing ? 'Saving changes...' : 'Adding item...');
+
+  try {
+    await apiRequest(
+      isEditing
+        ? `/api/sales/${encodeURIComponent(selectedSaleDetails.transactionNo)}/details/${encodeURIComponent(originalProductCode)}`
+        : `/api/sales/${encodeURIComponent(selectedSaleDetails.transactionNo)}/details`,
+      {
+        method: isEditing ? 'PATCH' : 'POST',
+        accessToken: readSession()?.accessToken,
+        body
+      }
+    );
+    closeSaleItemEditor();
+    await loadSaleDetails();
+    if (!saleDetailsMessage.classList.contains('error')) {
+      showMessage(saleDetailsMessage, 'success', isEditing ? 'Sale item updated.' : 'Sale item added.');
+    }
+  } catch (error) {
+    showMessage(saleItemFormMessage, 'error', error.message);
+  } finally {
+    setButtonBusy(saveSaleItemButton, false, isEditing ? 'Save Changes' : 'Add Item');
+  }
+});
+saleDetailsDialog.addEventListener('close', () => {
+  saleDetailsRequestId += 1;
+  selectedSaleDetails = null;
+  saleDetailItems = [];
+  saleDetailProducts = [];
+  closeSaleItemEditor();
+  clearMessage(saleDetailsMessage);
+});
+document.querySelector('#sales-table-body').addEventListener('click', (event) => {
+  const button = event.target.closest('[data-sale-action="details"]');
+  if (!button) {
+    return;
+  }
+  const sale = sales.find((record) => record.transactionNo === button.dataset.transactionNo);
+  if (sale) {
+    void openSaleDetails(sale);
+  }
 });
 document.querySelector('#sales-search').addEventListener('input', () => {
   clearTimeout(salesSearchTimer);
@@ -1807,6 +1914,18 @@ function renderSales(total) {
     appendTextCell(row, sale.saleDate || '—');
     appendTextCell(row, `${sale.customerName} (${sale.customerNo})`);
     appendTextCell(row, `${sale.salespersonName} (${sale.salespersonNo})`);
+    const actionsCell = document.createElement('td');
+    const actions = document.createElement('div');
+    actions.className = 'row-actions';
+    const detailsButton = document.createElement('button');
+    detailsButton.type = 'button';
+    detailsButton.className = 'row-action';
+    detailsButton.dataset.saleAction = 'details';
+    detailsButton.dataset.transactionNo = sale.transactionNo;
+    detailsButton.textContent = 'Items';
+    actions.append(detailsButton);
+    actionsCell.append(actions);
+    row.append(actionsCell);
     tableBody.append(row);
   });
 
@@ -1819,6 +1938,187 @@ function renderSales(total) {
   document.querySelector('#sales-previous-page').disabled = salesPage <= 1;
   document.querySelector('#sales-next-page').disabled = salesPage >= pageCount;
   document.querySelector('#sales-page-label').textContent = `Page ${salesPage} of ${pageCount}`;
+}
+
+async function openSaleDetails(sale) {
+  if (saleDetailsDialog.open) {
+    return;
+  }
+  selectedSaleDetails = sale;
+  saleDetailItems = [];
+  saleDetailProducts = [];
+  clearMessage(saleDetailsMessage);
+  closeSaleItemEditor();
+  document.querySelector('#sale-details-dialog-title').textContent = `Sale ${sale.transactionNo}`;
+  document.querySelector('#sale-details-sale-label').textContent =
+    `Sale date: ${sale.saleDate || 'Unavailable'}`;
+  const addItemButton = document.querySelector('#add-sale-item-button');
+  addItemButton.hidden = !canManageSales('create');
+  addItemButton.disabled = true;
+  document.querySelector('#sale-details-table-body').replaceChildren();
+  document.querySelector('#empty-sale-details').hidden = true;
+  saleDetailsDialog.showModal();
+  await loadSaleDetails();
+}
+
+async function loadSaleDetails() {
+  if (!selectedSaleDetails || !saleDetailsDialog.open) {
+    return;
+  }
+  const requestId = ++saleDetailsRequestId;
+  clearMessage(saleDetailsMessage);
+  document.querySelector('#add-sale-item-button').disabled = true;
+  document.querySelector('#sale-details-sale-label').textContent = 'Loading sale items...';
+  document.querySelector('#sale-details-table-body').replaceChildren();
+  document.querySelector('#empty-sale-details').hidden = true;
+  try {
+    const result = await apiRequest(
+      `/api/sales/${encodeURIComponent(selectedSaleDetails.transactionNo)}/details`,
+      { accessToken: readSession()?.accessToken }
+    );
+    if (requestId !== saleDetailsRequestId || !saleDetailsDialog.open) {
+      return;
+    }
+    selectedSaleDetails = { ...selectedSaleDetails, saleDate: result.sale.saleDate };
+    saleDetailItems = result.items;
+    saleDetailProducts = result.products;
+    document.querySelector('#sale-details-sale-label').textContent =
+      `Sale date: ${result.sale.saleDate || 'Unavailable'}`;
+    renderSaleDetails();
+  } catch (error) {
+    if (requestId !== saleDetailsRequestId || !saleDetailsDialog.open) {
+      return;
+    }
+    saleDetailItems = [];
+    saleDetailProducts = [];
+    renderSaleDetails();
+    document.querySelector('#add-sale-item-button').disabled = true;
+    showMessage(saleDetailsMessage, 'error', error.message);
+  }
+}
+
+function renderSaleDetails() {
+  const tableBody = document.querySelector('#sale-details-table-body');
+  tableBody.replaceChildren();
+  saleDetailItems.forEach((item) => {
+    const row = document.createElement('tr');
+    appendTextCell(
+      row,
+      `${item.description} (${item.productCode})${item.unit ? ` - ${item.unit}` : ''}`
+    );
+    appendTextCell(row, Number(item.quantity).toLocaleString(undefined, { maximumFractionDigits: 2 }));
+    appendTextCell(row, formatUnitPrice(item.unitPrice));
+    appendTextCell(row, item.lineTotal === null ? 'Not set' : formatUnitPrice(item.lineTotal));
+
+    const actionsCell = document.createElement('td');
+    const actions = document.createElement('div');
+    actions.className = 'row-actions';
+    if (canManageSales('edit')) {
+      const editButton = document.createElement('button');
+      editButton.type = 'button';
+      editButton.className = 'row-action';
+      editButton.dataset.saleItemAction = 'edit';
+      editButton.dataset.productCode = item.productCode;
+      editButton.textContent = 'Edit';
+      actions.append(editButton);
+    }
+    if (canManageSales('delete')) {
+      const deleteButton = document.createElement('button');
+      deleteButton.type = 'button';
+      deleteButton.className = 'row-action';
+      deleteButton.dataset.saleItemAction = 'delete';
+      deleteButton.dataset.productCode = item.productCode;
+      deleteButton.textContent = 'Remove';
+      actions.append(deleteButton);
+    }
+    if (!actions.childElementCount) {
+      actions.textContent = '—';
+    }
+    actionsCell.append(actions);
+    row.append(actionsCell);
+    tableBody.append(row);
+  });
+  document.querySelector('#empty-sale-details').hidden = saleDetailItems.length !== 0;
+  const addItemButton = document.querySelector('#add-sale-item-button');
+  addItemButton.hidden = !canManageSales('create');
+  addItemButton.disabled = saleDetailProducts.length === 0;
+}
+
+function openSaleItemEditor(item = null) {
+  if (!selectedSaleDetails) {
+    return;
+  }
+  saleItemForm.reset();
+  clearMessage(saleItemFormMessage);
+  if (!saleDetailProducts.length) {
+    showMessage(saleDetailsMessage, 'error', 'No active products are available for this sale.');
+    return;
+  }
+  const isEditing = Boolean(item);
+  const productSelect = document.querySelector('#sale-item-product');
+  productSelect.replaceChildren(new Option('Select a product', ''));
+  saleDetailProducts.forEach((product) => {
+    const isCurrent = item?.productCode === product.productCode;
+    const price = isCurrent && item.unitPrice !== null
+      ? item.unitPrice
+      : product.effectiveUnitPrice;
+    const option = new Option(
+      `${product.description} (${product.productCode}) - ${formatUnitPrice(price)}`,
+      product.productCode
+    );
+    option.disabled = price === null;
+    productSelect.append(option);
+  });
+
+  if (item && !saleDetailProducts.some((product) => product.productCode === item.productCode)) {
+    const archivedOption = new Option(
+      `${item.description} (${item.productCode}) - ${formatUnitPrice(item.unitPrice)}`,
+      item.productCode
+    );
+    archivedOption.disabled = false;
+    productSelect.append(archivedOption);
+  }
+
+  saleItemForm.dataset.productCode = item?.productCode || '';
+  saleItemForm.dataset.originalPrice = item?.unitPrice ?? '';
+  document.querySelector('#sale-item-form-title').textContent = isEditing ? 'Edit Sale Item' : 'Add Sale Item';
+  document.querySelector('#sale-item-quantity').value = item ? String(item.quantity) : '1';
+  productSelect.value = item?.productCode || '';
+  updateSaleItemPricePreview();
+  if (!isEditing && saleDetailProducts.every((product) => product.effectiveUnitPrice === null)) {
+    showMessage(
+      saleItemFormMessage,
+      'error',
+      'No product has a price on or before this sale date, so an item cannot be added.'
+    );
+  }
+  setButtonBusy(saveSaleItemButton, false, isEditing ? 'Save Changes' : 'Add Item');
+  saleItemForm.hidden = false;
+  saleItemForm.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+function updateSaleItemPricePreview() {
+  const productCode = document.querySelector('#sale-item-product').value;
+  const originalCode = saleItemForm.dataset.productCode;
+  const originalPrice = Number(saleItemForm.dataset.originalPrice);
+  const product = saleDetailProducts.find((record) => record.productCode === productCode);
+  const price = productCode === originalCode && Number.isFinite(originalPrice) && originalPrice > 0
+    ? originalPrice
+    : product?.effectiveUnitPrice ?? null;
+  document.querySelector('#sale-item-unit-price').value =
+    price === null ? 'No price available' : formatUnitPrice(price);
+}
+
+function closeSaleItemEditor() {
+  if (!saleItemForm) {
+    return;
+  }
+  saleItemForm.hidden = true;
+  saleItemForm.reset();
+  saleItemForm.dataset.productCode = '';
+  saleItemForm.dataset.originalPrice = '';
+  clearMessage(saleItemFormMessage);
+  setButtonBusy(saveSaleItemButton, false, 'Add Item');
 }
 
 function renderDepartments(total) {
