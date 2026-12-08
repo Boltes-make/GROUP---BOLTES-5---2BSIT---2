@@ -475,6 +475,148 @@ app.get('/api/customers', async (req, res) => {
     }
 });
 
+function requireCustomerPermission(action) {
+    return async (req, res, next) => {
+        const accessToken = getBearerToken(req);
+        if (!accessToken) {
+            return res.status(401).json({ success: false, message: 'Please sign in to continue.' });
+        }
+
+        try {
+            const client = createSupabaseClient();
+            const { data, error } = await client.auth.getUser(accessToken);
+            if (error || !data.user) {
+                return res.status(401).json({ success: false, message: 'Your session has expired. Please sign in again.' });
+            }
+            if (isBlocked(data.user) || isPending(data.user)) {
+                return res.status(403).json({
+                    success: false,
+                    message: isBlocked(data.user)
+                        ? 'Your account has been blocked. Contact an administrator.'
+                        : 'Your account is pending approval.'
+                });
+            }
+            if (!normalizePermissions(data.user.app_metadata?.permissions).customer[action] &&
+                !isAdmin(data.user)) {
+                return res.status(403).json({
+                    success: false,
+                    message: `You do not have permission to ${action} customers.`
+                });
+            }
+            return next();
+        } catch (error) {
+            console.error('CUSTOMER AUTHORIZATION ERROR:', error.message);
+            return res.status(503).json({
+                success: false,
+                message: 'Could not verify customer permissions. Please try again.'
+            });
+        }
+    };
+}
+
+function parseCustomerInput(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+        return null;
+    }
+
+    const fullName = typeof value.fullName === 'string' ? value.fullName.trim() : '';
+    const email = value.email === undefined || value.email === null
+        ? ''
+        : typeof value.email === 'string' ? value.email.trim() : null;
+    const phone = value.phone === undefined || value.phone === null
+        ? ''
+        : typeof value.phone === 'string' ? value.phone.trim() : null;
+    const status = value.status === undefined ? 'active' : value.status;
+    if (!fullName || fullName.length > 150 ||
+        email === null || email.length > 254 ||
+        (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) ||
+        phone === null || phone.length > 40 ||
+        !['active', 'inactive'].includes(status)) {
+        return null;
+    }
+
+    return {
+        full_name: fullName,
+        email: email || null,
+        phone: phone || null,
+        status
+    };
+}
+
+function customerResponse(customer) {
+    return {
+        id: customer.id,
+        fullName: customer.full_name,
+        email: customer.email,
+        phone: customer.phone,
+        status: customer.status,
+        createdAt: customer.created_at
+    };
+}
+
+app.post('/api/customers', requireCustomerPermission('create'), async (req, res) => {
+    const customer = parseCustomerInput(req.body);
+    if (!customer) {
+        return res.status(400).json({
+            success: false,
+            message: 'Enter a valid name, email, phone, and customer status.'
+        });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient
+            .from('customers')
+            .insert(customer)
+            .select('id, full_name, email, phone, status, created_at')
+            .single();
+        if (error) {
+            console.error('CUSTOMER CREATE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not create the customer. Please try again.' });
+        }
+        return res.status(201).json({ success: true, customer: customerResponse(data) });
+    } catch (error) {
+        console.error('CUSTOMER CREATE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not create the customer. Please try again.' });
+    }
+});
+
+app.patch('/api/customers/:id', requireCustomerPermission('edit'), async (req, res) => {
+    const customerId = req.params.id;
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(customerId)) {
+        return res.status(400).json({ success: false, message: 'Provide a valid customer ID.' });
+    }
+
+    const customer = parseCustomerInput(req.body);
+    if (!customer) {
+        return res.status(400).json({
+            success: false,
+            message: 'Enter a valid name, email, phone, and customer status.'
+        });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient
+            .from('customers')
+            .update(customer)
+            .eq('id', customerId)
+            .select('id, full_name, email, phone, status, created_at')
+            .maybeSingle();
+        if (error) {
+            console.error('CUSTOMER UPDATE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not update the customer. Please try again.' });
+        }
+        if (!data) {
+            return res.status(404).json({ success: false, message: 'Customer not found.' });
+        }
+        return res.json({ success: true, customer: customerResponse(data) });
+    } catch (error) {
+        console.error('CUSTOMER UPDATE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not update the customer. Please try again.' });
+    }
+});
+
 app.post('/api/modules/:module/authorize/:action', async (req, res) => {
     const accessToken = getBearerToken(req);
     if (!accessToken) {

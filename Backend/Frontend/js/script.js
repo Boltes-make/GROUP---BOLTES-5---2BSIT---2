@@ -36,16 +36,21 @@ const usersMessage = document.querySelector('#users-message');
 const userFormMessage = document.querySelector('#user-form-message');
 const rightsMessage = document.querySelector('#rights-message');
 const customersMessage = document.querySelector('#customers-message');
+const customerDialog = document.querySelector('#customer-dialog');
+const customerForm = document.querySelector('#customer-form');
+const customerFormMessage = document.querySelector('#customer-form-message');
 const loginButton = document.querySelector('#login-button');
 const registerButton = document.querySelector('#submit-button');
 const resetRequestButton = document.querySelector('#reset-request-button');
 const resetPasswordButton = document.querySelector('#reset-password-button');
 const logoutButton = document.querySelector('#logout-button');
 const saveUserButton = document.querySelector('#save-user-button');
+const saveCustomerButton = document.querySelector('#save-customer-button');
 const storageKey = 'hope-community-session';
 const demoRoleKey = 'hope-community-demo-role';
 const demoUsersKey = 'hope-community-demo-users';
 const demoAuditKey = 'hope-community-demo-audit-log';
+const demoCustomersKey = 'hope-community-demo-customers';
 const moduleDefinitions = [
   { id: 'customer', title: 'Customer', description: 'Customer workspace.' },
   { id: 'product', title: 'Product', description: 'Product workspace.' },
@@ -222,6 +227,18 @@ document.querySelector('#customer-previous-page').addEventListener('click', () =
 document.querySelector('#customer-next-page').addEventListener('click', () => {
   customerPage += 1;
   loadCustomers();
+});
+document.querySelector('#add-customer-button').addEventListener('click', () => openCustomerEditor());
+document.querySelector('#cancel-customer-button').addEventListener('click', closeCustomerEditor);
+document.querySelector('#customers-table-body').addEventListener('click', (event) => {
+  const button = event.target.closest('[data-customer-action="edit"]');
+  if (!button) {
+    return;
+  }
+  const customer = customers.find((item) => item.id === button.dataset.customerId);
+  if (customer) {
+    openCustomerEditor(customer);
+  }
 });
 
 buildRightsMatrix();
@@ -1030,6 +1047,21 @@ async function loadCustomers() {
   });
 
   try {
+    if (isDemoSession()) {
+      const allCustomers = JSON.parse(localStorage.getItem(demoCustomersKey) || '[]');
+      const search = params.get('search').toLowerCase();
+      const status = params.get('status');
+      const matchingCustomers = allCustomers.filter((customer) =>
+        (!search || [customer.fullName, customer.email, customer.phone]
+          .some((value) => String(value || '').toLowerCase().includes(search))) &&
+        (status === 'all' || customer.status === status)
+      );
+      const offset = (customerPage - 1) * customerPageSize;
+      customers = matchingCustomers.slice(offset, offset + customerPageSize);
+      renderCustomers(matchingCustomers.length);
+      return;
+    }
+
     const result = await apiRequest(`/api/customers?${params}`, {
       accessToken: readSession()?.accessToken
     });
@@ -1064,9 +1096,22 @@ function renderCustomers(total) {
     status.textContent = customer.status;
     statusCell.append(status);
     row.append(statusCell);
+
+    const actionsCell = document.createElement('td');
+    if (canManageCustomer('edit')) {
+      const editButton = document.createElement('button');
+      editButton.type = 'button';
+      editButton.className = 'row-action';
+      editButton.dataset.customerAction = 'edit';
+      editButton.dataset.customerId = customer.id;
+      editButton.textContent = 'Edit';
+      actionsCell.append(editButton);
+    }
+    row.append(actionsCell);
     tableBody.append(row);
   });
 
+  document.querySelector('#add-customer-button').hidden = !canManageCustomer('create');
   const pageCount = Math.max(1, Math.ceil(total / customerPageSize));
   document.querySelector('#customer-count').textContent =
     `${total} ${total === 1 ? 'customer' : 'customers'}`;
@@ -1076,6 +1121,90 @@ function renderCustomers(total) {
   document.querySelector('#customer-next-page').disabled = customerPage >= pageCount;
   document.querySelector('#customer-page-label').textContent = `Page ${customerPage} of ${pageCount}`;
 }
+
+function canManageCustomer(action) {
+  return currentUser?.role === 'Admin' ||
+    currentUser?.role === 'Superadmin' ||
+    hasModuleRight(currentUser, 'customer', action);
+}
+
+function openCustomerEditor(customer = null) {
+  customerForm.reset();
+  clearMessage(customerFormMessage);
+  const isEditing = Boolean(customer);
+  customerForm.dataset.customerId = customer?.id || '';
+  document.querySelector('#customer-dialog-title').textContent = isEditing ? 'Edit Customer' : 'Add Customer';
+  document.querySelector('#customer-form-label').textContent = isEditing ? 'UPDATE CUSTOMER' : 'CUSTOMER DETAILS';
+  document.querySelector('#customer-full-name').value = customer?.fullName || '';
+  document.querySelector('#customer-email').value = customer?.email || '';
+  document.querySelector('#customer-phone').value = customer?.phone || '';
+  document.querySelector('#customer-form-status').value = customer?.status || 'active';
+  setButtonBusy(saveCustomerButton, false, isEditing ? 'Save Changes' : 'Add Customer');
+  customerDialog.showModal();
+  document.querySelector('#customer-full-name').focus();
+}
+
+function closeCustomerEditor() {
+  customerDialog.close();
+  customerForm.reset();
+  customerForm.dataset.customerId = '';
+  clearMessage(customerFormMessage);
+}
+
+customerForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  clearMessage(customerFormMessage);
+  const customerId = customerForm.dataset.customerId;
+  const formData = new FormData(customerForm);
+  const body = {
+    fullName: formData.get('fullName').trim(),
+    email: formData.get('email').trim(),
+    phone: formData.get('phone').trim(),
+    status: formData.get('status')
+  };
+  setButtonBusy(saveCustomerButton, true, customerId ? 'Saving changes...' : 'Adding customer...');
+
+  try {
+    if (isDemoSession()) {
+      const allCustomers = JSON.parse(localStorage.getItem(demoCustomersKey) || '[]');
+      const existingIndex = allCustomers.findIndex((customer) => customer.id === customerId);
+      const savedCustomer = {
+        id: customerId || `demo-customer-${Date.now()}`,
+        ...body,
+        createdAt: existingIndex >= 0 ? allCustomers[existingIndex].createdAt : new Date().toISOString()
+      };
+      if (customerId && existingIndex < 0) {
+        throw new Error('Customer not found.');
+      }
+      if (existingIndex >= 0) {
+        allCustomers[existingIndex] = savedCustomer;
+      } else {
+        allCustomers.unshift(savedCustomer);
+      }
+      localStorage.setItem(demoCustomersKey, JSON.stringify(allCustomers));
+    } else {
+      await apiRequest(
+        customerId ? `/api/customers/${encodeURIComponent(customerId)}` : '/api/customers',
+        {
+          method: customerId ? 'PATCH' : 'POST',
+          accessToken: readSession()?.accessToken,
+          body
+        }
+      );
+    }
+
+    closeCustomerEditor();
+    customerPage = 1;
+    await loadCustomers();
+    if (!customersMessage.classList.contains('error')) {
+      showMessage(customersMessage, 'success', customerId ? 'Customer updated.' : 'Customer added.');
+    }
+  } catch (error) {
+    showMessage(customerFormMessage, 'error', error.message);
+  } finally {
+    setButtonBusy(saveCustomerButton, false, customerId ? 'Save Changes' : 'Add Customer');
+  }
+});
 
 function renderUsers() {
   const query = document.querySelector('#user-search').value.trim().toLowerCase();

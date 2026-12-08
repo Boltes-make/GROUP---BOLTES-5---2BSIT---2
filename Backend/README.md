@@ -16,4 +16,4 @@ If you use VS Code Live Server instead, keep the backend running on port 3000 wh
 
 ### Customer list
 
-Apply `supabase/migrations/202612080001_create_customers.sql` in the Supabase SQL Editor before using the Customers page. It creates the customers table and the server-side search function. Add customer records to `public.customers` through the Supabase Dashboard; only the backend service role can access the table, and the customer list API checks each signed-in user's `customer.view` permission.
+Apply `supabase/migrations/202612080001_create_customers.sql` in the Supabase SQL Editor before using the Customers page. It creates the customers table and the server-side search function. The page supports listing, creating, and editing customers; only the backend service role can access the table. The API checks each signed-in user's `customer.view`, `customer.create`, or `customer.edit` permission for the corresponding operation. Admins and Superadmins bypass module permissions.

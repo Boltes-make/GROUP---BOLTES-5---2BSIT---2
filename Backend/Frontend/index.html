@@ -283,6 +283,7 @@
                 <span class="section-label">COMMUNITY PORTAL</span>
                 <h1 id="customer-title">Customers</h1>
               </div>
+              <button class="submit-button add-user-button" id="add-customer-button" type="button">+ Add Customer</button>
             </div>
             <div class="user-list-heading">
               <h2>Customer List</h2>
@@ -308,6 +309,7 @@
                     <th scope="col">Email</th>
                     <th scope="col">Phone</th>
                     <th scope="col">Status</th>
+                    <th scope="col">Actions</th>
                   </tr>
                 </thead>
                 <tbody id="customers-table-body"></tbody>
@@ -460,6 +462,39 @@
           <div class="editor-actions">
             <button class="submit-button" id="save-rights-button" type="submit"><span>Save rights</span></button>
             <button class="secondary-button" id="cancel-rights-button" type="button">Cancel</button>
+          </div>
+        </form>
+      </dialog>
+
+      <dialog class="rights-dialog customer-dialog" id="customer-dialog" aria-labelledby="customer-dialog-title">
+        <form id="customer-form">
+          <div class="card-heading">
+            <span class="section-label" id="customer-form-label">CUSTOMER DETAILS</span>
+            <h2 id="customer-dialog-title">Add Customer</h2>
+          </div>
+          <div class="field">
+            <label for="customer-full-name">Full name</label>
+            <input id="customer-full-name" name="fullName" type="text" autocomplete="name" required maxlength="150">
+          </div>
+          <div class="field">
+            <label for="customer-email">Email address</label>
+            <input id="customer-email" name="email" type="email" autocomplete="email" maxlength="254">
+          </div>
+          <div class="field">
+            <label for="customer-phone">Phone</label>
+            <input id="customer-phone" name="phone" type="tel" autocomplete="tel" maxlength="40">
+          </div>
+          <div class="field">
+            <label for="customer-form-status">Status</label>
+            <select id="customer-form-status" name="status" required>
+              <option value="active">Active</option>
+              <option value="inactive">Inactive</option>
+            </select>
+          </div>
+          <p class="form-message" id="customer-form-message" role="status" aria-live="polite" hidden></p>
+          <div class="editor-actions">
+            <button class="submit-button" id="save-customer-button" type="submit"><span>Add Customer</span></button>
+            <button class="secondary-button" id="cancel-customer-button" type="button">Cancel</button>
           </div>
         </form>
       </dialog>

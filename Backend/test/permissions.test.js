@@ -114,6 +114,35 @@ require.cache[require.resolve('../src/config/supabaseAdmin')] = {
             return { data: null, error: new Error('Unknown RPC') };
         },
         from: (table) => {
+            if (table === 'customers') {
+                return {
+                    insert: (entry) => ({
+                        select: () => ({
+                            single: async () => {
+                                const customer = {
+                                    id: randomUUID(),
+                                    ...structuredClone(entry),
+                                    created_at: new Date().toISOString()
+                                };
+                                customerRecords.unshift(customer);
+                                return { data: customer, error: null };
+                            }
+                        })
+                    }),
+                    update: (changes) => ({
+                        eq: (_field, id) => ({
+                            select: () => ({
+                                maybeSingle: async () => {
+                                    const customer = customerRecords.find((item) => item.id === id);
+                                    if (customer) Object.assign(customer, changes);
+                                    return { data: customer || null, error: null };
+                                }
+                            })
+                        })
+                    })
+                };
+            }
+
             assert.equal(table, 'audit_log');
             return {
                 insert: (entry) => {
@@ -209,6 +238,58 @@ test('customer list requires view permission and supports search, status filters
     assert.equal(pageResult.body.total, 27);
 
     assert.equal((await request('/api/customers?status=unknown', 'user')).status, 400);
+});
+
+test('customer create and edit enforce permissions, validate input, and persist changes', async () => {
+    users.get('user').app_metadata.permissions = rights();
+    users.get('pending').app_metadata.permissions = rights({ customer: ['create', 'edit'] });
+    const body = {
+        fullName: '  Katherine Johnson  ',
+        email: 'katherine@example.test',
+        phone: '555-0199',
+        status: 'active'
+    };
+    assert.equal((await request('/api/customers', 'user', { method: 'POST', body })).status, 403);
+    assert.equal((await request('/api/customers', 'pending', { method: 'POST', body })).status, 403);
+
+    users.get('user').app_metadata.permissions = rights({ customer: ['create'] });
+    assert.equal((await request('/api/customers', 'user', {
+        method: 'POST',
+        body: { ...body, email: 'not-an-email' }
+    })).status, 400);
+    assert.equal((await request('/api/customers', 'user', {
+        method: 'POST',
+        body: { ...body, fullName: ' ' }
+    })).status, 400);
+
+    const created = await request('/api/customers', 'user', { method: 'POST', body });
+    assert.equal(created.status, 201);
+    assert.equal(created.body.customer.fullName, 'Katherine Johnson');
+    assert.equal(created.body.customer.email, body.email);
+
+    const updatedBody = { ...body, fullName: 'Katherine G. Johnson', status: 'inactive' };
+    assert.equal((await request(`/api/customers/${created.body.customer.id}`, 'user', {
+        method: 'PATCH',
+        body: updatedBody
+    })).status, 403);
+
+    users.get('user').app_metadata.permissions = rights({ customer: ['edit'] });
+    const updated = await request(`/api/customers/${created.body.customer.id}`, 'user', {
+        method: 'PATCH',
+        body: updatedBody
+    });
+    assert.equal(updated.status, 200);
+    assert.equal(updated.body.customer.fullName, 'Katherine G. Johnson');
+    assert.equal(updated.body.customer.status, 'inactive');
+
+    assert.equal((await request('/api/customers/invalid-id', 'user', {
+        method: 'PATCH',
+        body: updatedBody
+    })).status, 400);
+    assert.equal((await request('/api/customers/00000000-0000-4000-8000-000000000000', 'user', {
+        method: 'PATCH',
+        body: updatedBody
+    })).status, 404);
 });
 
 test('rights changes require a successful persistent audit entry', async () => {
