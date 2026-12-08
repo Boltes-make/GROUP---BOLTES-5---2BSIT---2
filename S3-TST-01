@@ -1,0 +1,22 @@
+Test Cases: Department and Job
+
+Department
+TC-01: View department list - Open the Department view -> Departments load cleanly with key details (name, code or description, status) and no console or server errors.
+TC-02: Create department with valid details - Enter valid department details and submit -> New department is created, saved in the database, and appears in the department list.
+TC-03: Create department with duplicate or blank/invalid fields - Submit with duplicate department name/code, blank required fields, or invalid input -> Creation is rejected with a clear validation or error message and no duplicate or invalid record is saved.
+TC-04: Edit department details validly - Update an existing department's details with valid values and save -> Changes persist in the database and updated details appear in the UI.
+TC-05: Edit department with blank or invalid values - Clear required fields or enter invalid values while editing a department and save -> Update is blocked with validation error messages and existing department data stays intact.
+TC-06: Activate, deactivate, or delete department - Change status or delete an eligible department without active blockers -> Status or deletion updates as designed, with active/inactive or soft-delete rules respected.
+TC-07: Block deleting or deactivating department with active jobs or dependencies - Attempt to delete or deactivate a department that still has active jobs or linked records -> Action is blocked with a clear error message and existing department and job records remain intact.
+
+Job
+TC-08: View job list - Open the Job view -> Jobs load cleanly with key details (title, linked department, status or details) and no console or server errors.
+TC-09: Create job with valid details and department - Enter valid job details, select a valid department, and submit -> New job is created, linked to the selected department, saved in the database, and appears in the job list.
+TC-10: Create job with missing/invalid fields or invalid department - Submit a job with blank required fields, duplicate title/code if restricted, or missing/inactive department -> Creation is rejected with a clear validation or error message and no invalid job record is saved.
+TC-11: Edit job details or reassign department validly - Update a job's details or change its assigned department to another valid department and save -> Changes persist in the database and updated job and department links appear in the UI.
+TC-12: Edit job with blank or invalid values - Clear required fields or enter invalid data while editing a job and save -> Update is blocked with validation error messages and original job data stays intact.
+TC-13: Delete or change status of job - Delete or update status (such as active/inactive or soft delete) on an eligible job record -> Job updates as designed and is reflected properly in active views and dependent lists.
+TC-14: Filter or search jobs by department or keyword - Filter jobs by department or search by job title/keyword -> Matching jobs display accurately and non-matching items are filtered out.
+
+Permissions
+TC-15: Unauthorized access to Department and Job actions - Attempt to view, create, edit, or delete departments or jobs without required role permissions -> Action is hidden or disabled in UI and rejected by the server without modifying data.
