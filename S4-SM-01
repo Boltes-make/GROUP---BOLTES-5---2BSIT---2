@@ -1,0 +1,61 @@
+# Sprint 4 Planning Notes & Board
+
+- Repository: `Boltes-make/GROUP---BOLTES-5---2BSIT---2`
+- Task ID: `S4-SM-01` (Scrum Master — Sprint 4 Planning Notes & Board)
+- Sprint / Week: Sprint 4 (Weeks 7–8)
+- Status: Planning / In Progress
+
+---
+
+## 1. Sprint 4 Goal & Objectives
+- Deliver and verify remaining core modules, integrations, and end-to-end workflows mapped for Sprint 4 within the 8-week schedule.
+- Enforce role-based access control (RBAC) / per-action permission checks and `audit_log` tracking across all new and updated features.
+- Complete regression testing, usability fixes, and demo-ready seed/test data.
+
+---
+
+## 2. Carryover & Dependencies from Sprints 1–3
+- Auth & RBAC (`Sprint 1`): Session handling, permission checks, and `audit_log` / `audit_user()` recording.
+- Customer & Product / Price History (`Sprint 2`): Active views, soft delete/restore, child-record checks, and per-action rights.
+- HR / Department, Job & Employee (`Sprint 3`): CRUD, search/filter, and role permissions.
+- Open Items / Carryovers: _[List any unresolved bugs, PRs, or retro actions from Sprint 3]_
+
+---
+
+## 3. Sprint 4 Board (Stories & Tasks by Role)
+
+### Scrum Master (`SM`)
+- [ ] **S4-SM-01:** Sprint 4 planning notes and board (Day 1)
+- [ ] **S4-SM-02:** Follow up Sprint 3 retrospective actions & impediment log (Day 3)
+- [ ] **S4-SM-03:** Mid-sprint check-in notes & blocker resolution (Day 5)
+- [ ] **S4-SM-04:** Velocity, burndown & scope tracking (Day 8)
+- [ ] **S4-SM-05:** Sprint 4 review, demo & retrospective report (Day 10)
+
+### Developer (`DEV`)
+- [ ] **S4-DEV-01:** _[Add Sprint 4 feature / module story 1]_ — Assigned: _[Name]_ | Due: Day _[X]_
+- [ ] **S4-DEV-02:** _[Add Sprint 4 feature / module story 2]_ — Assigned: _[Name]_ | Due: Day _[X]_
+- [ ] **S4-DEV-03:** _[Add permissions, validation & audit logging integration]_ — Assigned: _[Name]_ | Due: Day _[X]_
+- [ ] **S4-DEV-04:** _[Add bug fixes & final polish]_ — Assigned: _[Name]_ | Due: Day _[X]_
+
+### DB Admin (`DBA`)
+- [ ] **S4-DBA-01:** _[Add Sprint 4 schema / migration / view changes]_ — Assigned: _[Name]_ | Due: Day _[X]_
+- [ ] **S4-DBA-02:** _[Add constraints, indexes & audit triggers/checks]_ — Assigned: _[Name]_ | Due: Day _[X]_
+- [ ] **S4-DBA-03:** _[Prepare Sprint 4 seed / demo data & backup/restore check]_ — Assigned: _[Name]_ | Due: Day _[X]_
+
+### Tester (`TST`)
+- [ ] **S4-TST-01:** Sprint 4 test plan, acceptance criteria & test cases — Assigned: _[Name]_ | Due: Day _[X]_
+- [ ] **S4-TST-02:** Permission matrix & negative/edge-case tests — Assigned: _[Name]_ | Due: Day _[X]_
+- [ ] **S4-TST-03:** Full regression test (Sprints 1–3) & bug verification — Assigned: _[Name]_ | Due: Day _[X]_
+
+### UI/UX Designer (`UIX`)
+- [ ] **S4-UIX-01:** Wireframes / UI states & handoff notes for Sprint 4 screens — Assigned: _[Name]_ | Due: Day _[X]_
+- [ ] **S4-UIX-02:** Empty, loading, error & confirmation states — Assigned: _[Name]_ | Due: Day _[X]_
+- [ ] **S4-UIX-03:** Usability review & UI fix list — Assigned: _[Name]_ | Due: Day _[X]_
+
+---
+
+## 4. Definition of Done (DoD) & Risks
+- Definition of Done: Code reviewed via Pull Request, tested against acceptance criteria, permission/audit behavior verified, and no critical/blocking bugs open.
+- Key Risks / Impediments:
+  - _[e.g., Late DB migrations blocking API/UI integration]_
+  - _[e.g., Unassigned tasks or merge conflicts near sprint end]_
