@@ -102,7 +102,9 @@ const reportPermissionActions = [
   'view_employee_job_history',
   'view_top_customers',
   'view_top_products',
-  'view_top_sales'
+  'view_top_sales',
+  'view_balance_per_transaction',
+  'view_balance_per_customer'
 ];
 const permissionActionColumns = [...permissionActions, 'view_job_history', ...reportPermissionActions];
 const reportDefinitions = [
@@ -200,6 +202,36 @@ const reportDefinitions = [
       ['Customer', 'customerName'],
       ['Salesperson', 'salespersonName'],
       ['Sales total', 'salesTotal']
+    ]
+  },
+  {
+    id: 'balance_per_transaction',
+    permission: 'view_balance_per_transaction',
+    title: 'Balance per Transaction',
+    description: 'Sale total, payments received, outstanding balance, and overpayment for each transaction.',
+    columns: [
+      ['Transaction no.', 'transactionNo'],
+      ['Sale date', 'saleDate'],
+      ['Customer', 'customerName'],
+      ['Sale total', 'saleTotal'],
+      ['Paid', 'totalPaid'],
+      ['Balance', 'balance'],
+      ['Overpaid', 'overpaid']
+    ]
+  },
+  {
+    id: 'balance_per_customer',
+    permission: 'view_balance_per_customer',
+    title: 'Balance per Customer',
+    description: 'All-time sales, payments received, outstanding balance, and overpayment totals by customer.',
+    columns: [
+      ['Customer no.', 'customerNo'],
+      ['Customer name', 'customerName'],
+      ['Transactions', 'transactionCount'],
+      ['Sales total', 'salesTotal'],
+      ['Paid', 'totalPaid'],
+      ['Balance', 'balance'],
+      ['Overpaid', 'overpaid']
     ]
   }
 ];
@@ -2874,7 +2906,15 @@ function renderReport(report, rows, generatedAt, filters = null) {
     report.columns.forEach(([, key]) => {
       const cell = document.createElement('td');
       const value = reportRow[key];
-      if (key === 'currentPrice' || key === 'salary' || key === 'salesTotal') {
+      if ([
+        'currentPrice',
+        'salary',
+        'salesTotal',
+        'saleTotal',
+        'totalPaid',
+        'balance',
+        'overpaid'
+      ].includes(key)) {
         cell.textContent = value === null || value === undefined ? '—' : formatCurrency(value);
       } else {
         cell.textContent = value === null || value === undefined || value === '' ? '—' : String(value);
@@ -3774,7 +3814,9 @@ function buildRightsMatrix() {
         view_employee_job_history: 'Employee Job History',
         view_top_customers: 'Top Customers',
         view_top_products: 'Top Products',
-        view_top_sales: 'Top Sales'
+        view_top_sales: 'Top Sales',
+        view_balance_per_transaction: 'Balance per Transaction',
+        view_balance_per_customer: 'Balance per Customer'
       }[action] || action;
       checkbox.setAttribute('aria-label', `${title}: ${actionLabel}`);
       cell.append(checkbox);

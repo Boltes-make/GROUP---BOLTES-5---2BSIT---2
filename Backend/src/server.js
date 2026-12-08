@@ -19,7 +19,9 @@ const reportPermissionActions = [
     'view_employee_job_history',
     'view_top_customers',
     'view_top_products',
-    'view_top_sales'
+    'view_top_sales',
+    'view_balance_per_transaction',
+    'view_balance_per_customer'
 ];
 const reportDefinitions = {
     product_master_list: {
@@ -52,6 +54,14 @@ const reportDefinitions = {
         permission: 'view_top_sales',
         title: 'Top Sales',
         requiresFilters: true
+    },
+    balance_per_transaction: {
+        permission: 'view_balance_per_transaction',
+        title: 'Balance per Transaction'
+    },
+    balance_per_customer: {
+        permission: 'view_balance_per_customer',
+        title: 'Balance per Customer'
     }
 };
 const productPageSize = 25;
@@ -3512,6 +3522,121 @@ function calculateTopSalesReport(reportId, sales, details, customers, products, 
     };
 }
 
+function reportDecimalCents(value) {
+    const text = typeof value === 'string'
+        ? value.trim()
+        : typeof value === 'number' && Number.isFinite(value) ? String(value) : '';
+    const match = text.match(/^(\d+)(?:\.(\d{1,2}))?$/);
+    if (!match) return null;
+
+    const cents = Number(match[1]) * 100 + Number((match[2] || '').padEnd(2, '0') || 0);
+    return Number.isSafeInteger(cents) ? cents : null;
+}
+
+function calculateSalesBalanceReports(sales, details, payments, customers) {
+    const salesByNumber = new Map(sales.map((sale) => [sale.transno, {
+        sale,
+        totalSubCents: 0,
+        paidCents: 0,
+        lineCount: 0
+    }]));
+    const customersByNumber = new Map(customers.map((customer) => [customer.custno, customer]));
+
+    for (const detail of details) {
+        const transaction = salesByNumber.get(detail.transno);
+        const quantityCents = reportDecimalCents(detail.quantity);
+        const unitPriceCents = reportDecimalCents(detail.unitprice);
+        const lineSubCents = quantityCents * unitPriceCents;
+        if (!transaction || typeof detail.prodcode !== 'string' ||
+            !Number.isSafeInteger(quantityCents) || quantityCents <= 0 ||
+            !Number.isSafeInteger(unitPriceCents) || unitPriceCents <= 0 ||
+            !Number.isSafeInteger(lineSubCents) || lineSubCents <= 0) {
+            return { transactionRows: null, customerRows: null, error: new Error('Balance report returned an invalid sale detail.') };
+        }
+        transaction.totalSubCents += lineSubCents;
+        transaction.lineCount += 1;
+        if (!Number.isSafeInteger(transaction.totalSubCents)) {
+            return { transactionRows: null, customerRows: null, error: new Error('Balance report total exceeds the supported range.') };
+        }
+    }
+
+    for (const payment of payments) {
+        const transaction = salesByNumber.get(payment.transno);
+        const amountCents = reportDecimalCents(payment.amount);
+        if (!transaction || !Number.isSafeInteger(amountCents) || amountCents <= 0) {
+            return { transactionRows: null, customerRows: null, error: new Error('Balance report returned an invalid payment.') };
+        }
+        transaction.paidCents += amountCents;
+        if (!Number.isSafeInteger(transaction.paidCents)) {
+            return { transactionRows: null, customerRows: null, error: new Error('Balance report paid total exceeds the supported range.') };
+        }
+    }
+
+    const transactionRows = [];
+    const customerTotals = new Map();
+    for (const { sale, totalSubCents, paidCents, lineCount } of salesByNumber.values()) {
+        if (!lineCount) continue;
+        const customer = customersByNumber.get(sale.custno);
+        if (!customer) {
+            return { transactionRows: null, customerRows: null, error: new Error('Balance report could not resolve a sale customer.') };
+        }
+        const totalCents = Number.isSafeInteger(totalSubCents + 50)
+            ? Math.floor((totalSubCents + 50) / 100)
+            : null;
+        if (!Number.isSafeInteger(totalCents)) {
+            return { transactionRows: null, customerRows: null, error: new Error('Balance report total exceeds the supported range.') };
+        }
+        const balanceCents = Math.max(totalCents - paidCents, 0);
+        const overpaidCents = Math.max(paidCents - totalCents, 0);
+        transactionRows.push({
+            transactionNo: sale.transno,
+            saleDate: sale.salesdate,
+            customerNo: sale.custno,
+            customerName: customer.custname || sale.custno,
+            saleTotal: totalCents / 100,
+            totalPaid: paidCents / 100,
+            balance: balanceCents / 100,
+            overpaid: overpaidCents / 100
+        });
+
+        const customerTotal = customerTotals.get(sale.custno) || {
+            transactionCount: 0,
+            salesCents: 0,
+            paidCents: 0
+        };
+        customerTotal.transactionCount += 1;
+        customerTotal.salesCents += totalCents;
+        customerTotal.paidCents += paidCents;
+        if ([
+            customerTotal.salesCents,
+            customerTotal.paidCents
+        ].some((amount) => !Number.isSafeInteger(amount))) {
+            return { transactionRows: null, customerRows: null, error: new Error('Customer balance total exceeds the supported range.') };
+        }
+        customerTotals.set(sale.custno, customerTotal);
+    }
+
+    const customerRows = [...customerTotals.entries()]
+        .map(([customerNo, total]) => {
+            const customer = customersByNumber.get(customerNo);
+            return {
+                customerNo,
+                customerName: customer.custname || customerNo,
+                transactionCount: total.transactionCount,
+                salesTotal: total.salesCents / 100,
+                totalPaid: total.paidCents / 100,
+                balance: Math.max(total.salesCents - total.paidCents, 0) / 100,
+                overpaid: Math.max(total.paidCents - total.salesCents, 0) / 100
+            };
+        })
+        .sort((left, right) => left.customerNo.localeCompare(right.customerNo));
+
+    transactionRows.sort((left, right) =>
+        left.saleDate.localeCompare(right.saleDate) || left.transactionNo.localeCompare(right.transactionNo)
+    );
+    return { transactionRows, customerRows, error: null };
+}
+
 async function fetchReportCurrentPrices(adminClient, productCodes, today) {
     const currentPrices = new Map();
     for (let start = 0; start < productCodes.length; start += productFetchPageSize) {
@@ -3672,6 +3797,98 @@ app.get('/api/reports/:reportId', async (req, res) => {
             rows = employeesResult.data
                 .filter((employee) => reportId === 'all_employees' || employee.sepdate === null)
                 .map(employeeResponse);
+        } else if (reportId === 'balance_per_transaction' || reportId === 'balance_per_customer') {
+            const salesResult = await fetchReportRows(
+                adminClient,
+                'sales',
+                'transno,salesdate,custno,empno',
+                ['salesdate', 'transno'],
+                [{ field: 'is_deleted', value: false }]
+            );
+            if (salesResult.error || salesResult.data.some((sale) =>
+                typeof sale.transno !== 'string' || !/^TR\d{6}$/.test(sale.transno) ||
+                !validEmployeeDate(sale.salesdate) ||
+                typeof sale.custno !== 'string' ||
+                typeof sale.empno !== 'string')) {
+                console.error('SALES BALANCE REPORT ERROR:', salesResult.error?.message || 'Sales query returned invalid records.');
+                return res.status(503).json({ success: false, message: 'Could not load the sales balance report. Please try again.' });
+            }
+
+            if (!salesResult.data.length) {
+                rows = [];
+            } else {
+                const salesNumbers = salesResult.data.map((sale) => sale.transno);
+                const [detailsResult, paymentsResult, customersResult] = await Promise.all([
+                    fetchReportRowsByValues(
+                        adminClient,
+                        'salesdetail',
+                        'transno,prodcode,quantity,unitprice',
+                        ['transno', 'prodcode'],
+                        [{ field: 'is_deleted', value: false }],
+                        'transno',
+                        salesNumbers
+                    ),
+                    fetchReportRowsByValues(
+                        adminClient,
+                        'payment',
+                        'transno,amount',
+                        ['transno'],
+                        [{ field: 'is_deleted', value: false }],
+                        'transno',
+                        salesNumbers
+                    ),
+                    fetchReportRowsByValues(
+                        adminClient,
+                        'customer',
+                        'custno,custname',
+                        ['custno'],
+                        [],
+                        'custno',
+                        [...new Set(salesResult.data.map((sale) => sale.custno))]
+                    )
+                ]);
+                if (detailsResult.error || paymentsResult.error || customersResult.error) {
+                    console.error(
+                        'SALES BALANCE REPORT LOOKUP ERROR:',
+                        detailsResult.error?.message || paymentsResult.error?.message || customersResult.error?.message
+                    );
+                    return res.status(503).json({ success: false, message: 'Could not load the sales balance report. Please try again.' });
+                }
+                if (detailsResult.data.some((detail) =>
+                        typeof detail.transno !== 'string' ||
+                        typeof detail.prodcode !== 'string' ||
+                        !Number.isFinite(Number(detail.quantity)) ||
+                        Number(detail.quantity) <= 0 ||
+                        !Number.isFinite(Number(detail.unitprice)) ||
+                        Number(detail.unitprice) <= 0) ||
+                    paymentsResult.data.some((payment) =>
+                        typeof payment.transno !== 'string' ||
+                        !Number.isFinite(Number(payment.amount)) ||
+                        Number(payment.amount) <= 0) ||
+                    customersResult.data.some((customer) =>
+                        typeof customer.custno !== 'string' ||
+                        (customer.custname !== null && typeof customer.custname !== 'string'))) {
+                    console.error('SALES BALANCE REPORT ERROR: Report query returned invalid records.');
+                    return res.status(503).json({ success: false, message: 'Could not load the sales balance report. Please try again.' });
+                }
+
+                const customerNumbers = new Set(customersResult.data.map((customer) => customer.custno));
+                if (salesResult.data.some((sale) => !customerNumbers.has(sale.custno))) {
+                    console.error('SALES BALANCE REPORT ERROR: A sale customer could not be resolved.');
+                    return res.status(503).json({ success: false, message: 'Could not load the sales balance report. Please try again.' });
+                }
+                const result = calculateSalesBalanceReports(
+                    salesResult.data,
+                    detailsResult.data,
+                    paymentsResult.data,
+                    customersResult.data
+                );
+                if (result.error) {
+                    console.error('SALES BALANCE REPORT ERROR:', result.error.message);
+                    return res.status(503).json({ success: false, message: 'Could not generate the sales balance report. Please try again.' });
+                }
+                rows = reportId === 'balance_per_transaction' ? result.transactionRows : result.customerRows;
+            }
         } else if (report.requiresFilters) {
             const salesResult = await fetchReportRows(
                 adminClient,

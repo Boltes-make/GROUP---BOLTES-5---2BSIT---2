@@ -631,6 +631,41 @@ require.cache[require.resolve('../src/config/supabaseAdmin')] = {
                     }
                 };
             }
+            if (table === 'payment') {
+                return {
+                    select: () => {
+                        const filters = {};
+                        const valueFilters = {};
+                        const orders = [];
+                        const query = {
+                            eq: (field, value) => { filters[field] = value; return query; },
+                            in: (field, values) => { valueFilters[field] = values; return query; },
+                            order: (field, options = {}) => {
+                                orders.push({ field, ascending: options.ascending !== false });
+                                return query;
+                            },
+                            range: async (start, end) => {
+                                const rows = paymentRecords
+                                    .filter((payment) =>
+                                        Object.entries(filters).every(([field, value]) => payment[field] === value) &&
+                                        Object.entries(valueFilters).every(([field, values]) => values.includes(payment[field]))
+                                    )
+                                    .sort((left, right) => {
+                                        for (const order of orders) {
+                                            const result = String(left[order.field] || '')
+                                                .localeCompare(String(right[order.field] || ''));
+                                            if (result !== 0) return order.ascending ? result : -result;
+                                        }
+                                        return 0;
+                                    })
+                                    .slice(start, end + 1);
+                                return { data: structuredClone(rows), error: null };
+                            }
+                        };
+                        return query;
+                    }
+                };
+            }
             assert.equal(table, 'application_audit_log');
             if (table === 'auth_email_tokens') {
                 return {
@@ -1245,7 +1280,9 @@ function rights({
         'view_employee_job_history',
         'view_top_customers',
         'view_top_products',
-        'view_top_sales'
+        'view_top_sales',
+        'view_balance_per_transaction',
+        'view_balance_per_customer'
     ];
     for (const [module, actions] of Object.entries({ customer, product, hr, sales, reports })) {
         const moduleActions = module === 'reports'
@@ -2244,6 +2281,126 @@ test('top reports rank active sales by revenue within inclusive dates and limit 
         for (const detail of extraDetails) {
             const index = salesDetailRecords.indexOf(detail);
             if (index >= 0) salesDetailRecords.splice(index, 1);
+        }
+        users.get('user').app_metadata.permissions = originalPermissions;
+    }
+});
+
+test('balance reports require separate report rights and calculate outstanding amounts per transaction and customer', async () => {
+    const originalPermissions = structuredClone(users.get('user').app_metadata.permissions);
+    const addedSales = [
+        { transno: 'TR000003', salesdate: '2026-03-01', custno: 'C0002', empno: '00003', is_deleted: false },
+        { transno: 'TR000004', salesdate: '2026-04-01', custno: 'C0001', empno: '00001', is_deleted: true },
+        { transno: 'TR000005', salesdate: '2026-05-01', custno: 'C0001', empno: '00003', is_deleted: false }
+    ];
+    const addedDetails = [
+        { transno: 'TR000001', prodcode: 'AK0001', quantity: 1, unitprice: 500, is_deleted: true },
+        { transno: 'TR000002', prodcode: 'AK0001', quantity: 1, unitprice: 90, is_deleted: false },
+        { transno: 'TR000003', prodcode: 'AM0001', quantity: 1, unitprice: 100, is_deleted: false },
+        { transno: 'TR000003', prodcode: 'AD0001', quantity: 0.05, unitprice: 0.05, is_deleted: false },
+        { transno: 'TR000003', prodcode: 'AK0001', quantity: 0.05, unitprice: 0.05, is_deleted: false },
+        { transno: 'TR000004', prodcode: 'AM0001', quantity: 5, unitprice: 100, is_deleted: false },
+        { transno: 'TR000005', prodcode: 'AM0001', quantity: 1, unitprice: 100, is_deleted: false }
+    ];
+    const addedPayments = [
+        { orno: 'OR000001', paydate: '2026-01-03', amount: 75, transno: 'TR000001', is_deleted: false },
+        { orno: 'OR000002', paydate: '2026-01-04', amount: 300, transno: 'TR000001', is_deleted: true },
+        { orno: 'OR000003', paydate: '2026-01-04', amount: 90, transno: 'TR000002', is_deleted: false },
+        { orno: 'OR000004', paydate: '2026-03-02', amount: 150, transno: 'TR000003', is_deleted: false },
+        { orno: 'OR000005', paydate: '2026-05-02', amount: 150, transno: 'TR000005', is_deleted: false }
+    ];
+    saleRecords.push(...addedSales);
+    salesDetailRecords.push(...addedDetails);
+    paymentRecords.push(...addedPayments);
+
+    try {
+        users.get('user').app_metadata.permissions = rights({
+            reports: ['view_balance_per_transaction']
+        });
+        const transactions = await request('/api/reports/balance_per_transaction', 'user');
+        assert.equal(transactions.status, 200);
+        assert.deepEqual(transactions.body.rows, [
+            {
+                transactionNo: 'TR000001',
+                saleDate: '2026-01-01',
+                customerNo: 'C0001',
+                customerName: 'Ada Customer',
+                saleTotal: 200,
+                totalPaid: 75,
+                balance: 125,
+                overpaid: 0
+            },
+            {
+                transactionNo: 'TR000002',
+                saleDate: '2026-01-02',
+                customerNo: 'C0001',
+                customerName: 'Ada Customer',
+                saleTotal: 90,
+                totalPaid: 90,
+                balance: 0,
+                overpaid: 0
+            },
+            {
+                transactionNo: 'TR000003',
+                saleDate: '2026-03-01',
+                customerNo: 'C0002',
+                customerName: 'Archived Customer',
+                saleTotal: 100.01,
+                totalPaid: 150,
+                balance: 0,
+                overpaid: 49.99
+            },
+            {
+                transactionNo: 'TR000005',
+                saleDate: '2026-05-01',
+                customerNo: 'C0001',
+                customerName: 'Ada Customer',
+                saleTotal: 100,
+                totalPaid: 150,
+                balance: 0,
+                overpaid: 50
+            }
+        ]);
+        assert.equal((await request('/api/reports/balance_per_customer', 'user')).status, 403);
+
+        users.get('user').app_metadata.permissions = rights({
+            reports: ['view_balance_per_customer']
+        });
+        const customers = await request('/api/reports/balance_per_customer', 'user');
+        assert.equal(customers.status, 200);
+        assert.deepEqual(customers.body.rows, [
+            {
+                customerNo: 'C0001',
+                customerName: 'Ada Customer',
+                transactionCount: 3,
+                salesTotal: 390,
+                totalPaid: 315,
+                balance: 75,
+                overpaid: 0
+            },
+            {
+                customerNo: 'C0002',
+                customerName: 'Archived Customer',
+                transactionCount: 1,
+                salesTotal: 100.01,
+                totalPaid: 150,
+                balance: 0,
+                overpaid: 49.99
+            }
+        ]);
+        assert.equal((await request('/api/reports/balance_per_transaction', 'user')).status, 403);
+    } finally {
+        for (const sale of addedSales) {
+            const index = saleRecords.indexOf(sale);
+            if (index >= 0) saleRecords.splice(index, 1);
+        }
+        for (const detail of addedDetails) {
+            const index = salesDetailRecords.indexOf(detail);
+            if (index >= 0) salesDetailRecords.splice(index, 1);
+        }
+        for (const payment of addedPayments) {
+            const index = paymentRecords.indexOf(payment);
+            if (index >= 0) paymentRecords.splice(index, 1);
         }
         users.get('user').app_metadata.permissions = originalPermissions;
     }
