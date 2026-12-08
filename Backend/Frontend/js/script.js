@@ -20,6 +20,8 @@ const userFormMessage = document.querySelector('#user-form-message');
 const rightsMessage = document.querySelector('#rights-message');
 const customersMessage = document.querySelector('#customers-message');
 const productsMessage = document.querySelector('#products-message');
+const departmentsMessage = document.querySelector('#departments-message');
+const departmentViewFilter = document.querySelector('#department-view-filter');
 const customerViewFilter = document.querySelector('#customer-view-filter');
 const productViewFilter = document.querySelector('#product-view-filter');
 const customerDialog = document.querySelector('#customer-dialog');
@@ -28,6 +30,9 @@ const customerFormMessage = document.querySelector('#customer-form-message');
 const productDialog = document.querySelector('#product-dialog');
 const productForm = document.querySelector('#product-form');
 const productFormMessage = document.querySelector('#product-form-message');
+const departmentDialog = document.querySelector('#department-dialog');
+const departmentForm = document.querySelector('#department-form');
+const departmentFormMessage = document.querySelector('#department-form-message');
 const priceHistoryDialog = document.querySelector('#price-history-dialog');
 const priceHistoryMessage = document.querySelector('#price-history-message');
 const priceEditorForm = document.querySelector('#price-editor-form');
@@ -41,6 +46,7 @@ const logoutButton = document.querySelector('#logout-button');
 const saveUserButton = document.querySelector('#save-user-button');
 const saveCustomerButton = document.querySelector('#save-customer-button');
 const saveProductButton = document.querySelector('#save-product-button');
+const saveDepartmentButton = document.querySelector('#save-department-button');
 const savePriceButton = document.querySelector('#save-price-button');
 const storageKey = 'hope-community-session';
 const moduleDefinitions = [
@@ -58,16 +64,21 @@ let currentUser = null;
 let users = [];
 let customers = [];
 let products = [];
+let departments = [];
 let priceHistory = [];
 let selectedPriceProduct = null;
 let customerPage = 1;
 const customerPageSize = 25;
 let productPage = 1;
 const productPageSize = 25;
+let departmentPage = 1;
+const departmentPageSize = 25;
 let customerSearchTimer = null;
 let customerRequestId = 0;
 let productSearchTimer = null;
 let productRequestId = 0;
+let departmentSearchTimer = null;
+let departmentRequestId = 0;
 let priceHistoryRequestId = 0;
 let sessionRefreshPromise = null;
 let pendingResetEmail = '';
@@ -193,6 +204,98 @@ document.querySelector('#product-previous-page').addEventListener('click', () =>
 document.querySelector('#product-next-page').addEventListener('click', () => {
   productPage += 1;
   loadProducts();
+});
+document.querySelector('#department-search').addEventListener('input', () => {
+  clearTimeout(departmentSearchTimer);
+  departmentSearchTimer = setTimeout(() => {
+    departmentPage = 1;
+    loadDepartments();
+  }, 250);
+});
+document.querySelector('#department-previous-page').addEventListener('click', () => {
+  if (departmentPage > 1) {
+    departmentPage -= 1;
+    loadDepartments();
+  }
+});
+document.querySelector('#department-next-page').addEventListener('click', () => {
+  departmentPage += 1;
+  loadDepartments();
+});
+departmentViewFilter.addEventListener('change', () => {
+  departmentPage = 1;
+  loadDepartments();
+});
+document.querySelector('#add-department-button').addEventListener('click', () => openDepartmentEditor());
+document.querySelector('#cancel-department-button').addEventListener('click', closeDepartmentEditor);
+document.querySelector('#departments-table-body').addEventListener('click', async (event) => {
+  const button = event.target.closest('[data-department-action]');
+  if (!button) {
+    return;
+  }
+  const department = departments.find((item) => item.code === button.dataset.departmentCode);
+  if (!department) {
+    return;
+  }
+  if (button.dataset.departmentAction === 'edit') {
+    openDepartmentEditor(department);
+    return;
+  }
+  const restoring = button.dataset.departmentAction === 'restore';
+  if ((!restoring && button.dataset.departmentAction !== 'delete') ||
+      !window.confirm(`${restoring ? 'Restore' : 'Archive'} ${department.code} - ${department.name}?`)) {
+    return;
+  }
+
+  try {
+    await apiRequest(
+      `/api/departments/${encodeURIComponent(department.code)}${restoring ? '/restore' : ''}`,
+      {
+        method: restoring ? 'POST' : 'DELETE',
+        accessToken: readSession()?.accessToken
+      }
+    );
+    departmentPage = 1;
+    await loadDepartments();
+    if (!departmentsMessage.classList.contains('error')) {
+      showMessage(departmentsMessage, 'success', restoring ? 'Department restored.' : 'Department archived.');
+    }
+  } catch (error) {
+    showMessage(departmentsMessage, 'error', error.message);
+  }
+});
+departmentForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  clearMessage(departmentFormMessage);
+  const departmentCode = departmentForm.dataset.departmentCode;
+  const isEditing = Boolean(departmentCode);
+  const formData = new FormData(departmentForm);
+  const body = {
+    code: formData.get('code').trim().toUpperCase(),
+    name: formData.get('name').trim()
+  };
+  setButtonBusy(saveDepartmentButton, true, isEditing ? 'Saving changes...' : 'Adding department...');
+
+  try {
+    await apiRequest(
+      isEditing ? `/api/departments/${encodeURIComponent(departmentCode)}` : '/api/departments',
+      {
+        method: isEditing ? 'PATCH' : 'POST',
+        accessToken: readSession()?.accessToken,
+        body: isEditing ? { name: body.name } : body
+      }
+    );
+    closeDepartmentEditor();
+    departmentPage = 1;
+    await loadDepartments();
+    if (!departmentsMessage.classList.contains('error')) {
+      showMessage(departmentsMessage, 'success', isEditing ? 'Department updated.' : 'Department added.');
+    }
+  } catch (error) {
+    showMessage(departmentFormMessage, 'error', error.message);
+  } finally {
+    setButtonBusy(saveDepartmentButton, false, isEditing ? 'Save Changes' : 'Add Department');
+  }
 });
 document.querySelector('#add-product-button').addEventListener('click', () => openProductEditor());
 document.querySelector('#cancel-product-button').addEventListener('click', closeProductEditor);
@@ -878,6 +981,14 @@ function showAuthForms() {
   productRequestId += 1;
   document.querySelector('#products-table-body').replaceChildren();
   document.querySelector('#product-count').textContent = '';
+  clearTimeout(departmentSearchTimer);
+  departments = [];
+  departmentPage = 1;
+  departmentRequestId += 1;
+  departmentViewFilter.value = 'active';
+  document.querySelector('#departments-table-body').replaceChildren();
+  document.querySelector('#department-count').textContent = '';
+  closeDepartmentEditor();
   closeUserEditor();
 }
 
@@ -914,6 +1025,10 @@ async function setAppView(viewName) {
   if (viewName === 'product') {
     productPage = 1;
     loadProducts();
+  }
+  if (viewName === 'hr') {
+    departmentPage = 1;
+    loadDepartments();
   }
 }
 
@@ -966,6 +1081,35 @@ async function loadUsers() {
   } catch (error) {
     document.querySelector('#user-count').textContent = '';
     showMessage(usersMessage, 'error', error.message);
+  }
+}
+
+async function loadDepartments() {
+  const requestId = ++departmentRequestId;
+  clearMessage(departmentsMessage);
+  document.querySelector('#department-count').textContent = 'Loading...';
+  const params = new URLSearchParams({
+    page: String(departmentPage),
+    search: document.querySelector('#department-search').value.trim(),
+    deleted: String(departmentViewFilter.value === 'deleted')
+  });
+
+  try {
+    const result = await apiRequest(`/api/departments?${params}`, {
+      accessToken: readSession()?.accessToken
+    });
+    if (requestId !== departmentRequestId) {
+      return;
+    }
+    departments = result.departments;
+    renderDepartments(result.total);
+  } catch (error) {
+    if (requestId !== departmentRequestId) {
+      return;
+    }
+    departments = [];
+    renderDepartments(0);
+    showMessage(departmentsMessage, 'error', error.message);
   }
 }
 
@@ -1140,6 +1284,70 @@ function renderProducts(total) {
   document.querySelector('#product-page-label').textContent = `Page ${productPage} of ${pageCount}`;
 }
 
+function renderDepartments(total) {
+  const tableBody = document.querySelector('#departments-table-body');
+  const showingArchived = departmentViewFilter.value === 'deleted';
+  tableBody.replaceChildren();
+
+  departments.forEach((department) => {
+    const row = document.createElement('tr');
+    appendTextCell(row, department.code);
+    appendTextCell(row, department.name);
+    const actionsCell = document.createElement('td');
+    const actionGroup = document.createElement('div');
+    actionGroup.className = 'row-actions';
+    if (showingArchived && canManageHR('delete')) {
+      const restoreButton = document.createElement('button');
+      restoreButton.type = 'button';
+      restoreButton.className = 'row-action';
+      restoreButton.dataset.departmentAction = 'restore';
+      restoreButton.dataset.departmentCode = department.code;
+      restoreButton.textContent = 'Restore';
+      actionGroup.append(restoreButton);
+    } else if (!showingArchived && canManageHR('edit')) {
+      const editButton = document.createElement('button');
+      editButton.type = 'button';
+      editButton.className = 'row-action';
+      editButton.dataset.departmentAction = 'edit';
+      editButton.dataset.departmentCode = department.code;
+      editButton.textContent = 'Edit';
+      actionGroup.append(editButton);
+    }
+    if (!showingArchived && canManageHR('delete')) {
+      const deleteButton = document.createElement('button');
+      deleteButton.type = 'button';
+      deleteButton.className = 'row-action';
+      deleteButton.dataset.departmentAction = 'delete';
+      deleteButton.dataset.departmentCode = department.code;
+      deleteButton.textContent = 'Archive';
+      actionGroup.append(deleteButton);
+    }
+    if (!actionGroup.childElementCount) {
+      actionGroup.textContent = '—';
+    }
+    actionsCell.append(actionGroup);
+    row.append(actionsCell);
+    tableBody.append(row);
+  });
+
+  document.querySelector('#add-department-button').hidden =
+    showingArchived || !canManageHR('create');
+  departmentViewFilter.hidden = !canManageHR('delete');
+  document.querySelector('#department-list-heading').textContent =
+    showingArchived ? 'Archived Departments' : 'Departments';
+  const pageCount = Math.max(1, Math.ceil(total / departmentPageSize));
+  document.querySelector('#department-count').textContent =
+    `${total} ${total === 1 ? 'department' : 'departments'}`;
+  document.querySelector('#empty-departments').textContent = showingArchived
+    ? 'No archived departments found.'
+    : 'No departments found. Try changing your search.';
+  document.querySelector('#empty-departments').hidden = departments.length !== 0;
+  document.querySelector('#department-pagination').hidden = total <= departmentPageSize;
+  document.querySelector('#department-previous-page').disabled = departmentPage <= 1;
+  document.querySelector('#department-next-page').disabled = departmentPage >= pageCount;
+  document.querySelector('#department-page-label').textContent = `Page ${departmentPage} of ${pageCount}`;
+}
+
 function renderCustomers(total) {
   const tableBody = document.querySelector('#customers-table-body');
   const showingDeleted = customerViewFilter.value === 'deleted';
@@ -1219,6 +1427,12 @@ function canManageProduct(action) {
   return currentUser?.role === 'Admin' ||
     currentUser?.role === 'Superadmin' ||
     hasModuleRight(currentUser, 'product', action);
+}
+
+function canManageHR(action) {
+  return currentUser?.role === 'Admin' ||
+    currentUser?.role === 'Superadmin' ||
+    hasModuleRight(currentUser, 'hr', action);
 }
 
 function openPriceHistory(product) {
@@ -1420,6 +1634,35 @@ function closeCustomerEditor() {
   customerForm.reset();
   customerForm.dataset.customerId = '';
   clearMessage(customerFormMessage);
+}
+
+function openDepartmentEditor(department = null) {
+  departmentForm.reset();
+  clearMessage(departmentFormMessage);
+  const isEditing = Boolean(department);
+  departmentForm.dataset.departmentCode = department?.code || '';
+  document.querySelector('#department-dialog-title').textContent =
+    isEditing ? 'Edit Department' : 'Add Department';
+  document.querySelector('#department-form-label').textContent =
+    isEditing ? 'UPDATE DEPARTMENT' : 'DEPARTMENT DETAILS';
+  const codeInput = document.querySelector('#department-form-code');
+  codeInput.value = department?.code || '';
+  codeInput.readOnly = isEditing;
+  document.querySelector('#department-form-name').value = department?.name || '';
+  setButtonBusy(saveDepartmentButton, false, isEditing ? 'Save Changes' : 'Add Department');
+  departmentDialog.showModal();
+  document.querySelector(isEditing ? '#department-form-name' : '#department-form-code').focus();
+}
+
+function closeDepartmentEditor() {
+  if (departmentDialog.open) {
+    departmentDialog.close();
+  }
+  departmentForm.reset();
+  departmentForm.dataset.departmentCode = '';
+  document.querySelector('#department-form-code').readOnly = false;
+  clearMessage(departmentFormMessage);
+  setButtonBusy(saveDepartmentButton, false, 'Add Department');
 }
 
 customerForm.addEventListener('submit', async (event) => {

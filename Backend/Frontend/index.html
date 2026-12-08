@@ -184,7 +184,7 @@
               <h2 id="customer-list-heading">Customer List</h2>
               <span id="customer-count" aria-live="polite"></span>
             </div>
-            <div class="customer-controls">
+            <div class="department-controls">
               <label class="visually-hidden" for="customer-search">Search customers</label>
               <input class="user-search" id="customer-search" type="search" maxlength="100"
                 placeholder="Search by name, email, or phone...">
@@ -275,8 +275,43 @@
           </section>
 
           <section class="app-view" id="hr-view" aria-labelledby="hr-title" hidden>
-            <div class="page-heading"><span class="section-label">COMMUNITY PORTAL</span><h1 id="hr-title">Human Resources</h1></div>
-            <div class="dashboard-welcome"><h2>Human Resources workspace</h2><p>This module is ready for HR workflows; data operations are not connected yet.</p></div>
+            <div class="page-heading management-heading">
+              <div><span class="section-label">COMMUNITY PORTAL</span><h1 id="hr-title">Human Resources</h1></div>
+              <button class="submit-button add-user-button" id="add-department-button" type="button" hidden>+ Add Department</button>
+            </div>
+            <div class="user-list-heading">
+              <h2 id="department-list-heading">Departments</h2>
+              <span id="department-count" aria-live="polite"></span>
+            </div>
+            <div class="department-controls">
+              <label class="visually-hidden" for="department-search">Search departments</label>
+              <input class="user-search" id="department-search" type="search" maxlength="100"
+                placeholder="Search by department code or name...">
+              <label class="visually-hidden" for="department-view-filter">Choose departments to view</label>
+              <select class="customer-filter" id="department-view-filter" hidden>
+                <option value="active">Current departments</option>
+                <option value="deleted">Archived departments</option>
+              </select>
+            </div>
+            <p class="form-message" id="departments-message" role="status" aria-live="polite" hidden></p>
+            <div class="table-scroll">
+              <table class="user-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Department code</th>
+                    <th scope="col">Department name</th>
+                    <th scope="col">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="departments-table-body"></tbody>
+              </table>
+              <p class="empty-users" id="empty-departments" hidden>No departments found. Try changing your search.</p>
+            </div>
+            <nav class="customer-pagination" id="department-pagination" aria-label="Department list pages" hidden>
+              <button class="row-action" id="department-previous-page" type="button">Previous</button>
+              <span id="department-page-label" aria-live="polite"></span>
+              <button class="row-action" id="department-next-page" type="button">Next</button>
+            </nav>
           </section>
 
           <section class="app-view" id="sales-view" aria-labelledby="sales-title" hidden>
@@ -425,6 +460,29 @@
           <div class="editor-actions">
             <button class="submit-button" id="save-customer-button" type="submit"><span>Add Customer</span></button>
             <button class="secondary-button" id="cancel-customer-button" type="button">Cancel</button>
+          </div>
+        </form>
+      </dialog>
+
+      <dialog class="rights-dialog customer-dialog" id="department-dialog" aria-labelledby="department-dialog-title">
+        <form id="department-form">
+          <div class="card-heading">
+            <span class="section-label" id="department-form-label">DEPARTMENT DETAILS</span>
+            <h2 id="department-dialog-title">Add Department</h2>
+          </div>
+          <div class="field">
+            <label for="department-form-code">Department code</label>
+            <input id="department-form-code" name="code" type="text" required maxlength="3"
+              pattern="[A-Za-z0-9]{1,3}" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="department-form-name">Department name</label>
+            <input id="department-form-name" name="name" type="text" required maxlength="20">
+          </div>
+          <p class="form-message" id="department-form-message" role="status" aria-live="polite" hidden></p>
+          <div class="editor-actions">
+            <button class="submit-button" id="save-department-button" type="submit"><span>Add Department</span></button>
+            <button class="secondary-button" id="cancel-department-button" type="button">Cancel</button>
           </div>
         </form>
       </dialog>

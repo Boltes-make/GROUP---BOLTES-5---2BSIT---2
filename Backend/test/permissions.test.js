@@ -56,6 +56,12 @@ const productRecords = [
     { prodcode: 'AM0001', description: 'MS Wireless Mouse', unit: 'pc', status: 'Inactive', is_deleted: false },
     { prodcode: 'ZZ0001', description: 'Retired product', unit: 'ea', status: 'Active', is_deleted: true }
 ];
+const departmentRecords = [
+    { deptcode: 'ACT', deptname: 'Accounting', is_deleted: false },
+    { deptcode: 'HRD', deptname: 'Human Resource', is_deleted: false },
+    { deptcode: 'OLD', deptname: 'Archived Department', is_deleted: true }
+];
+const departmentHistoryRefs = new Set(['ACT']);
 const priceHistoryRecords = [
     { prodcode: 'AD0001', effdate: '2020-01-01', unitprice: 100, is_deleted: false },
     { prodcode: 'AD0001', effdate: '2021-01-01', unitprice: 125.5, is_deleted: false },
@@ -322,6 +328,71 @@ require.cache[require.resolve('../src/config/supabaseAdmin')] = {
                     }
                 };
             }
+            if (table === 'department') {
+                return {
+                    insert: (entry) => ({
+                        select: () => ({
+                            single: async () => {
+                                if (departmentRecords.some((item) => item.deptcode === entry.deptcode)) {
+                                    return {
+                                        data: null,
+                                        error: Object.assign(new Error('duplicate department code'), { code: '23505' })
+                                    };
+                                }
+                                const department = { ...structuredClone(entry), is_deleted: false };
+                                departmentRecords.push(department);
+                                return { data: structuredClone(department), error: null };
+                            }
+                        })
+                    }),
+                    update: (changes) => {
+                        const filters = {};
+                        const query = {
+                            eq: (field, value) => { filters[field] = value; return query; },
+                            select: () => query,
+                            maybeSingle: async () => {
+                                const department = departmentRecords.find((item) =>
+                                    Object.entries(filters).every(([field, value]) => item[field] === value)
+                                );
+                                if (!department) return { data: null, error: null };
+                                if (changes.is_deleted === true && departmentHistoryRefs.has(department.deptcode)) {
+                                    return {
+                                        data: null,
+                                        error: Object.assign(new Error('active job history references department'), { code: 'P0001' })
+                                    };
+                                }
+                                Object.assign(department, structuredClone(changes));
+                                return { data: structuredClone(department), error: null };
+                            }
+                        };
+                        return query;
+                    },
+                    select: () => {
+                        const filters = {};
+                        let orderField = 'deptcode';
+                        let ascending = true;
+                        const query = {
+                            eq: (field, value) => { filters[field] = value; return query; },
+                            order: (field, options = {}) => {
+                                orderField = field;
+                                ascending = options.ascending !== false;
+                                return query;
+                            },
+                            range: async (start, end) => {
+                                const rows = departmentRecords
+                                    .filter((item) => Object.entries(filters).every(([field, value]) => item[field] === value))
+                                    .sort((left, right) => {
+                                        const result = String(left[orderField]).localeCompare(String(right[orderField]));
+                                        return ascending ? result : -result;
+                                    })
+                                    .slice(start, end + 1);
+                                return { data: structuredClone(rows), error: null };
+                            }
+                        };
+                        return query;
+                    }
+                };
+            }
             if (table === 'product') {
                 return {
                     insert: (entry) => ({
@@ -536,12 +607,98 @@ test('module and action checks enforce assigned rights server-side', async () =>
     users.get('user').app_metadata.permissions = rights();
     assert.equal((await request('/api/modules/customer', 'user')).status, 403);
     assert.equal((await request('/api/modules/customer/authorize/create', 'user', { method: 'POST' })).status, 403);
+    assert.equal((await request('/api/modules/hr', 'user')).status, 403);
 
     users.get('user').app_metadata.permissions = rights({ customer: ['view', 'create'] });
     assert.equal((await request('/api/modules/customer', 'user')).status, 200);
     assert.equal((await request('/api/modules/customer/authorize/create', 'user', { method: 'POST' })).status, 200);
     assert.equal((await request('/api/modules/customer/authorize/delete', 'user', { method: 'POST' })).status, 403);
+    users.get('user').app_metadata.permissions = rights({ hr: ['view'] });
+    assert.equal((await request('/api/modules/hr', 'user')).status, 200);
     assert.equal((await request('/api/modules/customer', 'admin')).status, 200);
+});
+
+test('department list and CRUD require individual HR rights and archive without losing history', async () => {
+    const originalDepartments = structuredClone(departmentRecords);
+    try {
+        users.get('user').app_metadata.permissions = rights();
+        assert.equal((await request('/api/departments', 'user')).status, 403);
+
+        users.get('user').app_metadata.permissions = rights({ hr: ['view'] });
+        const searchResult = await request('/api/departments?search=human', 'user');
+        assert.equal(searchResult.status, 200);
+        assert.equal(searchResult.body.total, 1);
+        assert.deepEqual(searchResult.body.departments[0], { code: 'HRD', name: 'Human Resource' });
+        assert.equal((await request('/api/departments?page=0', 'user')).status, 400);
+        assert.equal((await request(`/api/departments?search=${'x'.repeat(101)}`, 'user')).status, 400);
+        assert.equal((await request('/api/departments?deleted=maybe', 'user')).status, 400);
+        assert.equal((await request('/api/departments', 'pending')).status, 403);
+
+        const newDepartment = { code: 't01', name: 'Test Department' };
+        assert.equal((await request('/api/departments', 'user', {
+            method: 'POST',
+            body: newDepartment
+        })).status, 403);
+        users.get('user').app_metadata.permissions = rights({ hr: ['create'] });
+        assert.equal((await request('/api/departments', 'user', {
+            method: 'POST',
+            body: { ...newDepartment, code: 'TOOLONG' }
+        })).status, 400);
+        const created = await request('/api/departments', 'user', {
+            method: 'POST',
+            body: newDepartment
+        });
+        assert.equal(created.status, 201);
+        assert.deepEqual(created.body.department, { code: 'T01', name: 'Test Department' });
+        assert.equal((await request('/api/departments', 'user', {
+            method: 'POST',
+            body: { ...newDepartment, code: 'T01' }
+        })).status, 409);
+
+        assert.equal((await request('/api/departments/T01', 'user', {
+            method: 'PATCH',
+            body: { name: 'Updated Department' }
+        })).status, 403);
+        users.get('user').app_metadata.permissions = rights({ hr: ['edit'] });
+        const updated = await request('/api/departments/T01', 'user', {
+            method: 'PATCH',
+            body: { name: 'Updated Department' }
+        });
+        assert.equal(updated.status, 200);
+        assert.deepEqual(updated.body.department, { code: 'T01', name: 'Updated Department' });
+        assert.equal((await request('/api/departments/T01', 'user', {
+            method: 'PATCH',
+            body: { name: 'x'.repeat(21) }
+        })).status, 400);
+
+        assert.equal((await request('/api/departments/T01', 'user', { method: 'DELETE' })).status, 403);
+        users.get('user').app_metadata.permissions = rights({ hr: ['delete'] });
+        assert.equal((await request('/api/departments/ACT', 'user', { method: 'DELETE' })).status, 409);
+        assert.equal((await request('/api/departments/T01', 'user', { method: 'DELETE' })).status, 200);
+
+        users.get('user').app_metadata.permissions = rights({ hr: ['view'] });
+        const listAfterArchive = await request('/api/departments', 'user');
+        assert.equal(listAfterArchive.body.departments.some((department) => department.code === 'T01'), false);
+        assert.equal(listAfterArchive.body.departments.some((department) => department.code === 'OLD'), false);
+        assert.equal((await request('/api/departments?deleted=true', 'user')).status, 403);
+
+        users.get('user').app_metadata.permissions = rights({ hr: ['view', 'delete'] });
+        const archivedDepartments = await request('/api/departments?deleted=true', 'user');
+        assert.equal(archivedDepartments.status, 200);
+        assert.deepEqual(archivedDepartments.body.departments.map((department) => department.code), ['OLD', 'T01']);
+        users.get('user').app_metadata.permissions = rights({ hr: ['view'] });
+        assert.equal((await request('/api/departments/T01/restore', 'user', { method: 'POST' })).status, 403);
+
+        users.get('user').app_metadata.permissions = rights({ hr: ['view', 'delete'] });
+        assert.equal((await request('/api/departments/T01/restore', 'user', { method: 'POST' })).status, 200);
+        const archivedAfterRestore = await request('/api/departments?deleted=true', 'user');
+        assert.equal(archivedAfterRestore.body.departments.some((department) => department.code === 'T01'), false);
+        const activeAfterRestore = await request('/api/departments', 'user');
+        assert.equal(activeAfterRestore.body.departments.some((department) => department.code === 'T01'), true);
+    } finally {
+        departmentRecords.splice(0, departmentRecords.length, ...originalDepartments);
+        users.get('user').app_metadata.permissions = rights();
+    }
 });
 
 test('customer list requires view permission and supports search, status filters, and pagination', async () => {

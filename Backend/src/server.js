@@ -411,6 +411,265 @@ app.get('/api/modules/:module', async (req, res) => {
     }
 });
 
+function requireHRPermission(action) {
+    return async (req, res, next) => {
+        const accessToken = getBearerToken(req);
+        if (!accessToken) {
+            return res.status(401).json({ success: false, message: 'Please sign in to continue.' });
+        }
+
+        try {
+            const client = createSupabaseClient();
+            const { data, error } = await client.auth.getUser(accessToken);
+            if (error || !data.user) {
+                return res.status(401).json({ success: false, message: 'Your session has expired. Please sign in again.' });
+            }
+            if (isBlocked(data.user) || isPending(data.user)) {
+                return res.status(403).json({
+                    success: false,
+                    message: isBlocked(data.user)
+                        ? 'Your account has been blocked. Contact an administrator.'
+                        : 'Your account is pending approval.'
+                });
+            }
+            if (!normalizePermissions(data.user.app_metadata?.permissions).hr[action] &&
+                !isAdmin(data.user)) {
+                return res.status(403).json({
+                    success: false,
+                    message: `You do not have permission to ${action} departments.`
+                });
+            }
+            req.hrUser = data.user;
+            return next();
+        } catch (error) {
+            console.error('HR AUTHORIZATION ERROR:', error.message);
+            return res.status(503).json({
+                success: false,
+                message: 'Could not verify Human Resources permissions. Please try again.'
+            });
+        }
+    };
+}
+
+function parseDepartmentInput(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+        return null;
+    }
+
+    const code = typeof value.code === 'string' ? value.code.trim().toUpperCase() : '';
+    const name = typeof value.name === 'string' ? value.name.trim() : '';
+    if (!/^[A-Z0-9]{1,3}$/.test(code) || !name || name.length > 20) {
+        return null;
+    }
+    return { deptcode: code, deptname: name };
+}
+
+function parseDepartmentName(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+        return null;
+    }
+    const name = typeof value.name === 'string' ? value.name.trim() : '';
+    return name && name.length <= 20 ? name : null;
+}
+
+function departmentResponse(department) {
+    return { code: department.deptcode, name: department.deptname };
+}
+
+app.get('/api/departments', requireHRPermission('view'), async (req, res) => {
+    const searchParam = req.query.search;
+    const pageParam = req.query.page;
+    const deletedParam = req.query.deleted;
+    if ((searchParam !== undefined && typeof searchParam !== 'string') ||
+        (pageParam !== undefined && typeof pageParam !== 'string') ||
+        (deletedParam !== undefined && typeof deletedParam !== 'string')) {
+        return res.status(400).json({ success: false, message: 'Provide a valid department search, page, and archive filter.' });
+    }
+
+    const search = (searchParam || '').trim().toLowerCase();
+    const page = pageParam === undefined ? 1 : Number(pageParam);
+    const deletedOnly = deletedParam === 'true';
+    const pageSize = 25;
+    if (search.length > 100 || !Number.isSafeInteger(page) || page < 1 || page > 1000000 ||
+        (deletedParam !== undefined && !['true', 'false'].includes(deletedParam))) {
+        return res.status(400).json({ success: false, message: 'Provide a valid department search, page, and archive filter.' });
+    }
+
+    if (deletedOnly && !isAdmin(req.hrUser) &&
+        !normalizePermissions(req.hrUser?.app_metadata?.permissions).hr.delete) {
+        return res.status(403).json({ success: false, message: 'You do not have permission to view archived departments.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const allDepartments = [];
+        for (let offset = 0; ; offset += productFetchPageSize) {
+            const { data, error } = await adminClient
+                .from('department')
+                .select('deptcode,deptname,is_deleted')
+                .eq('is_deleted', deletedOnly)
+                .order('deptcode', { ascending: true })
+                .range(offset, offset + productFetchPageSize - 1);
+            if (error) {
+                console.error('DEPARTMENT LIST ERROR:', error.message);
+                return res.status(503).json({ success: false, message: 'Could not load departments. Please try again.' });
+            }
+            if (!Array.isArray(data) || data.some((department) =>
+                typeof department.deptcode !== 'string' || typeof department.deptname !== 'string')) {
+                console.error('DEPARTMENT LIST ERROR: Department query returned an invalid response.');
+                return res.status(503).json({ success: false, message: 'Could not load departments. Please try again.' });
+            }
+
+            allDepartments.push(...data);
+            if (data.length < productFetchPageSize) {
+                break;
+            }
+        }
+
+        const matches = allDepartments.filter((department) =>
+            !search || `${department.deptcode} ${department.deptname}`.toLowerCase().includes(search)
+        );
+        const offset = (page - 1) * pageSize;
+        return res.json({
+            success: true,
+            departments: matches.slice(offset, offset + pageSize).map(departmentResponse),
+            total: matches.length,
+            page,
+            pageSize
+        });
+    } catch (error) {
+        console.error('DEPARTMENT LIST ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not load departments. Please try again.' });
+    }
+});
+
+app.post('/api/departments', requireHRPermission('create'), async (req, res) => {
+    const department = parseDepartmentInput(req.body);
+    if (!department) {
+        return res.status(400).json({
+            success: false,
+            message: 'Enter a department code of up to 3 letters or numbers and a name of up to 20 characters.'
+        });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient
+            .from('department')
+            .insert(department)
+            .select('deptcode,deptname')
+            .single();
+        if (error) {
+            if (error.code === '23505') {
+                return res.status(409).json({ success: false, message: 'A department with this code already exists.' });
+            }
+            console.error('DEPARTMENT CREATE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not create the department. Please try again.' });
+        }
+        if (!data?.deptcode || !data?.deptname) {
+            console.error('DEPARTMENT CREATE ERROR: Insert returned an invalid response.');
+            return res.status(503).json({ success: false, message: 'Could not confirm the department was created. Please try again.' });
+        }
+        return res.status(201).json({ success: true, department: departmentResponse(data) });
+    } catch (error) {
+        console.error('DEPARTMENT CREATE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not create the department. Please try again.' });
+    }
+});
+
+app.patch('/api/departments/:code', requireHRPermission('edit'), async (req, res) => {
+    const code = typeof req.params.code === 'string' ? req.params.code.trim().toUpperCase() : '';
+    const name = parseDepartmentName(req.body);
+    if (!/^[A-Z0-9]{1,3}$/.test(code) || !name) {
+        return res.status(400).json({ success: false, message: 'Provide a valid department code and name.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient
+            .from('department')
+            .update({ deptname: name })
+            .eq('deptcode', code)
+            .select('deptcode,deptname')
+            .maybeSingle();
+        if (error) {
+            console.error('DEPARTMENT UPDATE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not update the department. Please try again.' });
+        }
+        if (!data) {
+            return res.status(404).json({ success: false, message: 'Department not found.' });
+        }
+        return res.json({ success: true, department: departmentResponse(data) });
+    } catch (error) {
+        console.error('DEPARTMENT UPDATE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not update the department. Please try again.' });
+    }
+});
+
+app.delete('/api/departments/:code', requireHRPermission('delete'), async (req, res) => {
+    const code = typeof req.params.code === 'string' ? req.params.code.trim().toUpperCase() : '';
+    if (!/^[A-Z0-9]{1,3}$/.test(code)) {
+        return res.status(400).json({ success: false, message: 'Provide a valid department code.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient
+            .from('department')
+            .update({ is_deleted: true })
+            .eq('deptcode', code)
+            .eq('is_deleted', false)
+            .select('deptcode')
+            .maybeSingle();
+        if (error) {
+            if (error.code === 'P0001' || error.code === '23503') {
+                return res.status(409).json({
+                    success: false,
+                    message: 'Cannot delete a department while active job history records still reference it.'
+                });
+            }
+            console.error('DEPARTMENT ARCHIVE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not delete the department. Please try again.' });
+        }
+        if (!data?.deptcode) {
+            return res.status(404).json({ success: false, message: 'Department not found.' });
+        }
+        return res.json({ success: true });
+    } catch (error) {
+        console.error('DEPARTMENT ARCHIVE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not delete the department. Please try again.' });
+    }
+});
+
+app.post('/api/departments/:code/restore', requireHRPermission('delete'), async (req, res) => {
+    const code = typeof req.params.code === 'string' ? req.params.code.trim().toUpperCase() : '';
+    if (!/^[A-Z0-9]{1,3}$/.test(code)) {
+        return res.status(400).json({ success: false, message: 'Provide a valid department code.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient
+            .from('department')
+            .update({ is_deleted: false })
+            .eq('deptcode', code)
+            .eq('is_deleted', true)
+            .select('deptcode')
+            .maybeSingle();
+        if (error) {
+            console.error('DEPARTMENT RESTORE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not restore the department. Please try again.' });
+        }
+        if (!data?.deptcode) {
+            return res.status(404).json({ success: false, message: 'Archived department not found.' });
+        }
+        return res.json({ success: true });
+    } catch (error) {
+        console.error('DEPARTMENT RESTORE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not restore the department. Please try again.' });
+    }
+});
+
 app.get('/api/customers', async (req, res) => {
     const accessToken = getBearerToken(req);
     if (!accessToken) {
