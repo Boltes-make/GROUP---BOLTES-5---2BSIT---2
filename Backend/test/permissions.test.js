@@ -68,6 +68,10 @@ const jobRecords = [
     { jobcode: 'OLD', jobdesc: 'Retired Job', is_deleted: true }
 ];
 const jobHistoryRefs = new Set(['PRES']);
+const jobHistoryRecords = [
+    { empno: '00001', jobcode: 'HRS', effdate: '2010-05-11', salary: 48000, deptcode: 'HRD', is_deleted: false },
+    { empno: '00001', jobcode: 'PRES', effdate: '2011-01-01', salary: 60000, deptcode: 'OLD', is_deleted: true }
+];
 const employeeRecords = [
     { empno: '00001', firstname: 'John', lastname: 'Smith', gender: 'M', birthdate: '1985-02-20', hiredate: '2010-05-11', sepdate: null, is_deleted: false },
     { empno: '00003', firstname: 'Jane', lastname: 'Smith', gender: 'F', birthdate: '1990-05-16', hiredate: '2010-05-11', sepdate: null, is_deleted: false },
@@ -408,6 +412,12 @@ require.cache[require.resolve('../src/config/supabaseAdmin')] = {
                                     })
                                     .slice(start, end + 1);
                                 return { data: structuredClone(rows), error: null };
+                            },
+                            maybeSingle: async () => {
+                                const department = departmentRecords.find((item) =>
+                                    Object.entries(filters).every(([field, value]) => item[field] === value)
+                                );
+                                return { data: department ? structuredClone(department) : null, error: null };
                             }
                         };
                         return query;
@@ -473,6 +483,12 @@ require.cache[require.resolve('../src/config/supabaseAdmin')] = {
                                     })
                                     .slice(start, end + 1);
                                 return { data: structuredClone(rows), error: null };
+                            },
+                            maybeSingle: async () => {
+                                const job = jobRecords.find((item) =>
+                                    Object.entries(filters).every(([field, value]) => item[field] === value)
+                                );
+                                return { data: job ? structuredClone(job) : null, error: null };
                             }
                         };
                         return query;
@@ -602,6 +618,87 @@ require.cache[require.resolve('../src/config/supabaseAdmin')] = {
                                     .sort((left, right) => left.prodcode.localeCompare(right.prodcode))
                                     .slice(start, end + 1);
                                 return { data: rows, error: null };
+                            }
+                        };
+                        return query;
+                    }
+                };
+            }
+            if (table === 'jobhistory') {
+                return {
+                    insert: (entry) => ({
+                        select: () => ({
+                            single: async () => {
+                                const duplicate = jobHistoryRecords.some((record) =>
+                                    record.empno === entry.empno &&
+                                    record.jobcode === entry.jobcode &&
+                                    record.effdate === entry.effdate
+                                );
+                                if (duplicate) {
+                                    return {
+                                        data: null,
+                                        error: Object.assign(new Error('duplicate job history key'), { code: '23505' })
+                                    };
+                                }
+                                const record = { ...structuredClone(entry), is_deleted: false };
+                                jobHistoryRecords.push(record);
+                                return { data: structuredClone(record), error: null };
+                            }
+                        })
+                    }),
+                    update: (changes) => {
+                        const filters = {};
+                        const query = {
+                            eq: (field, value) => { filters[field] = value; return query; },
+                            select: () => query,
+                            maybeSingle: async () => {
+                                const record = jobHistoryRecords.find((item) =>
+                                    Object.entries(filters).every(([field, value]) => item[field] === value)
+                                );
+                                if (!record) return { data: null, error: null };
+                                const nextEmployeeNo = changes.empno || record.empno;
+                                const nextJobCode = changes.jobcode || record.jobcode;
+                                const nextEffectiveDate = changes.effdate || record.effdate;
+                                const duplicate = jobHistoryRecords.some((item) =>
+                                    item !== record && item.empno === nextEmployeeNo &&
+                                    item.jobcode === nextJobCode && item.effdate === nextEffectiveDate
+                                );
+                                if (duplicate) {
+                                    return {
+                                        data: null,
+                                        error: Object.assign(new Error('duplicate job history key'), { code: '23505' })
+                                    };
+                                }
+                                Object.assign(record, structuredClone(changes));
+                                return { data: structuredClone(record), error: null };
+                            }
+                        };
+                        return query;
+                    },
+                    select: () => {
+                        const predicates = [];
+                        const orderFields = [];
+                        const query = {
+                            eq: (field, value) => {
+                                predicates.push((record) => record[field] === value);
+                                return query;
+                            },
+                            order: (field, options = {}) => {
+                                orderFields.push({ field, ascending: options.ascending !== false });
+                                return query;
+                            },
+                            range: async (start, end) => {
+                                const rows = jobHistoryRecords
+                                    .filter((record) => predicates.every((predicate) => predicate(record)))
+                                    .sort((left, right) => {
+                                        for (const { field, ascending } of orderFields) {
+                                            const result = String(left[field] || '').localeCompare(String(right[field] || ''));
+                                            if (result) return ascending ? result : -result;
+                                        }
+                                        return 0;
+                                    })
+                                    .slice(start, end + 1);
+                                return { data: structuredClone(rows), error: null };
                             }
                         };
                         return query;
@@ -1112,6 +1209,111 @@ test('employee soft delete and restore require HR delete permission and use the 
         assert.equal((await request('/api/employees/00001/restore', 'user', { method: 'POST' })).status, 404);
     } finally {
         employeeRecords.splice(0, employeeRecords.length, ...originalEmployees);
+        users.get('user').app_metadata.permissions = rights();
+    }
+});
+
+test('employee job history enforces HR rights, validates effective records, and retains deleted rows', async () => {
+    const originalJobHistory = structuredClone(jobHistoryRecords);
+    const basePath = '/api/employees/00001/job-history';
+    const newRecord = {
+        jobCode: 'HRS',
+        effectiveDate: '2011-06-01',
+        departmentCode: 'ACT',
+        salary: 55000
+    };
+
+    try {
+        users.get('user').app_metadata.permissions = rights();
+        assert.equal((await request(basePath, 'user')).status, 403);
+        assert.equal((await request(basePath, 'user', { method: 'POST', body: newRecord })).status, 403);
+
+        users.get('user').app_metadata.permissions = rights({ hr: ['view'] });
+        const history = await request(basePath, 'user');
+        assert.equal(history.status, 200);
+        assert.equal(history.body.records.length, 1);
+        assert.deepEqual(history.body.records[0], {
+            jobCode: 'HRS',
+            effectiveDate: '2010-05-11',
+            salary: 48000,
+            departmentCode: 'HRD'
+        });
+        assert.deepEqual(history.body.jobs.map((job) => job.code), ['HRS', 'PRES']);
+        assert.deepEqual(history.body.departments.map((department) => department.code), ['ACT', 'HRD']);
+        assert.equal((await request('/api/employees/99999/job-history', 'user')).status, 404);
+        assert.equal((await request('/api/employees/notvalid/job-history', 'user')).status, 400);
+        assert.equal((await request(basePath, 'user', { method: 'POST', body: newRecord })).status, 403);
+
+        users.get('user').app_metadata.permissions = rights({ hr: ['create'] });
+        assert.equal((await request(basePath, 'user', {
+            method: 'POST',
+            body: { ...newRecord, salary: -1 }
+        })).status, 400);
+        assert.equal((await request(basePath, 'user', {
+            method: 'POST',
+            body: { ...newRecord, salary: 123.456 }
+        })).status, 400);
+        assert.equal((await request(basePath, 'user', {
+            method: 'POST',
+            body: { ...newRecord, effectiveDate: '2010-05-10' }
+        })).status, 400);
+        assert.equal((await request(basePath, 'user', {
+            method: 'POST',
+            body: { ...newRecord, jobCode: 'OLD' }
+        })).status, 400);
+        assert.equal((await request(basePath, 'user', {
+            method: 'POST',
+            body: { ...newRecord, departmentCode: 'OLD' }
+        })).status, 400);
+        assert.equal((await request('/api/employees/00015/job-history', 'user', {
+            method: 'POST',
+            body: { ...newRecord, effectiveDate: '2011-04-01' }
+        })).status, 400);
+
+        const createResult = await request(basePath, 'user', { method: 'POST', body: newRecord });
+        assert.equal(createResult.status, 201);
+        assert.equal(createResult.body.record.salary, 55000);
+        assert.equal((await request(basePath, 'user', { method: 'POST', body: newRecord })).status, 409);
+        assert.equal((await request(basePath, 'user', {
+            method: 'POST',
+            body: { ...newRecord, jobCode: 'PRES', effectiveDate: '2011-01-01' }
+        })).status, 409);
+
+        users.get('user').app_metadata.permissions = rights({ hr: ['create', 'edit'] });
+        const originalPath = `${basePath}/HRS/2011-06-01`;
+        assert.equal((await request(originalPath, 'user', {
+            method: 'PATCH',
+            body: { ...newRecord, effectiveDate: '2011-07-01', salary: 60000 }
+        })).status, 200);
+        const duplicateUpdate = await request(`${basePath}/HRS/2011-07-01`, 'user', {
+            method: 'PATCH',
+            body: { ...newRecord, effectiveDate: '2010-05-11' }
+        });
+        assert.equal(duplicateUpdate.status, 409);
+        assert.equal((await request(`${basePath}/HRS/2011-07-01`, 'user', {
+            method: 'DELETE'
+        })).status, 403);
+        assert.equal((await request('/api/employees/00017/job-history/HRS/2020-01-01', 'user', {
+            method: 'PATCH',
+            body: newRecord
+        })).status, 404);
+
+        users.get('user').app_metadata.permissions = rights({ hr: ['view', 'create', 'edit', 'delete'] });
+        assert.equal((await request('/api/employees/00017/job-history/HRS/2020-01-01', 'user', {
+            method: 'DELETE'
+        })).status, 404);
+        const deleteResult = await request(`${basePath}/HRS/2011-07-01`, 'user', { method: 'DELETE' });
+        assert.equal(deleteResult.status, 200);
+        assert.equal(jobHistoryRecords.find((record) =>
+            record.empno === '00001' && record.effdate === '2011-07-01'
+        ).is_deleted, true);
+        const activeHistory = await request(basePath, 'user');
+        assert.equal(activeHistory.body.records.length, 1);
+        assert.equal((await request(`${basePath}/HRS/2011-07-01`, 'user', {
+            method: 'DELETE'
+        })).status, 404);
+    } finally {
+        jobHistoryRecords.splice(0, jobHistoryRecords.length, ...originalJobHistory);
         users.get('user').app_metadata.permissions = rights();
     }
 });

@@ -14,6 +14,7 @@ const permissionActions = ['view', 'create', 'edit', 'delete'];
 const productPageSize = 25;
 const productFetchPageSize = 500;
 const priceHistoryFetchPageSize = 500;
+const jobHistoryFetchPageSize = 500;
 
 function emptyPermissions() {
     return Object.fromEntries(permissionModules.map((module) => [
@@ -558,6 +559,64 @@ function employeeEditResponse(employee) {
         hireDate: employee.hiredate,
         separationDate: employee.sepdate
     };
+}
+
+function parseJobHistoryInput(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+        return null;
+    }
+
+    const jobCode = typeof value.jobCode === 'string' ? value.jobCode.trim().toUpperCase() : '';
+    const effectiveDate = typeof value.effectiveDate === 'string' ? value.effectiveDate.trim() : '';
+    const salaryValue = typeof value.salary === 'number' && Number.isFinite(value.salary)
+        ? String(value.salary)
+        : typeof value.salary === 'string' ? value.salary.trim() : '';
+    const departmentCode = value.departmentCode === undefined || value.departmentCode === null
+        ? ''
+        : typeof value.departmentCode === 'string' ? value.departmentCode.trim().toUpperCase() : null;
+
+    if (!/^[A-Z0-9]{1,4}$/.test(jobCode) || !validEmployeeDate(effectiveDate) ||
+        !/^\d{1,8}(?:\.\d{1,2})?$/.test(salaryValue) ||
+        Number(salaryValue) > 99999999.99 ||
+        departmentCode === null || (departmentCode && !/^[A-Z0-9]{1,4}$/.test(departmentCode))) {
+        return null;
+    }
+
+    return {
+        jobcode: jobCode,
+        effdate: effectiveDate,
+        salary: Number(salaryValue),
+        deptcode: departmentCode || null
+    };
+}
+
+function jobHistoryResponse(record) {
+    return {
+        jobCode: record.jobcode,
+        effectiveDate: record.effdate,
+        salary: record.salary === null ? null : Number(record.salary),
+        departmentCode: record.deptcode
+    };
+}
+
+async function fetchActiveJobHistoryOptions(adminClient, table, columns, orderField) {
+    const options = [];
+    for (let offset = 0; ; offset += jobHistoryFetchPageSize) {
+        const { data, error } = await adminClient
+            .from(table)
+            .select(columns)
+            .eq('is_deleted', false)
+            .order(orderField, { ascending: true })
+            .range(offset, offset + jobHistoryFetchPageSize - 1);
+        if (error || !Array.isArray(data)) {
+            return { data: null, error: error || new Error('Reference query returned an invalid response.') };
+        }
+        options.push(...data);
+        if (data.length < jobHistoryFetchPageSize) {
+            break;
+        }
+    }
+    return { data: options, error: null };
 }
 
 app.get('/api/departments', requireHRPermission('view'), async (req, res) => {
@@ -1179,6 +1238,275 @@ app.post('/api/employees/:employeeNo/restore', requireHRPermission('delete', 'em
     } catch (error) {
         console.error('EMPLOYEE RESTORE ERROR:', error.message);
         return res.status(503).json({ success: false, message: 'Could not restore the employee. Please try again.' });
+    }
+});
+
+async function validateJobHistoryReferences(adminClient, employeeNo, record, action) {
+    const { data: employee, error: employeeError } = await adminClient
+        .from('employee')
+        .select('empno,hiredate,sepdate')
+        .eq('empno', employeeNo)
+        .eq('is_deleted', false)
+        .maybeSingle();
+    if (employeeError) {
+        console.error('JOB HISTORY EMPLOYEE LOOKUP ERROR:', employeeError.message);
+        return { failure: { status: 503, message: `Could not ${action} job history. Please try again.` } };
+    }
+    if (!employee) {
+        return { failure: { status: 404, message: 'Active employee not found.' } };
+    }
+    if ((employee.hiredate && record.effdate < employee.hiredate) ||
+        (employee.sepdate && record.effdate > employee.sepdate)) {
+        return { failure: { status: 400, message: 'Effective date must fall within the employee employment dates.' } };
+    }
+
+    const { data: job, error: jobError } = await adminClient
+        .from('job')
+        .select('jobcode')
+        .eq('jobcode', record.jobcode)
+        .eq('is_deleted', false)
+        .maybeSingle();
+    if (jobError) {
+        console.error('JOB HISTORY JOB LOOKUP ERROR:', jobError.message);
+        return { failure: { status: 503, message: `Could not ${action} job history. Please try again.` } };
+    }
+    if (!job) {
+        return { failure: { status: 400, message: 'Select an active job.' } };
+    }
+
+    if (record.deptcode) {
+        const { data: department, error: departmentError } = await adminClient
+            .from('department')
+            .select('deptcode')
+            .eq('deptcode', record.deptcode)
+            .eq('is_deleted', false)
+            .maybeSingle();
+        if (departmentError) {
+            console.error('JOB HISTORY DEPARTMENT LOOKUP ERROR:', departmentError.message);
+            return { failure: { status: 503, message: `Could not ${action} job history. Please try again.` } };
+        }
+        if (!department) {
+            return { failure: { status: 400, message: 'Select an active department.' } };
+        }
+    }
+
+    return { employee, failure: null };
+}
+
+app.get('/api/employees/:employeeNo/job-history', requireHRPermission('view', 'job history'), async (req, res) => {
+    const employeeNo = typeof req.params.employeeNo === 'string' ? req.params.employeeNo.trim() : '';
+    if (!/^\d{5}$/.test(employeeNo)) {
+        return res.status(400).json({ success: false, message: 'Provide a valid employee number.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data: employee, error: employeeError } = await adminClient
+            .from('employee')
+            .select('empno')
+            .eq('empno', employeeNo)
+            .eq('is_deleted', false)
+            .maybeSingle();
+        if (employeeError) {
+            console.error('JOB HISTORY EMPLOYEE LOOKUP ERROR:', employeeError.message);
+            return res.status(503).json({ success: false, message: 'Could not load job history. Please try again.' });
+        }
+        if (!employee) {
+            return res.status(404).json({ success: false, message: 'Active employee not found.' });
+        }
+
+        const records = [];
+        for (let offset = 0; ; offset += priceHistoryFetchPageSize) {
+            const { data, error } = await adminClient
+                .from('jobhistory')
+                .select('empno,jobcode,effdate,salary,deptcode,is_deleted')
+                .eq('empno', employeeNo)
+                .eq('is_deleted', false)
+                .order('effdate', { ascending: false })
+                .order('jobcode', { ascending: true })
+                .range(offset, offset + priceHistoryFetchPageSize - 1);
+            if (error) {
+                console.error('JOB HISTORY LIST ERROR:', error.message);
+                return res.status(503).json({ success: false, message: 'Could not load job history. Please try again.' });
+            }
+            if (!Array.isArray(data) || data.some((record) =>
+                typeof record.jobcode !== 'string' ||
+                typeof record.effdate !== 'string' ||
+                (record.salary !== null && !Number.isFinite(Number(record.salary))) ||
+                (record.deptcode !== null && typeof record.deptcode !== 'string'))) {
+                console.error('JOB HISTORY LIST ERROR: Job history query returned an invalid response.');
+                return res.status(503).json({ success: false, message: 'Could not load job history. Please try again.' });
+            }
+
+            records.push(...data);
+            if (data.length < priceHistoryFetchPageSize) {
+                break;
+            }
+        }
+
+        const [jobOptionsResult, departmentOptionsResult] = await Promise.all([
+            fetchActiveJobHistoryOptions(adminClient, 'job', 'jobcode,jobdesc', 'jobcode'),
+            fetchActiveJobHistoryOptions(adminClient, 'department', 'deptcode,deptname', 'deptcode')
+        ]);
+        if (jobOptionsResult.error) {
+            console.error('JOB HISTORY JOB OPTIONS ERROR:', jobOptionsResult.error.message);
+            return res.status(503).json({ success: false, message: 'Could not load job history options. Please try again.' });
+        }
+        if (departmentOptionsResult.error) {
+            console.error('JOB HISTORY DEPARTMENT OPTIONS ERROR:', departmentOptionsResult.error.message);
+            return res.status(503).json({ success: false, message: 'Could not load job history options. Please try again.' });
+        }
+        if (jobOptionsResult.data.some((job) =>
+            typeof job.jobcode !== 'string' || (job.jobdesc !== null && typeof job.jobdesc !== 'string')) ||
+            departmentOptionsResult.data.some((department) =>
+                typeof department.deptcode !== 'string' ||
+                (department.deptname !== null && typeof department.deptname !== 'string'))) {
+            console.error('JOB HISTORY OPTIONS ERROR: Reference query returned invalid records.');
+            return res.status(503).json({ success: false, message: 'Could not load job history options. Please try again.' });
+        }
+        return res.json({
+            success: true,
+            records: records.map(jobHistoryResponse),
+            jobs: jobOptionsResult.data.map((job) => ({ code: job.jobcode, description: job.jobdesc || '' })),
+            departments: departmentOptionsResult.data.map((department) => ({
+                code: department.deptcode,
+                name: department.deptname || ''
+            }))
+        });
+    } catch (error) {
+        console.error('JOB HISTORY LIST ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not load job history. Please try again.' });
+    }
+});
+
+app.post('/api/employees/:employeeNo/job-history', requireHRPermission('create', 'job history'), async (req, res) => {
+    const employeeNo = typeof req.params.employeeNo === 'string' ? req.params.employeeNo.trim() : '';
+    const record = parseJobHistoryInput(req.body);
+    if (!/^\d{5}$/.test(employeeNo) || !record) {
+        return res.status(400).json({
+            success: false,
+            message: 'Enter a valid job, effective date, non-negative salary, and optional department.'
+        });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const validation = await validateJobHistoryReferences(adminClient, employeeNo, record, 'add');
+        if (validation.failure) {
+            return res.status(validation.failure.status).json({ success: false, message: validation.failure.message });
+        }
+
+        const { data, error } = await adminClient
+            .from('jobhistory')
+            .insert({ empno: employeeNo, ...record })
+            .select('empno,jobcode,effdate,salary,deptcode')
+            .single();
+        if (error) {
+            if (error.code === '23505') {
+                return res.status(409).json({ success: false, message: 'A job history record already exists for this employee, job, and effective date.' });
+            }
+            console.error('JOB HISTORY CREATE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not add job history. Please try again.' });
+        }
+        if (!data?.jobcode || !data?.effdate) {
+            console.error('JOB HISTORY CREATE ERROR: Insert returned an invalid response.');
+            return res.status(503).json({ success: false, message: 'Could not confirm the job history was added. Please try again.' });
+        }
+        return res.status(201).json({ success: true, record: jobHistoryResponse(data) });
+    } catch (error) {
+        console.error('JOB HISTORY CREATE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not add job history. Please try again.' });
+    }
+});
+
+app.patch('/api/employees/:employeeNo/job-history/:jobCode/:effectiveDate', requireHRPermission('edit', 'job history'), async (req, res) => {
+    const employeeNo = typeof req.params.employeeNo === 'string' ? req.params.employeeNo.trim() : '';
+    const jobCode = typeof req.params.jobCode === 'string' ? req.params.jobCode.trim().toUpperCase() : '';
+    const effectiveDate = req.params.effectiveDate;
+    const record = parseJobHistoryInput(req.body);
+    if (!/^\d{5}$/.test(employeeNo) || !/^[A-Z0-9]{1,4}$/.test(jobCode) ||
+        !validEmployeeDate(effectiveDate) || !record) {
+        return res.status(400).json({ success: false, message: 'Provide a valid employee, history key, and updated job history details.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const validation = await validateJobHistoryReferences(adminClient, employeeNo, record, 'update');
+        if (validation.failure) {
+            return res.status(validation.failure.status).json({ success: false, message: validation.failure.message });
+        }
+
+        const { data, error } = await adminClient
+            .from('jobhistory')
+            .update(record)
+            .eq('empno', employeeNo)
+            .eq('jobcode', jobCode)
+            .eq('effdate', effectiveDate)
+            .eq('is_deleted', false)
+            .select('empno,jobcode,effdate,salary,deptcode')
+            .maybeSingle();
+        if (error) {
+            if (error.code === '23505') {
+                return res.status(409).json({ success: false, message: 'A job history record already exists for this employee, job, and effective date.' });
+            }
+            console.error('JOB HISTORY UPDATE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not update job history. Please try again.' });
+        }
+        if (!data?.jobcode || !data?.effdate) {
+            return res.status(404).json({ success: false, message: 'Job history record not found.' });
+        }
+        return res.json({ success: true, record: jobHistoryResponse(data) });
+    } catch (error) {
+        console.error('JOB HISTORY UPDATE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not update job history. Please try again.' });
+    }
+});
+
+app.delete('/api/employees/:employeeNo/job-history/:jobCode/:effectiveDate', requireHRPermission('delete', 'job history'), async (req, res) => {
+    const employeeNo = typeof req.params.employeeNo === 'string' ? req.params.employeeNo.trim() : '';
+    const jobCode = typeof req.params.jobCode === 'string' ? req.params.jobCode.trim().toUpperCase() : '';
+    const effectiveDate = req.params.effectiveDate;
+    if (!/^\d{5}$/.test(employeeNo) || !/^[A-Z0-9]{1,4}$/.test(jobCode) ||
+        !validEmployeeDate(effectiveDate)) {
+        return res.status(400).json({ success: false, message: 'Provide a valid employee number, job code, and effective date.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data: employee, error: employeeError } = await adminClient
+            .from('employee')
+            .select('empno')
+            .eq('empno', employeeNo)
+            .eq('is_deleted', false)
+            .maybeSingle();
+        if (employeeError) {
+            console.error('JOB HISTORY EMPLOYEE LOOKUP ERROR:', employeeError.message);
+            return res.status(503).json({ success: false, message: 'Could not delete job history. Please try again.' });
+        }
+        if (!employee) {
+            return res.status(404).json({ success: false, message: 'Active employee not found.' });
+        }
+
+        const { data, error } = await adminClient
+            .from('jobhistory')
+            .update({ is_deleted: true })
+            .eq('empno', employeeNo)
+            .eq('jobcode', jobCode)
+            .eq('effdate', effectiveDate)
+            .eq('is_deleted', false)
+            .select('effdate')
+            .maybeSingle();
+        if (error) {
+            console.error('JOB HISTORY DELETE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not delete job history. Please try again.' });
+        }
+        if (!data?.effdate) {
+            return res.status(404).json({ success: false, message: 'Job history record not found.' });
+        }
+        return res.json({ success: true });
+    } catch (error) {
+        console.error('JOB HISTORY DELETE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not delete job history. Please try again.' });
     }
 });
 
