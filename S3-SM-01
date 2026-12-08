@@ -1,0 +1,36 @@
+Sprint 3 Planning Notes and Board: GROUP---BOLTES-5---2BSIT---2
+
+Overview
+- Sprint: Sprint 3 (Weeks 5–6 of the 8-week schedule)
+- Repository: GROUP---BOLTES-5---2BSIT---2
+- Target Branch: main
+- Focus: Quality assurance, testing, verification, usability review & Guide Module 5
+
+Sprint 3 Planning Notes
+- Sprint Goal: Validate core features and changes from Sprint 2, address any carryover items or PR review feedback, complete thorough testing and verification, and deliver Guide Module 5 (Testing, Verification & Usability Review Guide).
+- Carryover Check from Sprint 2: Review any unfinished Sprint 2 items, open impediments, or pending Pull Request review comments before locking Sprint 3 scope.
+- Branch and PR Workflow: Create a dedicated branch for each Sprint 3 task or story rather than committing unreviewed work directly to main, and open Pull Requests against main with clear summaries.
+- Key Files to Reference: Check USABILITY_REVIEW.md, README.md, existing test suites/files, and application/database files connected to your changes.
+
+Sprint 3 Board (Stories with Acceptance Criteria)
+
+Story S3-01: Testing, Verification & Usability Review (Guide Module 5)
+As a team member or QA reviewer, I want clear testing steps, verification checks, and usability review notes for Guide Module 5 so we can catch issues before release.
+Acceptance Criteria:
+- Module 5 testing and verification notes/deliverables are documented clearly and scoped to Sprint 3.
+- Relevant features, edge cases, and USABILITY_REVIEW.md guidelines are checked against current changes.
+- Changes are committed on a dedicated branch and submitted via a Pull Request into main.
+
+Story S3-02: Carryover Resolution & Bug/Defect Fixes
+As a developer or team member, I want remaining Sprint 2 carryover items, test failures, or review feedback resolved cleanly so the codebase stays reliable.
+Acceptance Criteria:
+- Any carried-over Sprint 2 tasks, defects, or PR review items are addressed or explicitly re-scoped with an owner.
+- Fixes are verified in context with no unintended file modifications or merge conflicts against main.
+- A Pull Request into main includes a clear summary of what was fixed and verified.
+
+Story S3-03: Mid-Sprint Check and Impediment Tracking for Sprint 3
+As a sprint team, I want to track Sprint 3 testing and review progress mid-sprint and log impediments early so blockers do not delay sign-off.
+Acceptance Criteria:
+- Mid-sprint progress, completed checks, in-progress fixes, and remaining priorities are recorded for Sprint 3.
+- Any blockers, test environment issues, or dependencies include an assigned owner, description, and status (Open, Blocked, or Resolved).
+- Action items are updated with clear owners and dates ahead of Sprint 3 review.
