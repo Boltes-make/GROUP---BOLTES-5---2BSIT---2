@@ -774,6 +774,84 @@ input {
   min-width: 420px;
 }
 
+.employee-profile-dialog {
+  max-width: 720px;
+}
+
+.employee-profile-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+  margin: 0 0 24px;
+}
+
+.employee-profile-summary > div {
+  min-width: 0;
+  padding: 13px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fbfbfc;
+}
+
+.employee-profile-summary dt {
+  color: var(--caption);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.employee-profile-summary dd {
+  margin: 6px 0 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.employee-job-timeline {
+  margin: 0;
+  padding: 8px 0 0 8px;
+  list-style: none;
+}
+
+.employee-job-timeline-item {
+  position: relative;
+  margin-left: 6px;
+  border-left: 2px solid var(--line);
+  padding: 0 0 22px 22px;
+}
+
+.employee-job-timeline-item::before {
+  position: absolute;
+  top: 3px;
+  left: -7px;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--white);
+  border-radius: 50%;
+  background: var(--blue);
+  content: "";
+}
+
+.employee-job-timeline-item:last-child {
+  border-left-color: transparent;
+  padding-bottom: 0;
+}
+
+.employee-job-timeline-item time {
+  color: var(--blue);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.employee-job-timeline-item h3 {
+  margin: 6px 0;
+  font-size: 16px;
+}
+
+.employee-job-timeline-item p {
+  margin: 4px 0;
+  color: var(--caption);
+  font-size: 14px;
+}
+
 .price-editor {
   width: min(100%, 520px);
   margin: 20px auto 0;
@@ -785,6 +863,11 @@ input {
 
 .price-history-close {
   margin-top: 16px;
+}
+
+.employee-profile-close {
+  justify-content: flex-end;
+  margin-top: 22px;
 }
 
 .product-dialog input[readonly] {
