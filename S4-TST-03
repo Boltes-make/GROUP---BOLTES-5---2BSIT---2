@@ -1,0 +1,21 @@
+Test Cases: Reports - All Seven Reports (Date Range, Top N, Per-Report Rights, Print / Save as PDF)
+
+All Seven Reports - Load and Data Accuracy
+TC-01: View each of the seven reports individually - Open each of the seven reports one by one -> Every report loads cleanly with its expected columns, summary values, and records without console or server errors.
+TC-02: Handle empty or no-matching-data report state - Run any of the seven reports with filters that match no records or on an empty dataset -> Report displays a clean empty/no-data state without breaking layout or throwing errors.
+
+Date Range Filtering
+TC-03: Filter report by valid start and end date range - Apply a valid date range filter on reports that support date filtering -> Only records falling within the selected date range appear, and totals match the filtered rows.
+TC-04: Handle boundary, inverted, or invalid date ranges - Test single-day/boundary dates, inverted range (start date after end date), or invalid/blank dates -> System either blocks invalid/inverted ranges with clear feedback or applies boundary rules consistently without bad results.
+
+Top N Filtering
+TC-05: Apply valid Top N limit on ranked/top reports - Set a valid Top N value (such as Top 3, Top 5, or Top 10) on reports supporting Top N -> Report returns at most N records ordered according to the ranking metric and updates totals/display cleanly.
+TC-06: Handle edge or invalid Top N values - Test boundary, zero, negative, non-numeric, or larger-than-available Top N values -> System enforces Top N validation or caps/handles edge values cleanly without crashing or showing negative/corrupted counts.
+
+Per-Report Rights
+TC-07: Report access permitted vs denied per report right - Test accounts with a specific report's view/access right against accounts without that report right across all seven reports -> Permitted users can view the allowed report, while unauthorized users have the report hidden/disabled in UI and blocked on the server.
+TC-08: Report filters and export/print align with per-report rights - Test filtered views, restricted fields (such as salary or sensitive figures if applicable), and direct requests with different report permissions -> Server enforces per-report rights consistently without exposing unauthorized report data.
+
+Print and Save as PDF
+TC-09: Trigger Print / Save as PDF from report view - Open a loaded report and trigger the Print or Save as PDF action -> Print/PDF view or print dialog opens cleanly with report title, filters/date range or Top N context, and visible data formatted for printing.
+TC-10: Print / Save as PDF with active filters and unauthorized access blocked - Trigger Print / Save as PDF on a filtered report, and verify unauthorized users cannot print/export restricted reports -> Printed/PDF output reflects active filters accurately, while unauthorized users cannot access or print restricted report data.
