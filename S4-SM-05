@@ -1,0 +1,31 @@
+Final Review, Retrospective and Project Report (Sprint 4)
+
+- Repository: `Boltes-make/GROUP---BOLTES-5---2BSIT---2`
+- Task ID: `S4-SM-05` (Scrum Master — Final Review, Retrospective and Project Report)
+- Sprint / Week: Sprint 4 (Weeks 7–8)
+- Status: Final / Completed
+
+---
+
+1. Sprint 4 & Project Final Review
+- Completed Scope: Summarize features, database migrations/views/checks, UI screens/states, test suites, and Scrum Master deliverables completed in Sprint 4.
+- System Progression (Sprints 1–4):
+  - Sprint 1: Authentication, user/role management, permission checks, and audit logging foundation.
+  - Sprint 2: Customer and Product modules, price history, active views, soft delete/restore, and per-action rights.
+  - Sprint 3: HR workflows (Department, Job, Employee CRUD, search/filter, and role permissions).
+  - Sprint 4: Remaining modules/features, integration polish, regression verification, and final demo readiness.
+- Remaining / Deferred Items: List any unfinished stories, known bugs, or post-sprint improvements and their owners.
+
+---
+
+2. Sprint 4 Retrospective
+- What Went Well: Highlight smooth handoffs, effective PR reviews, strong coordination across roles, or successful risk mitigation.
+- What Could Be Improved: Identify bottlenecks, late dependencies, testing gaps, or estimation/scope issues encountered during Sprint 4 or across the 8-week cycle.
+- Action Items for Next / Future Work: Concrete improvements for future sprints or capstone/project maintenance, with owners.
+
+---
+
+3. Final Project Summary Report
+- Architecture & Tech Stack: Note the application layers, database setup, scripts, and UI structure used in `GROUP---BOLTES-5---2BSIT---2`.
+- Quality, Security & Audit Readiness: Confirm RBAC/permission enforcement, data validation/constraints, `audit_log` / `audit_user()` coverage, and regression test status.
+- Final Handoff & Artifacts: Reference key repository files (`.env.example`, `README.md`, `USABILITY_REVIEW.md`, `Backend`, `database`, `scripts`, and sprint/test records).
