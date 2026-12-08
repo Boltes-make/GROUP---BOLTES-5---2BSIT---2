@@ -1,0 +1,18 @@
+Test Cases: Sales Transaction and Price-As-Of-Date
+
+Sales Transaction - View and Create
+TC-01: View sales transactions list - Open the sales transaction view -> Existing sales transaction records load cleanly with key details (transaction reference or ID, customer, date, total or status) and no console or server errors.
+TC-02: View sales transaction details - Select an existing sales transaction record to inspect details -> Full transaction details, line items, applied prices, and totals display accurately without missing or broken fields.
+TC-03: Create sales transaction with valid details - Select a valid customer, add valid product item(s) and quantities, set a valid transaction/effective date, and submit -> Sales transaction is created, saved in the database, and appears in the sales transaction list with accurate computed totals.
+TC-04: Reject sales transaction with missing or invalid fields - Submit a sales transaction with missing customer, empty line items, invalid quantity (zero, negative, or non-numeric), or invalid date -> Transaction creation is blocked with clear validation error messages and no invalid record is saved.
+TC-05: Reject sales transaction with inactive/soft-deleted customer or product - Attempt to create a sales transaction using an inactive, soft-deleted, or unapproved customer or product -> Transaction is blocked with a clear error or validation message and no invalid transaction is recorded.
+
+Price-As-Of-Date Resolution
+TC-06: Apply price matching the transaction or as-of date - Create a sales transaction on a date that falls within a specific product price history window -> Transaction uses the product price that was in effect on that exact transaction or as-of date rather than blindly using a later price.
+TC-07: Handle backdated sales transaction using historical price - Backdate a sales transaction to an earlier date when the product had a different price -> System resolves and applies the price valid on the backdated date, while keeping the current product price unchanged.
+TC-08: Handle future-dated or out-of-range as-of date - Test a transaction or as-of date on a boundary date, future date, or date prior to the earliest price record -> System applies the defined price-as-of-date rule or rejects invalid dates cleanly with clear feedback and no corrupted totals.
+TC-09: Later product price change does not alter past sales transactions - Update a product's price after an earlier sales transaction has already been recorded -> Existing sales transaction keeps its originally recorded price and total without retroactive alteration.
+TC-10: Multiple items in one sales transaction resolve prices independently - Create a sales transaction containing multiple products with different price histories or effective dates -> Each line item resolves its own price as of the applicable date and sums cleanly into the transaction total.
+
+Permissions and Integrity
+TC-11: Unauthorized access to sales transaction actions - Attempt to view or create sales transactions without required role permissions -> Restricted menu items or buttons are hidden/disabled in UI and server rejects unauthorized requests without modifying data.
