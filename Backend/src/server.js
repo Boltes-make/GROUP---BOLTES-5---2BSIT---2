@@ -16,6 +16,7 @@ const productPageSize = 25;
 const productFetchPageSize = 500;
 const priceHistoryFetchPageSize = 500;
 const jobHistoryFetchPageSize = 500;
+const salesPageSize = 25;
 
 function emptyPermissions() {
     return Object.fromEntries(permissionModules.map((module) => [
@@ -510,6 +511,22 @@ function validEmployeeDate(value) {
     date.setUTCFullYear(year, month - 1, day);
     return year > 0 && date.getUTCFullYear() === year &&
         date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+function parseSaleHeaderInput(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+        return null;
+    }
+
+    const saleDate = typeof value.saleDate === 'string' ? value.saleDate.trim() : '';
+    const customerNo = typeof value.customerNo === 'string' ? value.customerNo.trim() : '';
+    const salespersonNo = typeof value.salespersonNo === 'string' ? value.salespersonNo.trim() : '';
+    if (!validEmployeeDate(saleDate) || !/^[A-Za-z0-9]{1,5}$/.test(customerNo) ||
+        !/^\d{5}$/.test(salespersonNo)) {
+        return null;
+    }
+
+    return { saleDate, customerNo, salespersonNo };
 }
 
 function parseEmployeeFields(value) {
@@ -1776,6 +1793,46 @@ app.get('/api/products', async (req, res) => {
     }
 });
 
+function requireSalesPermission(action) {
+    return async (req, res, next) => {
+        const accessToken = getBearerToken(req);
+        if (!accessToken) {
+            return res.status(401).json({ success: false, message: 'Please sign in to continue.' });
+        }
+
+        try {
+            const client = createSupabaseClient();
+            const { data, error } = await client.auth.getUser(accessToken);
+            if (error || !data.user) {
+                return res.status(401).json({ success: false, message: 'Your session has expired. Please sign in again.' });
+            }
+            if (isBlocked(data.user) || isPending(data.user)) {
+                return res.status(403).json({
+                    success: false,
+                    message: isBlocked(data.user)
+                        ? 'Your account has been blocked. Contact an administrator.'
+                        : 'Your account is pending approval.'
+                });
+            }
+            if (!normalizePermissions(data.user.app_metadata?.permissions).sales[action] &&
+                !isAdmin(data.user)) {
+                return res.status(403).json({
+                    success: false,
+                    message: `You do not have permission to ${action} sales.`
+                });
+            }
+
+            return next();
+        } catch (error) {
+            console.error('SALES AUTHORIZATION ERROR:', error.message);
+            return res.status(503).json({
+                success: false,
+                message: 'Could not verify sales permissions. Please try again.'
+            });
+        }
+    };
+}
+
 function requireProductPermission(action) {
     return async (req, res, next) => {
         const accessToken = getBearerToken(req);
@@ -2389,6 +2446,154 @@ app.post('/api/customers/:id/restore', requireCustomerPermission('delete'), asyn
     } catch (error) {
         console.error('CUSTOMER RESTORE ERROR:', error.message);
         return res.status(503).json({ success: false, message: 'Could not restore the customer. Please try again.' });
+    }
+});
+
+app.get('/api/sales', requireSalesPermission('view'), async (req, res) => {
+    const searchParam = req.query.search;
+    const pageParam = req.query.page;
+    if ((searchParam !== undefined && typeof searchParam !== 'string') ||
+        (pageParam !== undefined && typeof pageParam !== 'string')) {
+        return res.status(400).json({ success: false, message: 'Provide a valid sales search and page.' });
+    }
+
+    const search = (searchParam || '').trim();
+    const page = pageParam === undefined ? 1 : Number(pageParam);
+    if (search.length > 100 || !Number.isSafeInteger(page) || page < 1 || page > 1000000) {
+        return res.status(400).json({ success: false, message: 'Provide a valid sales search and page.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient.rpc('search_sales', {
+            p_search: search,
+            p_limit: salesPageSize,
+            p_offset: (page - 1) * salesPageSize
+        });
+        if (error) {
+            console.error('SALES LIST ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not load sales. Please try again.' });
+        }
+        if (!Array.isArray(data) || data.some((sale) =>
+            !sale ||
+            typeof sale.transaction_no !== 'string' ||
+            (sale.sale_date !== null && typeof sale.sale_date !== 'string') ||
+            typeof sale.customer_no !== 'string' ||
+            typeof sale.customer_name !== 'string' ||
+            typeof sale.salesperson_no !== 'string' ||
+            typeof sale.salesperson_name !== 'string' ||
+            !Number.isSafeInteger(Number(sale.total_count)))) {
+            console.error('SALES LIST ERROR: Search function returned an invalid response.');
+            return res.status(503).json({ success: false, message: 'Could not load sales. Please try again.' });
+        }
+
+        const total = Number(data[0]?.total_count || 0);
+        if (!Number.isSafeInteger(total) || total < 0) {
+            console.error('SALES LIST ERROR: Search function returned an invalid total.');
+            return res.status(503).json({ success: false, message: 'Could not load sales. Please try again.' });
+        }
+        return res.json({
+            success: true,
+            sales: data.map((sale) => ({
+                transactionNo: sale.transaction_no,
+                saleDate: sale.sale_date,
+                customerNo: sale.customer_no,
+                customerName: sale.customer_name,
+                salespersonNo: sale.salesperson_no,
+                salespersonName: sale.salesperson_name
+            })),
+            total,
+            page,
+            pageSize: salesPageSize
+        });
+    } catch (error) {
+        console.error('SALES LIST ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not load sales. Please try again.' });
+    }
+});
+
+app.get('/api/sales/options', requireSalesPermission('create'), async (req, res) => {
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient.rpc('get_sales_header_options');
+        if (error) {
+            console.error('SALES OPTIONS ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not load sale header options. Please try again.' });
+        }
+        const validCustomers = Array.isArray(data?.customers) && data.customers.every((customer) =>
+            customer &&
+            typeof customer.customerNo === 'string' &&
+            typeof customer.name === 'string'
+        );
+        const validSalespeople = Array.isArray(data?.salespeople) && data.salespeople.every((salesperson) =>
+            salesperson &&
+            typeof salesperson.employeeNo === 'string' &&
+            typeof salesperson.name === 'string'
+        );
+        if (!data || typeof data !== 'object' || Array.isArray(data) ||
+            !validCustomers || !validSalespeople) {
+            console.error('SALES OPTIONS ERROR: Options function returned an invalid response.');
+            return res.status(503).json({ success: false, message: 'Could not load sale header options. Please try again.' });
+        }
+
+        return res.json({ success: true, customers: data.customers, salespeople: data.salespeople });
+    } catch (error) {
+        console.error('SALES OPTIONS ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not load sale header options. Please try again.' });
+    }
+});
+
+app.post('/api/sales', requireSalesPermission('create'), async (req, res) => {
+    const sale = parseSaleHeaderInput(req.body);
+    if (!sale) {
+        return res.status(400).json({
+            success: false,
+            message: 'Choose a valid sale date, customer, and active salesperson.'
+        });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient.rpc('create_sale_header', {
+            p_sales_date: sale.saleDate,
+            p_customer_no: sale.customerNo,
+            p_salesperson_no: sale.salespersonNo
+        });
+        if (error) {
+            if (error.code === 'P0001' &&
+                ['Select an active customer.', 'Select an active salesperson.'].includes(error.message)) {
+                return res.status(400).json({ success: false, message: error.message });
+            }
+            if (error.code === '22003') {
+                return res.status(409).json({ success: false, message: 'No sales transaction numbers remain.' });
+            }
+            if (error.code === '23505') {
+                return res.status(409).json({ success: false, message: 'Could not assign a unique sales transaction number. Try again.' });
+            }
+            console.error('SALE CREATE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not create the sale. Please try again.' });
+        }
+        if (!Array.isArray(data) || data.length !== 1 ||
+            typeof data[0].transno !== 'string' ||
+            typeof data[0].salesdate !== 'string' ||
+            typeof data[0].custno !== 'string' ||
+            typeof data[0].empno !== 'string') {
+            console.error('SALE CREATE ERROR: Insert returned an invalid response.');
+            return res.status(503).json({ success: false, message: 'Could not confirm the sale was created. Please try again.' });
+        }
+
+        return res.status(201).json({
+            success: true,
+            sale: {
+                transactionNo: data[0].transno,
+                saleDate: data[0].salesdate,
+                customerNo: data[0].custno,
+                salespersonNo: data[0].empno
+            }
+        });
+    } catch (error) {
+        console.error('SALE CREATE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not create the sale. Please try again.' });
     }
 });
 
