@@ -508,22 +508,26 @@ app.get('/api/products', async (req, res) => {
     const statusParam = req.query.status;
     const unitParam = req.query.unit;
     const pageParam = req.query.page;
+    const deletedParam = req.query.deleted;
     if ((searchParam !== undefined && typeof searchParam !== 'string') ||
         (statusParam !== undefined && typeof statusParam !== 'string') ||
         (unitParam !== undefined && typeof unitParam !== 'string') ||
-        (pageParam !== undefined && typeof pageParam !== 'string')) {
-        return res.status(400).json({ success: false, message: 'Provide a valid product search, status, unit, and page.' });
+        (pageParam !== undefined && typeof pageParam !== 'string') ||
+        (deletedParam !== undefined && typeof deletedParam !== 'string')) {
+        return res.status(400).json({ success: false, message: 'Provide a valid product search, status, unit, page, and archive filter.' });
     }
 
     const search = (searchParam || '').trim();
     const status = (statusParam || 'all').trim().toLowerCase();
     const unit = (unitParam || 'all').trim().toLowerCase();
     const page = pageParam === undefined ? 1 : Number(pageParam);
+    const deletedOnly = deletedParam === 'true';
     const validFilter = (value, maxLength) =>
         value === 'all' || (value.length > 0 && value.length <= maxLength && /^[a-z0-9 _-]+$/.test(value));
     if (search.length > 100 || !validFilter(status, 30) || !validFilter(unit, 20) ||
-        !Number.isSafeInteger(page) || page < 1 || page > 1000000) {
-        return res.status(400).json({ success: false, message: 'Provide a valid product search, status, unit, and page.' });
+        !Number.isSafeInteger(page) || page < 1 || page > 1000000 ||
+        (deletedParam !== undefined && !['true', 'false'].includes(deletedParam))) {
+        return res.status(400).json({ success: false, message: 'Provide a valid product search, status, unit, page, and archive filter.' });
     }
 
     try {
@@ -540,9 +544,12 @@ app.get('/api/products', async (req, res) => {
                     : 'Your account is pending approval.'
             });
         }
-        if (!normalizePermissions(userData.user.app_metadata?.permissions).product.view &&
-            !isAdmin(userData.user)) {
+        const productPermissions = normalizePermissions(userData.user.app_metadata?.permissions).product;
+        if (!productPermissions.view && !isAdmin(userData.user)) {
             return res.status(403).json({ success: false, message: 'You do not have permission to view products.' });
+        }
+        if (deletedOnly && !productPermissions.delete && !isAdmin(userData.user)) {
+            return res.status(403).json({ success: false, message: 'You do not have permission to view archived products.' });
         }
 
         const adminClient = createSupabaseAdminClient();
@@ -551,7 +558,7 @@ app.get('/api/products', async (req, res) => {
             const { data, error } = await adminClient
                 .from('product')
                 .select('prodcode,description,unit,status,is_deleted')
-                .eq('is_deleted', false)
+                .eq('is_deleted', deletedOnly)
                 .order('prodcode', { ascending: true })
                 .range(offset, offset + productFetchPageSize - 1);
             if (error) {
@@ -742,6 +749,70 @@ app.patch('/api/products/:code', requireProductPermission('edit'), async (req, r
     } catch (error) {
         console.error('PRODUCT UPDATE ERROR:', error.message);
         return res.status(503).json({ success: false, message: 'Could not update the product. Please try again.' });
+    }
+});
+
+app.delete('/api/products/:code', requireProductPermission('delete'), async (req, res) => {
+    const code = typeof req.params.code === 'string' ? req.params.code.trim().toUpperCase() : '';
+    if (!/^[A-Z0-9]{1,6}$/.test(code)) {
+        return res.status(400).json({ success: false, message: 'Provide a valid product code.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient
+            .from('product')
+            .update({ is_deleted: true })
+            .eq('prodcode', code)
+            .eq('is_deleted', false)
+            .select('prodcode')
+            .maybeSingle();
+        if (error) {
+            if (error.code === 'P0001') {
+                return res.status(409).json({
+                    success: false,
+                    message: 'Cannot archive this product while active sales or price history records still reference it.'
+                });
+            }
+            console.error('PRODUCT ARCHIVE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not archive the product. Please try again.' });
+        }
+        if (!data?.prodcode) {
+            return res.status(404).json({ success: false, message: 'Active product not found.' });
+        }
+        return res.json({ success: true });
+    } catch (error) {
+        console.error('PRODUCT ARCHIVE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not archive the product. Please try again.' });
+    }
+});
+
+app.post('/api/products/:code/restore', requireProductPermission('delete'), async (req, res) => {
+    const code = typeof req.params.code === 'string' ? req.params.code.trim().toUpperCase() : '';
+    if (!/^[A-Z0-9]{1,6}$/.test(code)) {
+        return res.status(400).json({ success: false, message: 'Provide a valid product code.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient
+            .from('product')
+            .update({ is_deleted: false })
+            .eq('prodcode', code)
+            .eq('is_deleted', true)
+            .select('prodcode')
+            .maybeSingle();
+        if (error) {
+            console.error('PRODUCT RESTORE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not restore the product. Please try again.' });
+        }
+        if (!data?.prodcode) {
+            return res.status(404).json({ success: false, message: 'Archived product not found.' });
+        }
+        return res.json({ success: true });
+    } catch (error) {
+        console.error('PRODUCT RESTORE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not restore the product. Please try again.' });
     }
 });
 

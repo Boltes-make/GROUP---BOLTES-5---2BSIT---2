@@ -21,6 +21,7 @@ const rightsMessage = document.querySelector('#rights-message');
 const customersMessage = document.querySelector('#customers-message');
 const productsMessage = document.querySelector('#products-message');
 const customerViewFilter = document.querySelector('#customer-view-filter');
+const productViewFilter = document.querySelector('#product-view-filter');
 const customerDialog = document.querySelector('#customer-dialog');
 const customerForm = document.querySelector('#customer-form');
 const customerFormMessage = document.querySelector('#customer-form-message');
@@ -171,6 +172,10 @@ document.querySelector('#product-status-filter').addEventListener('change', () =
   productPage = 1;
   loadProducts();
 });
+productViewFilter.addEventListener('change', () => {
+  productPage = 1;
+  loadProducts();
+});
 document.querySelector('#product-previous-page').addEventListener('click', () => {
   if (productPage > 1) {
     productPage -= 1;
@@ -183,14 +188,40 @@ document.querySelector('#product-next-page').addEventListener('click', () => {
 });
 document.querySelector('#add-product-button').addEventListener('click', () => openProductEditor());
 document.querySelector('#cancel-product-button').addEventListener('click', closeProductEditor);
-document.querySelector('#products-table-body').addEventListener('click', (event) => {
-  const button = event.target.closest('[data-product-action="edit"]');
+document.querySelector('#products-table-body').addEventListener('click', async (event) => {
+  const button = event.target.closest('[data-product-action]');
   if (!button) {
     return;
   }
   const product = products.find((item) => item.code === button.dataset.productCode);
-  if (product) {
+  if (!product) {
+    return;
+  }
+  if (button.dataset.productAction === 'edit') {
     openProductEditor(product);
+    return;
+  }
+
+  const restoring = button.dataset.productAction === 'restore';
+  if (!restoring && !window.confirm(`Archive ${product.code}? You can restore it later.`)) {
+    return;
+  }
+
+  try {
+    await apiRequest(
+      `/api/products/${encodeURIComponent(product.code)}${restoring ? '/restore' : ''}`,
+      {
+        method: restoring ? 'POST' : 'DELETE',
+        accessToken: readSession()?.accessToken
+      }
+    );
+    productPage = 1;
+    await loadProducts();
+    if (!productsMessage.classList.contains('error')) {
+      showMessage(productsMessage, 'success', restoring ? 'Product restored.' : 'Product archived.');
+    }
+  } catch (error) {
+    showMessage(productsMessage, 'error', error.message);
   }
 });
 document.querySelector('#customer-status-filter').addEventListener('change', () => {
@@ -743,6 +774,13 @@ function showAuthForms() {
   customerRequestId += 1;
   document.querySelector('#customers-table-body').replaceChildren();
   document.querySelector('#customer-count').textContent = '';
+  clearTimeout(productSearchTimer);
+  products = [];
+  productPage = 1;
+  productViewFilter.value = 'active';
+  productRequestId += 1;
+  document.querySelector('#products-table-body').replaceChildren();
+  document.querySelector('#product-count').textContent = '';
   closeUserEditor();
 }
 
@@ -874,7 +912,8 @@ async function loadProducts() {
     page: String(productPage),
     search: document.querySelector('#product-search').value.trim(),
     unit: document.querySelector('#product-unit-filter').value,
-    status: document.querySelector('#product-status-filter').value
+    status: document.querySelector('#product-status-filter').value,
+    deleted: String(productViewFilter.value === 'deleted')
   });
 
   try {
@@ -920,6 +959,7 @@ function updateProductFilterOptions(selector, values, allLabel, formatValue = (v
 
 function renderProducts(total) {
   const tableBody = document.querySelector('#products-table-body');
+  const showingDeleted = productViewFilter.value === 'deleted';
   tableBody.replaceChildren();
 
   products.forEach((product) => {
@@ -939,7 +979,15 @@ function renderProducts(total) {
     const actionsCell = document.createElement('td');
     const actionGroup = document.createElement('div');
     actionGroup.className = 'row-actions';
-    if (canManageProduct('edit')) {
+    if (showingDeleted && canManageProduct('delete')) {
+      const restoreButton = document.createElement('button');
+      restoreButton.type = 'button';
+      restoreButton.className = 'row-action';
+      restoreButton.dataset.productAction = 'restore';
+      restoreButton.dataset.productCode = product.code;
+      restoreButton.textContent = 'Restore';
+      actionGroup.append(restoreButton);
+    } else if (!showingDeleted && canManageProduct('edit')) {
       const editButton = document.createElement('button');
       editButton.type = 'button';
       editButton.className = 'row-action';
@@ -948,15 +996,30 @@ function renderProducts(total) {
       editButton.textContent = 'Edit';
       actionGroup.append(editButton);
     }
+    if (!showingDeleted && canManageProduct('delete')) {
+      const archiveButton = document.createElement('button');
+      archiveButton.type = 'button';
+      archiveButton.className = 'row-action';
+      archiveButton.dataset.productAction = 'archive';
+      archiveButton.dataset.productCode = product.code;
+      archiveButton.textContent = 'Archive';
+      actionGroup.append(archiveButton);
+    }
     actionsCell.append(actionGroup);
     row.append(actionsCell);
     tableBody.append(row);
   });
 
-  document.querySelector('#add-product-button').hidden = !canManageProduct('create');
+  document.querySelector('#add-product-button').hidden = showingDeleted || !canManageProduct('create');
+  productViewFilter.hidden = !canManageProduct('delete');
+  document.querySelector('#product-list-heading').textContent =
+    showingDeleted ? 'Archived Products' : 'Product List';
   const pageCount = Math.max(1, Math.ceil(total / productPageSize));
   document.querySelector('#product-count').textContent =
     `${total} ${total === 1 ? 'product' : 'products'}`;
+  document.querySelector('#empty-products').textContent = showingDeleted
+    ? 'No archived products found.'
+    : 'No products found. Try changing your search or filters.';
   document.querySelector('#empty-products').hidden = products.length !== 0;
   document.querySelector('#product-pagination').hidden = total <= productPageSize;
   document.querySelector('#product-previous-page').disabled = productPage <= 1;
