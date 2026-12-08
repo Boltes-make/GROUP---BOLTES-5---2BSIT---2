@@ -66,7 +66,6 @@ const HOPE_TABLES = [
   'user_permission',
   'password_reset_token',
   'application_audit_log'
-  'password_reset_token'
 ];
 
 function getSuperadminSeedUsers(rawUsers = process.env.SUPERADMIN_SEED_USERS || '[]') {
@@ -214,9 +213,6 @@ async function assertExistingCoreSchemaCanBeAdopted(client) {
 async function assertCoreMigrationCanRun(client, appliedMigrations, options = {}) {
   if (appliedMigrations.has(CORE_MIGRATION_FILE)) {
     return false;
-async function assertCoreMigrationCanRun(client, appliedMigrations) {
-  if (appliedMigrations.has(CORE_MIGRATION_FILE)) {
-    return;
   }
 
   const existingTables = await client.query(`
@@ -242,11 +238,6 @@ async function assertCoreMigrationCanRun(client, appliedMigrations) {
   }
 
   return false;
-    throw new Error(
-      `Existing HOPE tables found without ${CORE_MIGRATION_FILE} recorded in public.schema_migrations (${names}). ` +
-      'Refusing to run against an untracked database; use an empty database or prepare a reviewed baseline first.'
-    );
-  }
 }
 
 async function runMigrations() {
