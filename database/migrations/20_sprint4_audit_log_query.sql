@@ -90,3 +90,5 @@ REVOKE ALL ON FUNCTION public.query_audit_log(
 GRANT EXECUTE ON FUNCTION public.query_audit_log(
     TEXT, TEXT, TEXT, TEXT, TIMESTAMPTZ, TIMESTAMPTZ, INTEGER, INTEGER
 ) TO service_role;
+
+GRANT SELECT ON TABLE public.audit_log TO service_role;

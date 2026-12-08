@@ -32,5 +32,6 @@ test('Task 4 validates filters and restricts log query execution to service_role
   assert.match(migration, /SECURITY INVOKER/i);
   assert.match(migration, /FROM PUBLIC, anon, authenticated/i);
   assert.match(migration, /TO service_role/i);
+  assert.match(migration, /GRANT SELECT ON TABLE public\.audit_log TO service_role/i);
   assert.match(migration, /idx_audit_log_table_action_at/i);
 });
