@@ -181,7 +181,7 @@
               <button class="submit-button add-user-button" id="add-customer-button" type="button">+ Add Customer</button>
             </div>
             <div class="user-list-heading">
-              <h2>Customer List</h2>
+              <h2 id="customer-list-heading">Customer List</h2>
               <span id="customer-count" aria-live="polite"></span>
             </div>
             <div class="customer-controls">
@@ -193,6 +193,11 @@
                 <option value="all">All statuses</option>
                 <option value="active">Active</option>
                 <option value="inactive">Inactive</option>
+              </select>
+              <label class="visually-hidden" for="customer-view-filter">Choose customer records to view</label>
+              <select class="customer-filter" id="customer-view-filter">
+                <option value="active">Current customers</option>
+                <option value="deleted">Archived customers</option>
               </select>
             </div>
             <p class="form-message" id="customers-message" role="status" aria-live="polite" hidden></p>

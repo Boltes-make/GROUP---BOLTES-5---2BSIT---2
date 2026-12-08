@@ -393,17 +393,21 @@ app.get('/api/customers', async (req, res) => {
     const searchParam = req.query.search;
     const statusParam = req.query.status;
     const pageParam = req.query.page;
+    const deletedParam = req.query.deleted;
     if ((searchParam !== undefined && typeof searchParam !== 'string') ||
         (statusParam !== undefined && typeof statusParam !== 'string') ||
-        (pageParam !== undefined && typeof pageParam !== 'string')) {
+        (pageParam !== undefined && typeof pageParam !== 'string') ||
+        (deletedParam !== undefined && typeof deletedParam !== 'string')) {
         return res.status(400).json({ success: false, message: 'Provide a valid customer search, status, and page.' });
     }
 
     const search = (searchParam || '').trim();
     const status = statusParam || 'all';
     const page = pageParam === undefined ? 1 : Number(pageParam);
+    const deletedOnly = deletedParam === 'true';
     if (search.length > 100 || !['all', 'active', 'inactive'].includes(status) ||
-        !Number.isSafeInteger(page) || page < 1 || page > 1000000) {
+        !Number.isSafeInteger(page) || page < 1 || page > 1000000 ||
+        (deletedParam !== undefined && !['true', 'false'].includes(deletedParam))) {
         return res.status(400).json({ success: false, message: 'Provide a valid customer search, status, and page.' });
     }
 
@@ -419,18 +423,25 @@ app.get('/api/customers', async (req, res) => {
                 message: 'Your account has been blocked. Contact an administrator.'
             });
         }
-        if (!normalizePermissions(userData.user.app_metadata?.permissions).customer.view &&
+        const customerPermissions = normalizePermissions(userData.user.app_metadata?.permissions).customer;
+        if (!customerPermissions.view &&
             !isAdmin(userData.user)) {
             return res.status(403).json({ success: false, message: 'You do not have permission to view customers.' });
         }
+        if (deletedOnly && !customerPermissions.delete && !isAdmin(userData.user)) {
+            return res.status(403).json({ success: false, message: 'You do not have permission to view archived customers.' });
+        }
 
         const adminClient = createSupabaseAdminClient();
-        const { data, error } = await adminClient.rpc('search_customers', {
-            p_search: search,
-            p_status: status === 'all' ? null : status,
-            p_limit: 25,
-            p_offset: (page - 1) * 25
-        });
+        const { data, error } = await adminClient.rpc(
+            deletedOnly ? 'search_deleted_customers' : 'search_customers',
+            {
+                p_search: search,
+                p_status: status === 'all' ? null : status,
+                p_limit: 25,
+                p_offset: (page - 1) * 25
+            }
+        );
         if (error) {
             console.error('CUSTOMER LIST ERROR:', error.message);
             return res.status(503).json({ success: false, message: 'Could not load customers. Please try again.' });
@@ -587,6 +598,7 @@ app.patch('/api/customers/:id', requireCustomerPermission('edit'), async (req, r
             .from('customers')
             .update(customer)
             .eq('id', customerId)
+            .is('deleted_at', null)
             .select('id, full_name, email, phone, status, created_at')
             .maybeSingle();
         if (error) {
@@ -600,6 +612,64 @@ app.patch('/api/customers/:id', requireCustomerPermission('edit'), async (req, r
     } catch (error) {
         console.error('CUSTOMER UPDATE ERROR:', error.message);
         return res.status(503).json({ success: false, message: 'Could not update the customer. Please try again.' });
+    }
+});
+
+app.delete('/api/customers/:id', requireCustomerPermission('delete'), async (req, res) => {
+    const customerId = req.params.id;
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(customerId)) {
+        return res.status(400).json({ success: false, message: 'Provide a valid customer ID.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient
+            .from('customers')
+            .update({ deleted_at: new Date().toISOString() })
+            .eq('id', customerId)
+            .is('deleted_at', null)
+            .select('id')
+            .maybeSingle();
+        if (error) {
+            console.error('CUSTOMER ARCHIVE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not archive the customer. Please try again.' });
+        }
+        if (!data) {
+            return res.status(404).json({ success: false, message: 'Active customer not found.' });
+        }
+        return res.json({ success: true });
+    } catch (error) {
+        console.error('CUSTOMER ARCHIVE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not archive the customer. Please try again.' });
+    }
+});
+
+app.post('/api/customers/:id/restore', requireCustomerPermission('delete'), async (req, res) => {
+    const customerId = req.params.id;
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(customerId)) {
+        return res.status(400).json({ success: false, message: 'Provide a valid customer ID.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient
+            .from('customers')
+            .update({ deleted_at: null })
+            .eq('id', customerId)
+            .not('deleted_at', 'is', null)
+            .select('id')
+            .maybeSingle();
+        if (error) {
+            console.error('CUSTOMER RESTORE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not restore the customer. Please try again.' });
+        }
+        if (!data) {
+            return res.status(404).json({ success: false, message: 'Archived customer not found.' });
+        }
+        return res.json({ success: true });
+    } catch (error) {
+        console.error('CUSTOMER RESTORE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not restore the customer. Please try again.' });
     }
 });
 

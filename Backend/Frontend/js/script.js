@@ -19,6 +19,7 @@ const usersMessage = document.querySelector('#users-message');
 const userFormMessage = document.querySelector('#user-form-message');
 const rightsMessage = document.querySelector('#rights-message');
 const customersMessage = document.querySelector('#customers-message');
+const customerViewFilter = document.querySelector('#customer-view-filter');
 const customerDialog = document.querySelector('#customer-dialog');
 const customerForm = document.querySelector('#customer-form');
 const customerFormMessage = document.querySelector('#customer-form-message');
@@ -149,6 +150,10 @@ document.querySelector('#customer-status-filter').addEventListener('change', () 
   customerPage = 1;
   loadCustomers();
 });
+customerViewFilter.addEventListener('change', () => {
+  customerPage = 1;
+  loadCustomers();
+});
 document.querySelector('#customer-previous-page').addEventListener('click', () => {
   if (customerPage > 1) {
     customerPage -= 1;
@@ -161,14 +166,40 @@ document.querySelector('#customer-next-page').addEventListener('click', () => {
 });
 document.querySelector('#add-customer-button').addEventListener('click', () => openCustomerEditor());
 document.querySelector('#cancel-customer-button').addEventListener('click', closeCustomerEditor);
-document.querySelector('#customers-table-body').addEventListener('click', (event) => {
-  const button = event.target.closest('[data-customer-action="edit"]');
+document.querySelector('#customers-table-body').addEventListener('click', async (event) => {
+  const button = event.target.closest('[data-customer-action]');
   if (!button) {
     return;
   }
   const customer = customers.find((item) => item.id === button.dataset.customerId);
-  if (customer) {
+  if (!customer) {
+    return;
+  }
+  if (button.dataset.customerAction === 'edit') {
     openCustomerEditor(customer);
+    return;
+  }
+
+  const restoring = button.dataset.customerAction === 'restore';
+  if (!restoring && !window.confirm(`Archive ${customer.fullName}? You can restore it later.`)) {
+    return;
+  }
+
+  try {
+    await apiRequest(
+      `/api/customers/${encodeURIComponent(customer.id)}${restoring ? '/restore' : ''}`,
+      {
+        method: restoring ? 'POST' : 'DELETE',
+        accessToken: readSession()?.accessToken
+      }
+    );
+    customerPage = 1;
+    await loadCustomers();
+    if (!customersMessage.classList.contains('error')) {
+      showMessage(customersMessage, 'success', restoring ? 'Customer restored.' : 'Customer archived.');
+    }
+  } catch (error) {
+    showMessage(customersMessage, 'error', error.message);
   }
 });
 
@@ -661,6 +692,7 @@ function showAuthForms() {
   clearTimeout(customerSearchTimer);
   customers = [];
   customerPage = 1;
+  customerViewFilter.value = 'active';
   customerRequestId += 1;
   document.querySelector('#customers-table-body').replaceChildren();
   document.querySelector('#customer-count').textContent = '';
@@ -759,7 +791,8 @@ async function loadCustomers() {
   const params = new URLSearchParams({
     page: String(customerPage),
     search: document.querySelector('#customer-search').value.trim(),
-    status: document.querySelector('#customer-status-filter').value
+    status: document.querySelector('#customer-status-filter').value,
+    deleted: String(customerViewFilter.value === 'deleted')
   });
 
   try {
@@ -783,6 +816,7 @@ async function loadCustomers() {
 
 function renderCustomers(total) {
   const tableBody = document.querySelector('#customers-table-body');
+  const showingDeleted = customerViewFilter.value === 'deleted';
   tableBody.replaceChildren();
 
   customers.forEach((customer) => {
@@ -799,20 +833,46 @@ function renderCustomers(total) {
     row.append(statusCell);
 
     const actionsCell = document.createElement('td');
-    if (canManageCustomer('edit')) {
+    const actionGroup = document.createElement('div');
+    actionGroup.className = 'row-actions';
+    if (showingDeleted && canManageCustomer('delete')) {
+      const restoreButton = document.createElement('button');
+      restoreButton.type = 'button';
+      restoreButton.className = 'row-action';
+      restoreButton.dataset.customerAction = 'restore';
+      restoreButton.dataset.customerId = customer.id;
+      restoreButton.textContent = 'Restore';
+      actionGroup.append(restoreButton);
+    } else if (!showingDeleted && canManageCustomer('edit')) {
       const editButton = document.createElement('button');
       editButton.type = 'button';
       editButton.className = 'row-action';
       editButton.dataset.customerAction = 'edit';
       editButton.dataset.customerId = customer.id;
       editButton.textContent = 'Edit';
-      actionsCell.append(editButton);
+      actionGroup.append(editButton);
     }
+    if (!showingDeleted && canManageCustomer('delete')) {
+      const archiveButton = document.createElement('button');
+      archiveButton.type = 'button';
+      archiveButton.className = 'row-action';
+      archiveButton.dataset.customerAction = 'archive';
+      archiveButton.dataset.customerId = customer.id;
+      archiveButton.textContent = 'Archive';
+      actionGroup.append(archiveButton);
+    }
+    actionsCell.append(actionGroup);
     row.append(actionsCell);
     tableBody.append(row);
   });
 
-  document.querySelector('#add-customer-button').hidden = !canManageCustomer('create');
+  document.querySelector('#add-customer-button').hidden = showingDeleted || !canManageCustomer('create');
+  customerViewFilter.hidden = !canManageCustomer('delete');
+  document.querySelector('#customer-list-heading').textContent =
+    showingDeleted ? 'Archived Customers' : 'Customer List';
+  document.querySelector('#empty-customers').textContent = showingDeleted
+    ? 'No archived customers found.'
+    : 'No customers found. Try changing your search or filter.';
   const pageCount = Math.max(1, Math.ceil(total / customerPageSize));
   document.querySelector('#customer-count').textContent =
     `${total} ${total === 1 ? 'customer' : 'customers'}`;
