@@ -447,11 +447,72 @@ app.get('/api/admin/users', requireAdmin, async (req, res) => {
     }
 });
 
+const auditLogPageSize = 25;
+
+app.get('/api/admin/audit-log', requireSuperAdmin, async (req, res) => {
+    const pageValue = req.query.page === undefined ? '1' : req.query.page;
+    if (typeof pageValue !== 'string' || !/^[1-9]\d*$/.test(pageValue)) {
+        return res.status(400).json({ success: false, message: 'Choose a valid audit log page.' });
+    }
+
+    const page = Number(pageValue);
+    if (!Number.isSafeInteger(page) || page > 100000) {
+        return res.status(400).json({ success: false, message: 'Choose a valid audit log page.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const fetchPage = (timestampColumn) => adminClient
+            .from('audit_log')
+            .select(
+                `id, actor_email, target_email, event_type, before_state, after_state, status, ${timestampColumn}`,
+                { count: 'exact' }
+            )
+            .order(timestampColumn, { ascending: false })
+            .order('id', { ascending: false })
+            .range((page - 1) * auditLogPageSize, page * auditLogPageSize - 1);
+
+        let timestampColumn = 'created_at';
+        let result = await fetchPage(timestampColumn);
+        if (result.error &&
+            /column\s+(?:public\.)?audit_log\.created_at does not exist/i.test(result.error.message || '')) {
+            timestampColumn = 'action_at';
+            result = await fetchPage(timestampColumn);
+        }
+
+        const { data, count, error } = result;
+
+        if (error) {
+            console.error('AUDIT LOG READ ERROR:', error.message);
+            return res.status(503).json({
+                success: false,
+                message: 'Could not load the audit log. Please try again.'
+            });
+        }
+
+        return res.json({
+            success: true,
+            entries: timestampColumn === 'action_at'
+                ? data.map(({ action_at: createdAt, ...entry }) => ({ ...entry, created_at: createdAt }))
+                : data,
+            total: count,
+            page,
+            pageSize: auditLogPageSize
+        });
+    } catch (error) {
+        console.error('AUDIT LOG READ SERVER ERROR:', error.message);
+        return res.status(503).json({
+            success: false,
+            message: 'Could not load the audit log. Please try again.'
+        });
+    }
+});
+
 app.get('/api/modules/:module', async (req, res) => {
     const token = getBearerToken(req);
     if (!token) return res.status(401).json({ success: false, message: 'Please sign in to continue.' });
     const module = req.params.module;
-    if (!['dashboard', 'users', 'settings', ...permissionModules].includes(module)) {
+    if (!['dashboard', 'users', 'audit-log', 'settings', ...permissionModules].includes(module)) {
         return res.status(404).json({ success: false, message: 'Module not found.' });
     }
     try {
@@ -473,6 +534,9 @@ app.get('/api/modules/:module', async (req, res) => {
         }
         if (module === 'users' && !isAdmin(data.user)) {
             return res.status(403).json({ success: false, message: 'Administrator access is required.' });
+        }
+        if (module === 'audit-log' && !isSuperAdmin(data.user)) {
+            return res.status(403).json({ success: false, message: 'Superadmin access is required.' });
         }
         const permissions = normalizePermissions(data.user.app_metadata?.permissions);
         if (permissionModules.includes(module) &&

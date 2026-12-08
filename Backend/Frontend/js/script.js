@@ -16,6 +16,7 @@ const resetRequestMessage = document.querySelector('#reset-request-message');
 const resetPasswordMessage = document.querySelector('#reset-password-message');
 const sessionMessage = document.querySelector('#session-message');
 const usersMessage = document.querySelector('#users-message');
+const auditLogMessage = document.querySelector('#audit-log-message');
 const userFormMessage = document.querySelector('#user-form-message');
 const rightsMessage = document.querySelector('#rights-message');
 const customersMessage = document.querySelector('#customers-message');
@@ -241,6 +242,8 @@ const isLocalPreview = window.location.protocol === 'file:' ||
 const apiBaseUrl = window.location.protocol === 'file:' ? 'http://localhost:3000' : window.location.origin;
 let currentUser = null;
 let users = [];
+let auditLogPage = 1;
+let auditLogRequestId = 0;
 let customers = [];
 let products = [];
 let sales = [];
@@ -396,6 +399,16 @@ document.querySelector('#report-print-button').addEventListener('click', () => w
 
 document.querySelector('#add-user-button').addEventListener('click', () => openUserEditor());
 document.querySelector('#cancel-user-button').addEventListener('click', closeUserEditor);
+document.querySelector('#audit-log-previous-button').addEventListener('click', () => {
+  if (auditLogPage > 1) {
+    auditLogPage -= 1;
+    void loadAuditLog();
+  }
+});
+document.querySelector('#audit-log-next-button').addEventListener('click', () => {
+  auditLogPage += 1;
+  void loadAuditLog();
+});
 document.querySelector('#cancel-rights-button').addEventListener('click', () => rightsDialog.close());
 document.querySelector('#add-sale-button').addEventListener('click', () => {
   void openSaleEditor();
@@ -1693,6 +1706,7 @@ function showSignedIn(user) {
   document.querySelector('#sidebar-role').textContent = user.role || 'User';
   const isAdministrator = ['Admin', 'Superadmin'].includes(user.role);
   document.querySelector('#users-nav-button').hidden = !isAdministrator;
+  document.querySelector('#audit-log-nav-button').hidden = user.role !== 'Superadmin';
   document.querySelectorAll('.module-nav').forEach((button) => {
     button.hidden = !hasModuleRight(user, button.dataset.appView, 'view');
   });
@@ -1710,6 +1724,13 @@ function showAuthForms() {
   document.querySelector('.page-shell').classList.remove('signed-in');
   currentUser = null;
   users = [];
+  auditLogPage = 1;
+  auditLogRequestId += 1;
+  document.querySelector('#audit-log-table-body').replaceChildren();
+  document.querySelector('#audit-log-count').textContent = '';
+  document.querySelector('#empty-audit-log').hidden = true;
+  document.querySelector('#audit-log-pagination').hidden = true;
+  clearMessage(auditLogMessage);
   clearTimeout(customerSearchTimer);
   customers = [];
   customerPage = 1;
@@ -1794,6 +1815,10 @@ async function setAppView(viewName) {
   if (viewName === 'users') {
     loadUsers();
   }
+  if (viewName === 'audit-log') {
+    auditLogPage = 1;
+    loadAuditLog();
+  }
   if (viewName === 'customer') {
     customerPage = 1;
     loadCustomers();
@@ -1834,6 +1859,9 @@ function renderModuleTiles(user) {
     ...(['Admin', 'Superadmin'].includes(user.role)
       ? [{ id: 'users', title: 'User Management', description: 'Manage community accounts.' }]
       : []),
+    ...(user.role === 'Superadmin'
+      ? [{ id: 'audit-log', title: 'Audit Log', description: 'Review administrative and account activity.' }]
+      : []),
     { id: 'settings', title: 'Settings', description: 'View your account details.' }
   ];
   const container = document.querySelector('#module-tiles');
@@ -1866,6 +1894,91 @@ async function loadUsers() {
     document.querySelector('#user-count').textContent = '';
     showMessage(usersMessage, 'error', error.message);
   }
+}
+
+async function loadAuditLog() {
+  const requestId = ++auditLogRequestId;
+  clearMessage(auditLogMessage);
+  document.querySelector('#audit-log-count').textContent = 'Loading...';
+  document.querySelector('#audit-log-table-body').replaceChildren();
+  document.querySelector('#empty-audit-log').hidden = true;
+  document.querySelector('#audit-log-pagination').hidden = true;
+
+  const params = new URLSearchParams({ page: String(auditLogPage) });
+  try {
+    const result = await apiRequest(`/api/admin/audit-log?${params}`, {
+      accessToken: readSession()?.accessToken
+    });
+    if (requestId !== auditLogRequestId) {
+      return;
+    }
+    if (!Array.isArray(result.entries) || !Number.isInteger(result.total) ||
+        !Number.isInteger(result.page) || !Number.isInteger(result.pageSize)) {
+      throw new Error('The server returned an invalid audit log response.');
+    }
+    renderAuditLog(result);
+  } catch (error) {
+    if (requestId !== auditLogRequestId) {
+      return;
+    }
+    document.querySelector('#audit-log-count').textContent = '';
+    document.querySelector('#audit-log-table-body').replaceChildren();
+    document.querySelector('#empty-audit-log').hidden = true;
+    showMessage(auditLogMessage, 'error', error.message);
+  }
+}
+
+function renderAuditLog({ entries, total, page, pageSize }) {
+  const tableBody = document.querySelector('#audit-log-table-body');
+  tableBody.replaceChildren();
+
+  entries.forEach((entry) => {
+    const row = document.createElement('tr');
+    const createdAt = new Date(entry.created_at);
+    appendTextCell(row, Number.isNaN(createdAt.getTime()) ? entry.created_at : createdAt.toLocaleString());
+    appendTextCell(row, entry.actor_email);
+    appendTextCell(row, String(entry.event_type || '').replace(/_/g, ' '));
+    appendTextCell(row, entry.target_email);
+
+    const statusCell = document.createElement('td');
+    const statusBadge = document.createElement('span');
+    const status = ['pending', 'succeeded', 'failed'].includes(entry.status) ? entry.status : 'unknown';
+    statusBadge.className = `user-status audit-log-status ${status}`;
+    statusBadge.textContent = status;
+    statusCell.append(statusBadge);
+    row.append(statusCell);
+
+    const changesCell = document.createElement('td');
+    const details = document.createElement('details');
+    details.className = 'audit-log-details';
+    const summary = document.createElement('summary');
+    summary.textContent = 'View details';
+    details.append(summary);
+
+    for (const [label, state] of [
+      ['Before', entry.before_state],
+      ['After', entry.after_state]
+    ]) {
+      const stateLabel = document.createElement('strong');
+      stateLabel.textContent = label;
+      const stateContent = document.createElement('pre');
+      stateContent.textContent = JSON.stringify(state, null, 2);
+      details.append(stateLabel, stateContent);
+    }
+
+    changesCell.append(details);
+    row.append(changesCell);
+    tableBody.append(row);
+  });
+
+  document.querySelector('#audit-log-count').textContent = `${total.toLocaleString()} audit entries`;
+  document.querySelector('#empty-audit-log').hidden = entries.length > 0;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const pagination = document.querySelector('#audit-log-pagination');
+  pagination.hidden = totalPages <= 1;
+  document.querySelector('#audit-log-page-label').textContent = `Page ${page} of ${totalPages}`;
+  document.querySelector('#audit-log-previous-button').disabled = page <= 1;
+  document.querySelector('#audit-log-next-button').disabled = page >= totalPages;
 }
 
 async function loadDepartments() {
