@@ -1,0 +1,24 @@
+S1-sm-05: Sprint 1 Review and Retrospective Report
+
+Overview
+- Task / Branch: S1-sm-05
+- Repository: GROUP---BOLTES-5---2BSIT---2
+- Target Branch: main
+- Focus: Sprint 1 review and retrospective report
+
+Sprint 1 Review
+- Completed Work: Reviewed deliverables, tasks, and updates completed during Sprint 1 for GROUP---BOLTES-5---2BSIT---2.
+- Demonstrable / Verifiable Outcomes: Checked completed files, documentation, and branch/PR progress against Sprint 1 goals and Definition of Done.
+- Carryover / Incomplete Items: [List any tasks or details moving to the next sprint, or write "None — all planned Sprint 1 items are accounted for."]
+
+Sprint 1 Retrospective
+- What Went Well:
+  - Team members aligned on Sprint 1 tasks and started organizing branch and Pull Request workflows.
+  - Key documentation, guidelines, and sprint notes were structured for easier tracking and review.
+- What Could Be Improved:
+  - Keeping branch names, file names, and target branches consistent before committing or opening a PR.
+  - Documenting concrete task details early so files have specific content rather than generic placeholders.
+- Action Items for Next Sprint:
+  - [Action 1: e.g., Verify branch and PR target (main) before every commit or PR.]
+  - [Action 2: e.g., Fill in specific task updates, owners, and statuses before requesting review.]
+  - [Action 3: e.g., Conduct timely PR reviews and resolve any feedback before merging.]
