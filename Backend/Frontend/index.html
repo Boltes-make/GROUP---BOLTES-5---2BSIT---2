@@ -151,6 +151,7 @@
             <button class="nav-button module-nav" type="button" data-app-view="sales" hidden>Sales</button>
             <button class="nav-button module-nav" type="button" data-app-view="reports" hidden>Reports</button>
             <button class="nav-button" id="users-nav-button" type="button" data-app-view="users" hidden>User Management</button>
+            <button class="nav-button" id="audit-log-nav-button" type="button" data-app-view="audit-log" hidden>Audit Log</button>
             <button class="nav-button" type="button" data-app-view="settings">Settings</button>
           </nav>
           <button class="nav-button nav-logout" id="logout-button" type="button">Log out</button>
@@ -516,6 +517,41 @@
               <button class="secondary-button" id="cancel-user-button" type="button">Cancel</button>
             </div>
           </form>
+          </section>
+
+          <section class="app-view" id="audit-log-view" aria-labelledby="audit-log-title" hidden>
+            <div class="page-heading management-heading">
+              <div>
+                <span class="section-label">ADMINISTRATION</span>
+                <h1 id="audit-log-title">Audit Log</h1>
+              </div>
+            </div>
+            <div class="user-list-heading">
+              <h2>Recent activity</h2>
+              <span id="audit-log-count" aria-live="polite"></span>
+            </div>
+            <p class="form-message" id="audit-log-message" role="status" aria-live="polite" hidden></p>
+            <div class="table-scroll">
+              <table class="user-table audit-log-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Date and time</th>
+                    <th scope="col">Actor</th>
+                    <th scope="col">Event</th>
+                    <th scope="col">Target</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Changes</th>
+                  </tr>
+                </thead>
+                <tbody id="audit-log-table-body"></tbody>
+              </table>
+              <p class="empty-users" id="empty-audit-log" hidden>No audit log entries yet.</p>
+            </div>
+            <div class="audit-log-pagination" id="audit-log-pagination" hidden>
+              <button class="secondary-button" id="audit-log-previous-button" type="button">Previous</button>
+              <span id="audit-log-page-label" aria-live="polite"></span>
+              <button class="secondary-button" id="audit-log-next-button" type="button">Next</button>
+            </div>
           </section>
 
           <section class="app-view" id="settings-view" aria-labelledby="settings-title" hidden>
