@@ -698,6 +698,50 @@
         </div>
       </dialog>
 
+      <dialog class="rights-dialog employee-profile-dialog" id="employee-profile-dialog"
+        aria-labelledby="employee-profile-dialog-title">
+        <div class="card-heading">
+          <span class="section-label">HUMAN RESOURCES</span>
+          <h2 id="employee-profile-dialog-title">Employee Profile</h2>
+          <p class="card-note" id="employee-profile-employee-label"></p>
+        </div>
+        <dl class="employee-profile-summary">
+          <div>
+            <dt>Employee number</dt>
+            <dd id="employee-profile-number"></dd>
+          </div>
+          <div>
+            <dt>Full name</dt>
+            <dd id="employee-profile-name"></dd>
+          </div>
+          <div>
+            <dt>Hire date</dt>
+            <dd id="employee-profile-hire-date"></dd>
+          </div>
+          <div>
+            <dt>Separation date</dt>
+            <dd id="employee-profile-separation-date"></dd>
+          </div>
+          <div>
+            <dt>Employment status</dt>
+            <dd><span class="user-status" id="employee-profile-status"></span></dd>
+          </div>
+        </dl>
+        <section aria-labelledby="employee-profile-timeline-title">
+          <div class="user-list-heading">
+            <h2 id="employee-profile-timeline-title">Job Timeline</h2>
+            <span id="employee-profile-timeline-count" aria-live="polite"></span>
+          </div>
+          <p class="form-message" id="employee-profile-message" role="status" aria-live="polite" hidden></p>
+          <ol class="employee-job-timeline" id="employee-profile-job-timeline"
+            aria-labelledby="employee-profile-timeline-title"></ol>
+          <p class="empty-users" id="empty-employee-profile-timeline" hidden>No job timeline records found.</p>
+        </section>
+        <div class="editor-actions employee-profile-close">
+          <button class="secondary-button" id="close-employee-profile-button" type="button">Close</button>
+        </div>
+      </dialog>
+
       <dialog class="rights-dialog customer-dialog product-dialog" id="product-dialog" aria-labelledby="product-dialog-title">
         <form id="product-form">
           <div class="card-heading">
