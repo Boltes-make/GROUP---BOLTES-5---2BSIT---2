@@ -491,6 +491,75 @@ function employeeResponse(employee) {
     };
 }
 
+function validEmployeeDate(value) {
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+        return false;
+    }
+
+    const [year, month, day] = value.split('-').map(Number);
+    const date = new Date(0);
+    date.setUTCHours(0, 0, 0, 0);
+    date.setUTCFullYear(year, month - 1, day);
+    return year > 0 && date.getUTCFullYear() === year &&
+        date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+function parseEmployeeFields(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+        return null;
+    }
+    if (['gender', 'birthDate', 'separationDate'].some((field) =>
+        value[field] !== undefined && value[field] !== null && typeof value[field] !== 'string')) {
+        return null;
+    }
+
+    const firstName = typeof value.firstName === 'string' ? value.firstName.trim() : '';
+    const lastName = typeof value.lastName === 'string' ? value.lastName.trim() : '';
+    const gender = typeof value.gender === 'string' ? value.gender.trim().toUpperCase() : '';
+    const birthDate = typeof value.birthDate === 'string' ? value.birthDate.trim() : '';
+    const hireDate = typeof value.hireDate === 'string' ? value.hireDate.trim() : '';
+    const separationDate = typeof value.separationDate === 'string' ? value.separationDate.trim() : '';
+
+    if (!firstName || firstName.length > 15 || !lastName || lastName.length > 15 ||
+        (gender && !['M', 'F'].includes(gender)) ||
+        (birthDate && !validEmployeeDate(birthDate)) ||
+        !validEmployeeDate(hireDate) ||
+        (separationDate && !validEmployeeDate(separationDate)) ||
+        (separationDate && separationDate < hireDate)) {
+        return null;
+    }
+
+    return {
+        firstname: firstName,
+        lastname: lastName,
+        gender: gender || null,
+        birthdate: birthDate || null,
+        hiredate: hireDate,
+        sepdate: separationDate || null
+    };
+}
+
+function parseEmployeeInput(value) {
+    const employeeNo = typeof value?.employeeNo === 'string' ? value.employeeNo.trim() : '';
+    const fields = parseEmployeeFields(value);
+    if (!/^\d{5}$/.test(employeeNo) || !fields) {
+        return null;
+    }
+    return { empno: employeeNo, ...fields };
+}
+
+function employeeEditResponse(employee) {
+    return {
+        employeeNo: employee.empno,
+        firstName: employee.firstname,
+        lastName: employee.lastname,
+        gender: employee.gender,
+        birthDate: employee.birthdate,
+        hireDate: employee.hiredate,
+        separationDate: employee.sepdate
+    };
+}
+
 app.get('/api/departments', requireHRPermission('view'), async (req, res) => {
     const searchParam = req.query.search;
     const pageParam = req.query.page;
@@ -948,6 +1017,101 @@ app.get('/api/employees', requireHRPermission('view', 'employees'), async (req, 
     } catch (error) {
         console.error('EMPLOYEE LIST ERROR:', error.message);
         return res.status(503).json({ success: false, message: 'Could not load employees. Please try again.' });
+    }
+});
+
+app.get('/api/employees/:employeeNo', requireHRPermission('edit', 'employees'), async (req, res) => {
+    const employeeNo = typeof req.params.employeeNo === 'string' ? req.params.employeeNo.trim() : '';
+    if (!/^\d{5}$/.test(employeeNo)) {
+        return res.status(400).json({ success: false, message: 'Provide a valid employee number.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient
+            .from('employee')
+            .select('empno,firstname,lastname,gender,birthdate,hiredate,sepdate')
+            .eq('empno', employeeNo)
+            .eq('is_deleted', false)
+            .maybeSingle();
+        if (error) {
+            console.error('EMPLOYEE DETAILS ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not load employee details. Please try again.' });
+        }
+        if (!data) {
+            return res.status(404).json({ success: false, message: 'Active employee not found.' });
+        }
+        return res.json({ success: true, employee: employeeEditResponse(data) });
+    } catch (error) {
+        console.error('EMPLOYEE DETAILS ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not load employee details. Please try again.' });
+    }
+});
+
+app.post('/api/employees', requireHRPermission('create', 'employees'), async (req, res) => {
+    const employee = parseEmployeeInput(req.body);
+    if (!employee) {
+        return res.status(400).json({
+            success: false,
+            message: 'Enter a five-digit employee number, valid names, gender, and hire date.'
+        });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient
+            .from('employee')
+            .insert(employee)
+            .select('empno')
+            .single();
+        if (error) {
+            if (error.code === '23505') {
+                return res.status(409).json({ success: false, message: 'An employee with this number already exists.' });
+            }
+            console.error('EMPLOYEE CREATE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not add the employee. Please try again.' });
+        }
+        if (!data?.empno) {
+            console.error('EMPLOYEE CREATE ERROR: Insert returned an invalid response.');
+            return res.status(503).json({ success: false, message: 'Could not confirm the employee was added. Please try again.' });
+        }
+        return res.status(201).json({ success: true, employeeNo: data.empno });
+    } catch (error) {
+        console.error('EMPLOYEE CREATE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not add the employee. Please try again.' });
+    }
+});
+
+app.patch('/api/employees/:employeeNo', requireHRPermission('edit', 'employees'), async (req, res) => {
+    const employeeNo = typeof req.params.employeeNo === 'string' ? req.params.employeeNo.trim() : '';
+    const employee = parseEmployeeFields(req.body);
+    if (!/^\d{5}$/.test(employeeNo) || !employee) {
+        return res.status(400).json({
+            success: false,
+            message: 'Provide a valid employee number, names, gender, and hire date.'
+        });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient
+            .from('employee')
+            .update(employee)
+            .eq('empno', employeeNo)
+            .eq('is_deleted', false)
+            .select('empno')
+            .maybeSingle();
+        if (error) {
+            console.error('EMPLOYEE UPDATE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not update the employee. Please try again.' });
+        }
+        if (!data?.empno) {
+            return res.status(404).json({ success: false, message: 'Active employee not found.' });
+        }
+        return res.json({ success: true, employeeNo: data.empno });
+    } catch (error) {
+        console.error('EMPLOYEE UPDATE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not update the employee. Please try again.' });
     }
 });
 

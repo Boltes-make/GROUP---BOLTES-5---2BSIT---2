@@ -349,6 +349,7 @@
             <div class="user-list-heading">
               <h2 id="employee-list-heading">Employee List</h2>
               <span id="employee-count" aria-live="polite"></span>
+              <button class="row-action" id="add-employee-button" type="button" hidden>+ Add Employee</button>
             </div>
             <div class="department-controls">
               <label class="visually-hidden" for="employee-search">Search employees</label>
@@ -371,6 +372,7 @@
                     <th scope="col">Hire date</th>
                     <th scope="col">Separation date</th>
                     <th scope="col">Status</th>
+                    <th scope="col">Actions</th>
                   </tr>
                 </thead>
                 <tbody id="employees-table-body"></tbody>
@@ -576,6 +578,56 @@
           <div class="editor-actions">
             <button class="submit-button" id="save-job-button" type="submit"><span>Add Job</span></button>
             <button class="secondary-button" id="cancel-job-button" type="button">Cancel</button>
+          </div>
+        </form>
+      </dialog>
+
+      <dialog class="rights-dialog customer-dialog" id="employee-dialog" aria-labelledby="employee-dialog-title">
+        <form id="employee-form">
+          <div class="card-heading">
+            <span class="section-label" id="employee-form-label">EMPLOYEE DETAILS</span>
+            <h2 id="employee-dialog-title">Add Employee</h2>
+          </div>
+          <div class="field">
+            <label for="employee-form-number">Employee number</label>
+            <input id="employee-form-number" name="employeeNo" type="text" required maxlength="5"
+              pattern="[0-9]{5}" inputmode="numeric" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="employee-form-first-name">First name</label>
+            <input id="employee-form-first-name" name="firstName" type="text" required maxlength="15"
+              autocomplete="given-name">
+          </div>
+          <div class="field">
+            <label for="employee-form-last-name">Last name</label>
+            <input id="employee-form-last-name" name="lastName" type="text" required maxlength="15"
+              autocomplete="family-name">
+          </div>
+          <div class="field">
+            <label for="employee-form-gender">Gender</label>
+            <select id="employee-form-gender" name="gender">
+              <option value="">Not specified</option>
+              <option value="M">Male</option>
+              <option value="F">Female</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="employee-form-birth-date">Birth date</label>
+            <input id="employee-form-birth-date" name="birthDate" type="date">
+          </div>
+          <div class="field">
+            <label for="employee-form-hire-date">Hire date</label>
+            <input id="employee-form-hire-date" name="hireDate" type="date" required>
+          </div>
+          <div class="field">
+            <label for="employee-form-separation-date">Separation date</label>
+            <input id="employee-form-separation-date" name="separationDate" type="date">
+            <small>Leave blank while the employee is active.</small>
+          </div>
+          <p class="form-message" id="employee-form-message" role="status" aria-live="polite" hidden></p>
+          <div class="editor-actions">
+            <button class="submit-button" id="save-employee-button" type="submit"><span>Add Employee</span></button>
+            <button class="secondary-button" id="cancel-employee-button" type="button">Cancel</button>
           </div>
         </form>
       </dialog>
