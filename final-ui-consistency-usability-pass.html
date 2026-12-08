@@ -1,0 +1,739 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f7fa">
+  <title>Final UI Consistency and Usability Pass</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #172b4d;
+      --muted: #52647a;
+      --accent: #2457a7;
+      --line: #dce3ec;
+      --paper: #ffffff;
+      --canvas: #f5f7fa;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      background: var(--canvas);
+      color: var(--ink);
+      font-family: "Segoe UI", Arial, sans-serif;
+      line-height: 1.6;
+    }
+
+    main {
+      width: min(100% - 40px, 960px);
+      margin: 64px auto;
+    }
+
+    header {
+      padding: 0 0 28px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .eyebrow {
+      margin: 0 0 10px;
+      color: var(--accent);
+      font-size: 0.78rem;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      max-width: 720px;
+      margin: 0;
+      font-size: clamp(2rem, 5vw, 3.2rem);
+      line-height: 1.15;
+      letter-spacing: -0.035em;
+    }
+
+    .features {
+      display: grid;
+      gap: 18px;
+      margin-top: 28px;
+    }
+
+    article {
+      padding: 24px;
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+    }
+
+    .number {
+      margin: 0 0 8px;
+      color: var(--accent);
+      font-size: 0.8rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+    }
+
+    h2 {
+      margin: 0;
+      font-size: 1.35rem;
+      line-height: 1.35;
+    }
+
+    .details-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 18px 28px;
+      margin-top: 22px;
+    }
+
+    .detail-group {
+      padding-top: 14px;
+      border-top: 1px solid var(--line);
+    }
+
+    h3 {
+      margin: 0 0 8px;
+      font-size: 0.98rem;
+    }
+
+    ul {
+      margin: 0;
+      padding-left: 20px;
+      color: var(--muted);
+      font-size: 0.96rem;
+    }
+
+    li + li {
+      margin-top: 5px;
+    }
+
+    .full-width {
+      grid-column: 1 / -1;
+    }
+
+    .dashboard-preview {
+      margin-top: 24px;
+      padding: 16px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #f7f9fc;
+    }
+
+    .preview-label {
+      margin: 0 0 10px;
+      color: var(--muted);
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+    }
+
+    .preview-shell {
+      overflow: hidden;
+      border: 1px solid #d9e0e9;
+      border-radius: 7px;
+      background: #fff;
+      color: #23344c;
+      font-size: 0.84rem;
+      line-height: 1.45;
+    }
+
+    .preview-topbar,
+    .preview-heading,
+    .preview-panel-heading,
+    .preview-actions,
+    .preview-table-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .preview-topbar {
+      min-height: 42px;
+      padding: 9px 14px;
+      border-bottom: 1px solid #e6ebf1;
+      color: #52647a;
+      font-size: 0.76rem;
+    }
+
+    .preview-brand {
+      color: var(--ink);
+      font-weight: 800;
+      letter-spacing: 0.08em;
+    }
+
+    .preview-body {
+      padding: 16px;
+    }
+
+    .preview-heading {
+      align-items: flex-start;
+      margin-bottom: 14px;
+    }
+
+    .preview-heading h3,
+    .preview-panel-heading h4 {
+      margin: 0;
+    }
+
+    .preview-heading h3 {
+      font-size: 1.1rem;
+    }
+
+    .preview-muted {
+      display: block;
+      margin-top: 3px;
+      color: #64748b;
+      font-size: 0.76rem;
+    }
+
+    .preview-tag {
+      padding: 4px 8px;
+      border: 1px solid #d7e1ef;
+      border-radius: 999px;
+      background: #f3f7fc;
+      color: #315d91;
+      font-size: 0.7rem;
+      white-space: nowrap;
+    }
+
+    .preview-fields {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+
+    .preview-fields.two-columns {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .preview-field {
+      min-width: 0;
+      padding: 9px 10px;
+      border: 1px solid #e0e6ee;
+      border-radius: 5px;
+      background: #fff;
+    }
+
+    .preview-field.span-two {
+      grid-column: 1 / -1;
+    }
+
+    .preview-field span {
+      display: block;
+      margin-bottom: 4px;
+      color: #64748b;
+      font-size: 0.68rem;
+    }
+
+    .preview-field strong {
+      display: block;
+      overflow: hidden;
+      font-size: 0.77rem;
+      font-weight: 600;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .preview-panel {
+      margin-top: 12px;
+      padding: 12px;
+      border: 1px solid #e0e6ee;
+      border-radius: 6px;
+      background: #fff;
+    }
+
+    .preview-panel-heading {
+      margin-bottom: 10px;
+      font-size: 0.84rem;
+    }
+
+    .preview-search {
+      margin: 0 0 10px;
+      padding: 7px 9px;
+      border: 1px solid #e0e6ee;
+      border-radius: 5px;
+      color: #8491a3;
+      font-size: 0.75rem;
+    }
+
+    .preview-table-wrap {
+      overflow-x: auto;
+    }
+
+    .preview-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.72rem;
+      text-align: left;
+      white-space: nowrap;
+    }
+
+    .preview-table th,
+    .preview-table td {
+      padding: 8px 7px;
+      border-bottom: 1px solid #edf0f4;
+    }
+
+    .preview-table th {
+      color: #64748b;
+      font-weight: 600;
+    }
+
+    .preview-actions {
+      justify-content: flex-end;
+      margin-top: 12px;
+    }
+
+    .preview-actions.compact {
+      margin-top: -4px;
+      margin-bottom: 12px;
+    }
+
+    .preview-button {
+      display: inline-block;
+      padding: 7px 10px;
+      border: 1px solid #d5deea;
+      border-radius: 5px;
+      color: #334b68;
+      font-size: 0.72rem;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .preview-button.primary {
+      border-color: #2457a7;
+      background: #2457a7;
+      color: #fff;
+    }
+
+    .preview-columns {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .preview-summary {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+      margin: 10px 0;
+    }
+
+    .preview-metric {
+      padding: 11px;
+      border: 1px solid #e0e6ee;
+      border-radius: 5px;
+      background: #f9fbfd;
+    }
+
+    .preview-metric span {
+      display: block;
+      color: #64748b;
+      font-size: 0.7rem;
+    }
+
+    .preview-metric strong {
+      display: block;
+      margin-top: 4px;
+      font-size: 1rem;
+    }
+
+    .preview-report-nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 12px;
+    }
+
+    .preview-report-nav span {
+      padding: 5px 8px;
+      border: 1px solid #e0e6ee;
+      border-radius: 4px;
+      color: #52647a;
+      font-size: 0.68rem;
+    }
+
+    .preview-report-nav span:first-child {
+      border-color: #b7c9e2;
+      background: #eef4fb;
+      color: #2457a7;
+    }
+
+    .preview-catalog {
+      display: grid;
+      grid-template-columns: minmax(0, 1.5fr) minmax(210px, 0.85fr);
+      gap: 12px;
+    }
+
+    .preview-status {
+      color: #426d51;
+      font-size: 0.68rem;
+      font-weight: 600;
+    }
+
+    .preview-table-foot {
+      margin-top: 9px;
+      color: #64748b;
+      font-size: 0.68rem;
+    }
+
+    @media (max-width: 640px) {
+      main {
+        width: min(100% - 32px, 480px);
+        margin: 36px auto;
+      }
+
+      .details-grid {
+        grid-template-columns: 1fr;
+        gap: 12px;
+      }
+
+      .preview-fields {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .preview-columns,
+      .preview-catalog {
+        grid-template-columns: 1fr;
+      }
+
+      .preview-body {
+        padding: 12px;
+      }
+    }
+
+    @media (max-width: 420px) {
+      .preview-fields {
+        grid-template-columns: 1fr;
+      }
+
+      .dashboard-preview {
+        padding: 10px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <p class="eyebrow">Feature details</p>
+      <h1>Final UI Consistency and Usability Pass</h1>
+    </header>
+
+    <section class="features" aria-label="Project features">
+      <article>
+        <p class="number">01</p>
+        <h2>Sales Entry and Line Items Wireframes</h2>
+        <div class="details-grid">
+          <section class="detail-group">
+            <h3>Sale details</h3>
+            <ul>
+              <li>Sales number</li>
+              <li>Date and customer; both are required</li>
+              <li>Payment method: cash, card, or bank transfer</li>
+            </ul>
+          </section>
+          <section class="detail-group">
+            <h3>Product selection and line items</h3>
+            <ul>
+              <li>Search or scan a product, or browse products</li>
+              <li>Line-item fields: product and SKU, unit price, quantity, discount, and amount</li>
+              <li>Add or remove line items</li>
+            </ul>
+          </section>
+          <section class="detail-group full-width">
+            <h3>Available actions</h3>
+            <ul>
+              <li>Cancel</li>
+              <li>Save draft</li>
+              <li>Complete sale</li>
+            </ul>
+          </section>
+        </div>
+        <section class="dashboard-preview" aria-label="Sales entry dashboard preview">
+          <p class="preview-label">Dashboard preview</p>
+          <div class="preview-shell">
+            <div class="preview-topbar">
+              <span class="preview-brand">SALES DESK</span>
+              <span>Sales / New sale</span>
+            </div>
+            <div class="preview-body">
+              <div class="preview-heading">
+                <div><h3>New Sale</h3><span class="preview-muted">Create a sales transaction and add line items.</span></div>
+                <span class="preview-tag">Draft</span>
+              </div>
+              <div class="preview-fields">
+                <div class="preview-field"><span>Sales number</span><strong>S-2026-00128</strong></div>
+                <div class="preview-field"><span>Date *</span><strong>Select date</strong></div>
+                <div class="preview-field"><span>Customer *</span><strong>Select customer</strong></div>
+                <div class="preview-field"><span>Payment method</span><strong>Select method</strong></div>
+              </div>
+              <div class="preview-panel">
+                <div class="preview-panel-heading"><h4>Line items</h4><span class="preview-muted">2 items</span></div>
+                <p class="preview-search">Search or scan product &nbsp; · &nbsp; Browse products</p>
+                <div class="preview-table-wrap">
+                  <table class="preview-table">
+                    <thead><tr><th>Product / SKU</th><th>Unit price</th><th>Qty</th><th>Discount</th><th>Amount</th><th>Action</th></tr></thead>
+                    <tbody>
+                      <tr><td>Product name · SKU-001</td><td>₱ 0.00</td><td>1</td><td>₱ 0.00</td><td>₱ 0.00</td><td>Remove</td></tr>
+                      <tr><td>Product name · SKU-002</td><td>₱ 0.00</td><td>1</td><td>₱ 0.00</td><td>₱ 0.00</td><td>Remove</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+                <div class="preview-actions">
+                  <span class="preview-button">＋ Add line item</span>
+                  <span class="preview-button">Cancel</span>
+                  <span class="preview-button">Save draft</span>
+                  <span class="preview-button primary">Complete sale</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </article>
+
+      <article>
+        <p class="number">02</p>
+        <h2>Payment and Balance Screen Wireframes</h2>
+        <div class="details-grid">
+          <section class="detail-group">
+            <h3>Payment screen</h3>
+            <ul>
+              <li>Sale number, date, and customer</li>
+              <li>Order summary with item, quantity, unit price, and amount</li>
+              <li>Subtotal, discount, and total due</li>
+              <li>Payment method: cash, card, or bank transfer</li>
+              <li>Amount received and reference number</li>
+              <li>Cancel and Confirm payment actions</li>
+            </ul>
+          </section>
+          <section class="detail-group">
+            <h3>Customer balance screen</h3>
+            <ul>
+              <li>Customer name, customer ID, and contact details</li>
+              <li>Outstanding balance and available credit</li>
+              <li>Transaction history filtered by date range</li>
+              <li>History columns: date, reference, type, status, amount, and balance</li>
+              <li>Change customer and Record payment actions</li>
+            </ul>
+          </section>
+        </div>
+        <section class="dashboard-preview" aria-label="Payment and customer balance dashboard preview">
+          <p class="preview-label">Dashboard preview</p>
+          <div class="preview-shell">
+            <div class="preview-topbar">
+              <span class="preview-brand">SALES DESK</span>
+              <span>Sales / Payment &nbsp; · &nbsp; Accounts / Customer balance</span>
+            </div>
+            <div class="preview-body">
+              <div class="preview-heading">
+                <div><h3>Payment and Customer Balance</h3><span class="preview-muted">Payment entry and customer account overview.</span></div>
+                <span class="preview-tag">S-2026-00128</span>
+              </div>
+              <div class="preview-columns">
+                <section class="preview-panel">
+                  <div class="preview-panel-heading"><h4>Payment</h4><span class="preview-muted">Required fields *</span></div>
+                  <div class="preview-fields two-columns">
+                    <div class="preview-field"><span>Date *</span><strong>MM/DD/YYYY</strong></div>
+                    <div class="preview-field"><span>Customer *</span><strong>Customer name</strong></div>
+                  </div>
+                  <div class="preview-table-wrap">
+                    <table class="preview-table">
+                      <thead><tr><th>Item</th><th>Qty</th><th>Unit price</th><th>Amount</th></tr></thead>
+                      <tbody><tr><td>Product name</td><td>1</td><td>₱ 0.00</td><td>₱ 0.00</td></tr><tr><td>Product name</td><td>1</td><td>₱ 0.00</td><td>₱ 0.00</td></tr></tbody>
+                    </table>
+                  </div>
+                  <div class="preview-summary">
+                    <div class="preview-metric"><span>Subtotal / Discount</span><strong>₱ 0.00</strong></div>
+                    <div class="preview-metric"><span>Total due</span><strong>₱ 0.00</strong></div>
+                  </div>
+                  <div class="preview-fields two-columns">
+                    <div class="preview-field"><span>Method *</span><strong>Cash / Card / Bank transfer</strong></div>
+                    <div class="preview-field"><span>Amount received *</span><strong>₱ 0.00</strong></div>
+                    <div class="preview-field span-two"><span>Reference number</span><strong>Enter reference number</strong></div>
+                  </div>
+                  <div class="preview-actions"><span class="preview-button">Cancel</span><span class="preview-button primary">Confirm payment</span></div>
+                </section>
+                <section class="preview-panel">
+                  <div class="preview-panel-heading"><h4>Customer Balance</h4><span class="preview-button">Change customer</span></div>
+                  <div class="preview-field"><span>Customer / ID / Contact</span><strong>Customer name · CUST-001 · (000) 000-0000</strong></div>
+                  <div class="preview-summary">
+                    <div class="preview-metric"><span>Outstanding balance</span><strong>₱ 0.00</strong></div>
+                    <div class="preview-metric"><span>Available credit</span><strong>₱ 0.00</strong></div>
+                  </div>
+                  <div class="preview-panel-heading"><h4>Transaction history</h4><span class="preview-button">Record payment</span></div>
+                  <p class="preview-search">From date &nbsp; MM/DD/YYYY &nbsp; · &nbsp; To date &nbsp; MM/DD/YYYY &nbsp; · &nbsp; Apply</p>
+                  <div class="preview-table-wrap">
+                    <table class="preview-table">
+                      <thead><tr><th>Date</th><th>Reference</th><th>Type</th><th>Status</th><th>Amount</th><th>Balance</th></tr></thead>
+                      <tbody><tr><td>MM/DD/YYYY</td><td>INV-0001</td><td>Sale</td><td>Unpaid</td><td>₱ 0.00</td><td>₱ 0.00</td></tr><tr><td>MM/DD/YYYY</td><td>PAY-0001</td><td>Payment</td><td>Posted</td><td>₱ 0.00</td><td>₱ 0.00</td></tr></tbody>
+                    </table>
+                  </div>
+                </section>
+              </div>
+            </div>
+          </div>
+        </section>
+      </article>
+
+      <article>
+        <p class="number">03</p>
+        <h2>Reports and Audit Viewer</h2>
+        <div class="details-grid">
+          <section class="detail-group">
+            <h3>Seven report screens</h3>
+            <ul>
+              <li>Sales by product: units sold, sales value, and last sale</li>
+              <li>Inventory on hand: quantity, unit cost, stock value, and update date</li>
+              <li>Low stock: quantity on hand, reorder point, and stock status</li>
+              <li>Stock movement: movement type, quantity, and reference</li>
+              <li>Product profitability: sales, cost of goods, gross profit, and margin</li>
+              <li>Category performance: product count, units sold, sales value, and top product</li>
+              <li>Product returns: return quantity, reason, and reference</li>
+            </ul>
+          </section>
+          <section class="detail-group">
+            <h3>Report filters and output</h3>
+            <ul>
+              <li>Search by product name or SKU</li>
+              <li>Filter by category and date range</li>
+              <li>Apply filters or clear them</li>
+              <li>Print or save the selected report as PDF</li>
+            </ul>
+          </section>
+          <section class="detail-group full-width">
+            <h3>Audit viewer</h3>
+            <ul>
+              <li>Recorded date and time, user, action, product, and SKU</li>
+              <li>Changed field, change details, and reference</li>
+            </ul>
+          </section>
+        </div>
+        <section class="dashboard-preview" aria-label="Reports and audit dashboard preview">
+          <p class="preview-label">Dashboard preview</p>
+          <div class="preview-shell">
+            <div class="preview-topbar">
+              <span class="preview-brand">SALES DESK</span>
+              <span>Products / Product reports</span>
+            </div>
+            <div class="preview-body">
+              <div class="preview-heading">
+                <div><h3>Product Reports</h3><span class="preview-muted">Review report data and product activity.</span></div>
+                <span class="preview-button primary">Print / Save as PDF</span>
+              </div>
+              <div class="preview-report-nav" aria-label="Available reports">
+                <span>Sales by product</span><span>Inventory on hand</span><span>Low stock</span><span>Stock movement</span><span>Product profitability</span><span>Category performance</span><span>Product returns</span><span>Audit viewer</span>
+              </div>
+              <div class="preview-fields">
+                <div class="preview-field"><span>Search product</span><strong>Product name or SKU</strong></div>
+                <div class="preview-field"><span>Category</span><strong>All categories</strong></div>
+                <div class="preview-field"><span>From date</span><strong>Select date</strong></div>
+                <div class="preview-field"><span>To date</span><strong>Select date</strong></div>
+              </div>
+              <div class="preview-actions compact"><span class="preview-button primary">Apply filters</span><span class="preview-button">Clear</span></div>
+              <div class="preview-panel">
+                <div class="preview-panel-heading"><h4>Sales by product</h4><span class="preview-muted">5 results</span></div>
+                <div class="preview-table-wrap">
+                  <table class="preview-table">
+                    <thead><tr><th>Product</th><th>SKU</th><th>Category</th><th>Units sold</th><th>Sales value</th><th>Last sale</th></tr></thead>
+                    <tbody><tr><td>Arabica Coffee Beans 250g</td><td>COF-025</td><td>Beverages</td><td>184</td><td>₱ 46,000.00</td><td>2026-12-08</td></tr></tbody>
+                  </table>
+                </div>
+              </div>
+              <div class="preview-panel">
+                <div class="preview-panel-heading"><h4>Product audit viewer</h4><span class="preview-muted">Recorded product changes</span></div>
+                <div class="preview-table-wrap">
+                  <table class="preview-table">
+                    <thead><tr><th>Date and time</th><th>User</th><th>Action</th><th>Product / SKU</th><th>Changed field</th><th>Change</th><th>Reference</th></tr></thead>
+                    <tbody><tr><td>2026-12-08</td><td>M. Santos</td><td>Updated</td><td>Arabica Coffee Beans 250g · COF-025</td><td>Unit price</td><td>₱ 240.00 → ₱ 250.00</td><td>PROD-COF-025</td></tr></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </article>
+
+      <article>
+        <p class="number">04</p>
+        <h2>High-Fidelity Mockups and Handoff Notes</h2>
+        <div class="details-grid">
+          <section class="detail-group">
+            <h3>Product catalog mockup</h3>
+            <ul>
+              <li>Product list with product name, SKU, category, unit price, stock on hand, and status</li>
+              <li>Search by product name or SKU; filter by category and stock status</li>
+              <li>Add product, pagination, and selected-product details panel</li>
+              <li>Product details: image, name, SKU, price, category, unit, barcode, status, quantity, and reorder point</li>
+              <li>Last-updated information, Edit product, and Adjust stock actions</li>
+            </ul>
+          </section>
+          <section class="detail-group">
+            <h3>Handoff notes</h3>
+            <ul>
+              <li>Keep the catalog and selected-product details side by side on wide screens; stack the details below the list at 800px</li>
+              <li>Keep the product table horizontally scrollable on narrow screens</li>
+              <li>Show product name and SKU together; format prices in PHP with two decimals</li>
+              <li>Show stock status with both text and color: In stock, Low stock, and Out of stock</li>
+              <li>Keep the selected row and details panel matched; retain product identity for add, edit, and stock-adjust actions</li>
+              <li>Show validation or save errors beside the affected product fields</li>
+            </ul>
+          </section>
+        </div>
+        <section class="dashboard-preview" aria-label="Product catalog dashboard preview">
+          <p class="preview-label">Dashboard preview</p>
+          <div class="preview-shell">
+            <div class="preview-topbar">
+              <span class="preview-brand">PRODUCTS</span>
+              <span>Product management / Catalog</span>
+            </div>
+            <div class="preview-body">
+              <div class="preview-heading">
+                <div><h3>Product Catalog</h3><span class="preview-muted">Manage product details, pricing, and stock in one place.</span></div>
+                <span class="preview-button primary">＋ Add product</span>
+              </div>
+              <div class="preview-catalog">
+                <section class="preview-panel">
+                  <div class="preview-panel-heading"><h4>All products</h4><span class="preview-muted">128 products</span></div>
+                  <p class="preview-search">Search product name or SKU &nbsp; · &nbsp; All categories &nbsp; · &nbsp; Any stock status</p>
+                  <div class="preview-table-wrap">
+                    <table class="preview-table">
+                      <thead><tr><th>Product / SKU</th><th>Category</th><th>Unit price</th><th>On hand</th><th>Status</th></tr></thead>
+                      <tbody>
+                        <tr><td>Arabica Coffee Beans 250g · COF-025</td><td>Grocery</td><td>₱250.00</td><td>18</td><td class="preview-status">In stock</td></tr>
+                        <tr><td>Ceramic Travel Mug · HOM-112</td><td>Home</td><td>₱480.00</td><td>4</td><td class="preview-status">Low stock</td></tr>
+                        <tr><td>Cotton Tote Bag · ACC-031</td><td>Accessories</td><td>₱180.00</td><td>42</td><td class="preview-status">In stock</td></tr>
+                        <tr><td>Green Tea Sachets 20s · BEV-020</td><td>Beverages</td><td>₱145.00</td><td>0</td><td class="preview-status">Out of stock</td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                  <div class="preview-table-foot"><span>Showing 1–4 of 128 products</span><span>1 &nbsp; 2 &nbsp; 3 &nbsp; … &nbsp; ›</span></div>
+                </section>
+                <aside class="preview-panel">
+                  <div class="preview-panel-heading"><h4>Product details</h4><span class="preview-button">Edit</span></div>
+                  <div class="preview-field"><span>Selected product</span><strong>Arabica Coffee Beans 250g · COF-025</strong></div>
+                  <div class="preview-summary">
+                    <div class="preview-metric"><span>Unit price</span><strong>₱250.00</strong></div>
+                    <div class="preview-metric"><span>On hand</span><strong>18 units</strong></div>
+                  </div>
+                  <div class="preview-field"><span>Category / Unit</span><strong>Grocery · Pack · 250 g</strong></div>
+                  <div class="preview-field" style="margin-top:8px"><span>Barcode / Product status</span><strong>4800000000258 · Active</strong></div>
+                  <p class="preview-muted">Reorder point: 10 units</p>
+                  <p class="preview-muted">Last updated: Unit price changed from ₱240.00 to ₱250.00</p>
+                  <div class="preview-actions"><span class="preview-button">Adjust stock</span><span class="preview-button primary">Edit product</span></div>
+                </aside>
+              </div>
+            </div>
+          </div>
+        </section>
+      </article>
+    </section>
+  </main>
+</body>
+</html>
