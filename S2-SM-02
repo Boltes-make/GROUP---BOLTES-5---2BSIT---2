@@ -1,0 +1,27 @@
+Sprint 1 Retrospective Action Items — Follow-Up Tracker: GROUP---BOLTES-5---2BSIT---2
+
+Overview
+- Source: Sprint 1 Retrospective (S1-sm-05)
+- Repository: GROUP---BOLTES-5---2BSIT---2
+- Target Branch: main
+- Check-In Status: In progress / Carried into Sprint 2
+
+Action Item Follow-Ups
+1. Branch and PR Target Verification (base: main)
+   - Goal: Ensure every commit and Pull Request targets main from a dedicated branch rather than mixing branches or committing unreviewed changes directly to main.
+   - Current Status: In Progress — verify branch/target selection before every commit or PR creation.
+   - Owner: [Assign Owner] | Due: [Date / Sprint 2 Checkpoint]
+
+2. Concrete Task Details Instead of Generic Placeholders
+   - Goal: Replace bracketed placeholders and generic notes with actual task scope, owners, blocker statuses, and sprint outcomes before requesting review.
+   - Current Status: In Progress — update active task/sprint notes and PR summaries with specific details.
+   - Owner: [Assign Owner] | Due: [Date / Sprint 2 Checkpoint]
+
+3. Timely PR Reviews and Feedback Resolution
+   - Goal: Review Pull Requests promptly, confirm files changed and test/migration checks, and resolve requested adjustments before merging.
+   - Current Status: In Progress — continue reviewing open/incoming PRs and closing out review comments before merge.
+   - Owner: [Assign Owner] | Due: [Date / Sprint 2 Checkpoint]
+
+Next Check-In Notes
+- Mark each item Done once verified across active Sprint 2 branches and Pull Requests.
+- Carry any unresolved items into your next mid-sprint check or review log with an updated owner and due date.
