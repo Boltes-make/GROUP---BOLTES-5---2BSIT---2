@@ -1,26 +1,9 @@
-const form = document.querySelector('#register-form');
-const formMessage = document.querySelector('#form-message');
-const submitButton = document.querySelector('#submit-button');
-const isLocalPreview = window.location.protocol === 'file:' ||
-  ['localhost', '127.0.0.1'].includes(window.location.hostname);
-const apiBaseUrl = isLocalPreview ? 'http://localhost:3000' : window.location.origin;
 const authGrid = document.querySelector('#auth-grid');
-const sessionPanel = document.querySelector('#session-panel');
-const loginForm = document.querySelector('#login-form');
-const registerForm = document.querySelector('#register-form');
-const loginMessage = document.querySelector('#login-message');
-const registerMessage = document.querySelector('#form-message');
-const sessionMessage = document.querySelector('#session-message');
-const loginButton = document.querySelector('#login-button');
-const registerButton = document.querySelector('#submit-button');
-const logoutButton = document.querySelector('#logout-button');
-const storageKey = 'hope-community-session';
-const isLocalPreview = window.location.protocol === 'file:' ||
-  ['localhost', '127.0.0.1'].includes(window.location.hostname);
-const apiBaseUrl = isLocalPreview ? 'http://localhost:3000' : window.location.origin;
 const appPanel = document.querySelector('#app-panel');
 const loginForm = document.querySelector('#login-form');
 const registerForm = document.querySelector('#register-form');
+const loginCard = document.querySelector('#login-card');
+const registerCard = document.querySelector('#register-card');
 const resetCard = document.querySelector('#password-reset');
 const resetRequestForm = document.querySelector('#reset-request-form');
 const resetPasswordForm = document.querySelector('#reset-password-form');
@@ -40,12 +23,10 @@ const loginButton = document.querySelector('#login-button');
 const registerButton = document.querySelector('#submit-button');
 const resetRequestButton = document.querySelector('#reset-request-button');
 const resetPasswordButton = document.querySelector('#reset-password-button');
+const resendOtpButton = document.querySelector('#resend-otp-button');
 const logoutButton = document.querySelector('#logout-button');
 const saveUserButton = document.querySelector('#save-user-button');
 const storageKey = 'hope-community-session';
-const demoRoleKey = 'hope-community-demo-role';
-const demoUsersKey = 'hope-community-demo-users';
-const demoAuditKey = 'hope-community-demo-audit-log';
 const moduleDefinitions = [
   { id: 'customer', title: 'Customer', description: 'Customer workspace.' },
   { id: 'product', title: 'Product', description: 'Product workspace.' },
@@ -54,13 +35,6 @@ const moduleDefinitions = [
   { id: 'reports', title: 'Reports', description: 'Reports workspace.' }
 ];
 const permissionActions = ['view', 'create', 'edit', 'delete'];
-const demoUserTemplates = [
-  { id: 'demo-superadmin', fullName: 'Demo Superadmin', email: 'superadmin@example.test', role: 'Superadmin', permissions: createEmptyPermissions(), status: 'active' },
-  { id: 'demo-admin', fullName: 'Demo Admin', email: 'admin@example.test', role: 'Admin', permissions: createAllPermissions(), status: 'active' },
-  { id: 'demo-user-reports', fullName: 'Demo User With Reports', email: 'reports-user@example.test', role: 'User', permissions: createModulePermissions({ reports: ['view'] }), status: 'active' },
-  { id: 'demo-user', fullName: 'Demo User', email: 'user@example.test', role: 'User', permissions: createEmptyPermissions(), status: 'active' },
-  { id: 'demo-pending-user', fullName: 'Demo Pending User', email: 'pending-user@example.test', role: 'User', permissions: createEmptyPermissions(), status: 'pending' }
-];
 const isLocalPreview = window.location.protocol === 'file:' ||
   ['localhost', '127.0.0.1'].includes(window.location.hostname);
 const apiBaseUrl = isLocalPreview ? 'http://localhost:3000' : window.location.origin;
@@ -72,40 +46,12 @@ const customerPageSize = 25;
 let customerSearchTimer = null;
 let customerRequestId = 0;
 let sessionRefreshPromise = null;
+let pendingResetEmail = '';
+let otpResendTimer = null;
 
-document.querySelector('#demo-login-button').addEventListener('click', () => {
-  try {
-    const role = document.querySelector('#demo-role').value;
-    const demoUser = getDemoSessionUser(role);
-    if (!demoUser) {
-      showMessage(loginMessage, 'error', 'Choose a valid demo role.');
-      return;
-    }
-
-    clearSession();
-    sessionStorage.setItem(demoRoleKey, role);
-    showSignedIn(demoUser);
-  } catch (error) {
-    showMessage(loginMessage, 'error', error.message);
-  }
-});
-
-document.querySelector('#reset-demo-button').addEventListener('click', () => {
-  if (!isDemoSession()) {
-    return;
-  }
-  try {
-    resetDemoUsers();
-    showMessage(sessionMessage, 'success', 'Demo sample data has been reset.');
-    if (!document.querySelector('#users-view').hidden) {
-      loadUsers();
-    } else {
-      renderModuleTiles(currentUser);
-    }
-  } catch (error) {
-    showMessage(sessionMessage, 'error', error.message);
-  }
-});
+sessionStorage.removeItem('hope-community-demo-role');
+localStorage.removeItem('hope-community-demo-users');
+localStorage.removeItem('hope-community-demo-audit-log');
 
 document.querySelectorAll('[data-password-toggle]').forEach((button) => {
   button.addEventListener('click', () => {
@@ -117,18 +63,6 @@ document.querySelectorAll('[data-password-toggle]').forEach((button) => {
     button.setAttribute('aria-pressed', String(shouldShow));
     button.setAttribute(
       'aria-label',
-      `${shouldShow ? 'Hide' : 'Show'} ${input.id === 'password' ? 'password' : 'confirmation password'}`
-    );
-  });
-});
-
-form.addEventListener('submit', async (event) => {
-  event.preventDefault();
-  hideMessage();
-
-  const formData = new FormData(form);
-  const fullName = formData.get('fullName').trim();
-  const email = formData.get('email').trim();
       `${shouldShow ? 'Hide' : 'Show'} ${input.id.includes('confirm') ? 'confirmation password' : 'password'}`
     );
   });
@@ -169,6 +103,17 @@ document.querySelector('#forgot-password-link').addEventListener('click', (event
   document.querySelector('#reset-email').focus();
 });
 
+document.querySelector('#show-register-link').addEventListener('click', (event) => {
+  event.preventDefault();
+  clearMessage(registerMessage);
+  loginCard.hidden = true;
+  registerCard.hidden = false;
+  resetCard.hidden = true;
+  authGrid.classList.remove('reset-mode');
+  authGrid.classList.add('single-mode');
+  registerForm.elements.fullName.focus();
+});
+
 document.querySelectorAll('[data-return-login]').forEach((link) => {
   link.addEventListener('click', (event) => {
     event.preventDefault();
@@ -177,17 +122,6 @@ document.querySelectorAll('[data-return-login]').forEach((link) => {
   });
 });
 
-document.querySelectorAll('[data-app-view]').forEach((button) => {
-  button.addEventListener('click', (event) => {
-    event.preventDefault();
-    const view = button.dataset.appView;
-    if (view === 'users' && currentUser?.role !== 'Admin') {
-    if (view === 'users' && !['Admin', 'Superadmin'].includes(currentUser?.role)) {
-      showMessage(sessionMessage, 'error', 'Administrator access is required.');
-      return;
-    }
-    setAppView(view);
-  });
 appPanel.addEventListener('click', async (event) => {
   const button = event.target.closest('[data-app-view]');
   if (button) {
@@ -198,8 +132,6 @@ appPanel.addEventListener('click', async (event) => {
 
 document.querySelector('#add-user-button').addEventListener('click', () => openUserEditor());
 document.querySelector('#cancel-user-button').addEventListener('click', closeUserEditor);
-document.querySelector('#user-search').addEventListener('input', renderUsers);
-
 document.querySelector('#cancel-rights-button').addEventListener('click', () => rightsDialog.close());
 document.querySelector('#user-search').addEventListener('input', renderUsers);
 document.querySelector('#customer-search').addEventListener('input', () => {
@@ -270,22 +202,13 @@ document.querySelector('#users-table-body').addEventListener('click', async (eve
     button.disabled = true;
     clearMessage(usersMessage);
     try {
-      await apiRequest(`/api/admin/users/${encodeURIComponent(user.id)}/approve`, {
+      const result = await apiRequest(`/api/admin/users/${encodeURIComponent(user.id)}/approve`, {
         method: 'PATCH',
         accessToken: readSession()?.accessToken,
         body: {}
       });
-      if (isDemoSession()) {
-        updateDemoUser(user.id, { status: 'active' });
-      } else {
-        await apiRequest(`/api/admin/users/${encodeURIComponent(user.id)}/approve`, {
-          method: 'PATCH',
-          accessToken: readSession()?.accessToken,
-          body: {}
-        });
-      }
       await loadUsers();
-      showMessage(usersMessage, 'success', `${user.fullName || user.email} was approved.`);
+      showMessage(usersMessage, result.emailNotificationSent ? 'success' : 'error', result.message);
     } catch (error) {
       showMessage(usersMessage, 'error', error.message);
       button.disabled = false;
@@ -307,15 +230,6 @@ document.querySelector('#users-table-body').addEventListener('click', async (eve
       accessToken: readSession()?.accessToken,
       body: { blocked: shouldBlock }
     });
-    if (isDemoSession()) {
-      updateDemoUser(user.id, { status: shouldBlock ? 'blocked' : 'active' });
-    } else {
-      await apiRequest(`/api/admin/users/${encodeURIComponent(user.id)}/block`, {
-        method: 'PATCH',
-        accessToken: readSession()?.accessToken,
-        body: { blocked: shouldBlock }
-      });
-    }
     await loadUsers();
     showMessage(usersMessage, 'success', `User ${shouldBlock ? 'blocked' : 'unblocked'} successfully.`);
   } catch (error) {
@@ -337,15 +251,11 @@ rightsForm.addEventListener('submit', async (event) => {
   const saveButton = document.querySelector('#save-rights-button');
   setButtonBusy(saveButton, true, 'Saving rights...');
   try {
-    if (isDemoSession()) {
-      updateDemoRights(target, permissions);
-    } else {
-      await apiRequest(`/api/admin/users/${encodeURIComponent(target.id)}/rights`, {
-        method: 'PATCH',
-        accessToken: readSession()?.accessToken,
-        body: { permissions }
-      });
-    }
+    await apiRequest(`/api/admin/users/${encodeURIComponent(target.id)}/rights`, {
+      method: 'PATCH',
+      accessToken: readSession()?.accessToken,
+      body: { permissions }
+    });
     rightsDialog.close();
     await loadUsers();
     showMessage(usersMessage, 'success', `Module rights for ${target.fullName || target.email} were saved.`);
@@ -365,18 +275,13 @@ userForm.addEventListener('submit', async (event) => {
   const userId = userForm.dataset.userId;
   const body = {
     fullName: formData.get('fullName').trim(),
-    email: formData.get('email').trim(),
-    role: formData.get('role')
-  };
-  if (!userId) {
-    body.password = formData.get('password');
     email: formData.get('email').trim()
   };
   if (!userId) {
     body.password = formData.get('password');
-    if (currentUser?.role === 'Superadmin') {
-      body.role = formData.get('role');
-    }
+  }
+  if (currentUser?.role === 'Superadmin' && userId !== currentUser?.id) {
+    body.role = formData.get('role');
   }
 
   try {
@@ -388,32 +293,6 @@ userForm.addEventListener('submit', async (event) => {
         body
       }
     );
-    if (userId && userId !== currentUser?.id && currentUser?.role === 'Superadmin' &&
-        formData.get('role') !== users.find((user) => user.id === userId)?.role) {
-      await apiRequest(`/api/admin/users/${encodeURIComponent(userId)}/role`, {
-        method: 'PATCH',
-        accessToken: readSession()?.accessToken,
-        body: { role: formData.get('role') }
-      });
-  }
-  if (currentUser?.role === 'Superadmin' && userId !== currentUser?.id) {
-    body.role = formData.get('role');
-  }
-
-  try {
-    let result;
-    if (isDemoSession()) {
-      result = saveDemoUser(userId, body);
-    } else {
-      result = await apiRequest(
-        userId ? `/api/admin/users/${encodeURIComponent(userId)}` : '/api/admin/users',
-        {
-          method: userId ? 'PATCH' : 'POST',
-          accessToken: readSession()?.accessToken,
-          body
-        }
-      );
-    }
     closeUserEditor();
     await loadUsers();
     showMessage(usersMessage, 'success', userId
@@ -429,18 +308,52 @@ userForm.addEventListener('submit', async (event) => {
 resetRequestForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   clearMessage(resetRequestMessage);
-  setButtonBusy(resetRequestButton, true, 'Sending reset link...');
+  setButtonBusy(resetRequestButton, true, 'Sending OTP...');
 
   try {
     const result = await apiRequest('/api/auth/password-reset/request', {
       method: 'POST',
       body: { email: resetRequestForm.elements.email.value.trim() }
     });
-    showMessage(resetRequestMessage, 'success', result.message);
+    pendingResetEmail = resetRequestForm.elements.email.value.trim();
+    resetRequestForm.hidden = true;
+    resetPasswordForm.hidden = false;
+    resetPasswordForm.elements.otp.focus();
+    startOtpCooldown(result.resendAfterSeconds || 60);
+    showMessage(resetPasswordMessage, 'success', result.message);
   } catch (error) {
     showMessage(resetRequestMessage, 'error', error.message);
   } finally {
-    setButtonBusy(resetRequestButton, false, 'Send reset link');
+    setButtonBusy(resetRequestButton, false, 'Send OTP Code');
+  }
+});
+
+resendOtpButton.addEventListener('click', async () => {
+  if (!pendingResetEmail) {
+    showResetPanel();
+    resetRequestForm.hidden = false;
+    resetPasswordForm.hidden = true;
+    return;
+  }
+
+  resendOtpButton.disabled = true;
+  clearMessage(resetPasswordMessage);
+  try {
+    const result = await apiRequest('/api/auth/password-reset/request', {
+      method: 'POST',
+      body: { email: pendingResetEmail }
+    });
+    resetPasswordForm.elements.otp.value = '';
+    showMessage(resetPasswordMessage, 'success', result.message);
+    startOtpCooldown(result.resendAfterSeconds || 60);
+  } catch (error) {
+    showMessage(resetPasswordMessage, 'error', error.message);
+    if (error.status === 429) {
+      startOtpCooldown(error.retryAfterSeconds || 60);
+    } else {
+      resendOtpButton.disabled = false;
+      resendOtpButton.textContent = 'Resend OTP';
+    }
   }
 });
 
@@ -456,21 +369,24 @@ resetPasswordForm.addEventListener('submit', async (event) => {
     return;
   }
 
-  if (!recoveryTokens) {
-    showMessage(resetPasswordMessage, 'error', 'The reset link is invalid or expired. Request a new reset link.');
+  if (!pendingResetEmail) {
+    showMessage(resetPasswordMessage, 'error', 'Request a password reset code first.');
     return;
   }
 
   setButtonBusy(resetPasswordButton, true, 'Updating password...');
   try {
-    const result = await apiRequest('/api/auth/password-reset/confirm', {
+    const result = await apiRequest('/api/auth/password-reset/verify', {
       method: 'POST',
       body: {
-        ...recoveryTokens,
-        password
+        email: pendingResetEmail,
+        otp: resetPasswordForm.elements.otp.value.trim(),
+        password,
+        confirmPassword
       }
     });
-    recoveryTokens = null;
+    clearOtpCooldown();
+    pendingResetEmail = '';
     resetPasswordForm.reset();
     showLoginPanel();
     resetRequestForm.reset();
@@ -478,7 +394,7 @@ resetPasswordForm.addEventListener('submit', async (event) => {
   } catch (error) {
     showMessage(resetPasswordMessage, 'error', error.message);
   } finally {
-    setButtonBusy(resetPasswordButton, false, 'Update password');
+    setButtonBusy(resetPasswordButton, false, 'Verify & Update Password');
   }
 });
 
@@ -491,71 +407,11 @@ registerForm.addEventListener('submit', async (event) => {
   const confirmPassword = formData.get('confirmPassword');
 
   if (password !== confirmPassword) {
-    showMessage('error', 'Your passwords do not match.');
     showMessage(registerMessage, 'error', 'Your passwords do not match.');
     document.querySelector('#confirm-password').focus();
     return;
   }
 
-  submitButton.disabled = true;
-  submitButton.querySelector('span').textContent = 'Creating account...';
-
-  try {
-    const response = await fetch(`${apiBaseUrl}/api/register`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ fullName, email, password })
-    });
-    const contentType = response.headers.get('content-type') || '';
-    const responseBody = await response.text();
-    let result = null;
-
-    if (contentType.includes('application/json') && responseBody) {
-      try {
-        result = JSON.parse(responseBody);
-      } catch {
-        throw new Error(`The server returned an invalid response (HTTP ${response.status}).`);
-      }
-    }
-
-    if (!response.ok) {
-      const message = result?.message ||
-        `Registration failed (HTTP ${response.status}). Check the backend terminal for details.`;
-      throw new Error(message);
-    }
-
-    if (!result) {
-      throw new Error(`The server returned an unexpected response (HTTP ${response.status}).`);
-    }
-
-    form.reset();
-    document.querySelectorAll('[data-password-toggle]').forEach((button) => {
-      button.textContent = 'Show';
-      button.setAttribute('aria-pressed', 'false');
-    });
-    showMessage(
-      'success',
-      result.message || 'Your account request was received. It is now pending approval.'
-    );
-  } catch (error) {
-    showMessage('error', error.message || 'Unable to reach the server. Please try again.');
-  } finally {
-    submitButton.disabled = false;
-    submitButton.querySelector('span').textContent = 'Create account';
-  }
-});
-
-function showMessage(type, message) {
-  formMessage.textContent = message;
-  formMessage.className = `form-message ${type}`;
-  formMessage.hidden = false;
-}
-
-function hideMessage() {
-  formMessage.hidden = true;
-  formMessage.textContent = '';
-  formMessage.className = 'form-message';
-}
   setButtonBusy(registerButton, true, 'Creating account...');
 
   try {
@@ -570,7 +426,11 @@ function hideMessage() {
 
     registerForm.reset();
     resetPasswordToggles(registerForm);
-    showMessage(registerMessage, 'success', result.message);
+    showMessage(
+      registerMessage,
+      'success',
+      result.message
+    );
   } catch (error) {
     showMessage(registerMessage, 'error', error.message);
   } finally {
@@ -583,10 +443,6 @@ logoutButton.addEventListener('click', async () => {
   logoutButton.disabled = true;
   logoutButton.textContent = 'Logging out...';
   clearMessage(sessionMessage);
-
-  try {
-    if (session?.accessToken && session?.refreshToken) {
-      await apiRequest('/api/auth/logout', {
   clearSession();
   showAuthForms();
 
@@ -597,20 +453,6 @@ logoutButton.addEventListener('click', async () => {
         accessToken: session.accessToken,
         body: { refreshToken: session.refreshToken }
       });
-    }
-    showAuthForms();
-  } catch (error) {
-    showAuthForms();
-    showMessage(loginMessage, 'error', error.message);
-  } finally {
-    clearSession();
-    clearSession();
-    showAuthForms();
-  } catch (error) {
-    if (error.status === 401 || error.status === 403) {
-      endSession(error.message);
-    } else {
-      showMessage(sessionMessage, 'error', error.message);
     }
     showMessage(loginMessage, 'success', 'You have been logged out.');
   } catch (error) {
@@ -628,22 +470,6 @@ logoutButton.addEventListener('click', async () => {
 });
 
 async function restoreSession() {
-  try {
-    const demoRole = sessionStorage.getItem(demoRoleKey);
-    if (demoRole) {
-      const demoUser = getDemoSessionUser(demoRole);
-      if (demoUser) {
-        showSignedIn(demoUser);
-        return;
-      }
-      sessionStorage.removeItem(demoRoleKey);
-    }
-  } catch (error) {
-    showAuthForms();
-    showMessage(loginMessage, 'error', error.message);
-    return;
-  }
-
   const session = readSession();
   if (!session?.accessToken) {
     clearSession();
@@ -656,34 +482,6 @@ async function restoreSession() {
     });
     showSignedIn(result.user);
   } catch (error) {
-    if (error.status !== 401 || !session.refreshToken) {
-      clearSession();
-      if (error.status !== 401 && error.status !== 403) {
-        saveSession(session);
-      }
-      showAuthForms();
-      showMessage(loginMessage, 'error', error.message);
-      return;
-    }
-
-    try {
-      const refreshed = await apiRequest('/api/auth/refresh', {
-        method: 'POST',
-        body: { refreshToken: session.refreshToken }
-      });
-      saveSession(refreshed.session);
-      showSignedIn(refreshed.user);
-    } catch (refreshError) {
-      if (refreshError.status === 401 || refreshError.status === 403) {
-        clearSession();
-      }
-      showAuthForms();
-      showMessage(loginMessage, 'error', refreshError.message);
-    }
-  }
-}
-
-async function apiRequest(path, { method = 'GET', body, accessToken } = {}) {
     if (error.status === 401 && session.refreshToken) {
       try {
         const refreshed = await refreshStoredSession();
@@ -712,43 +510,6 @@ async function apiRequest(path, { method = 'GET', body, accessToken } = {}) {
       showMessage(loginMessage, 'error', error.message);
     }
   }
-}
-
-let recoveryTokens = null;
-
-function handleRecoveryLink() {
-  const hash = new URLSearchParams(window.location.hash.slice(1));
-  const recoveryError = hash.get('error_description') || hash.get('error');
-  const type = hash.get('type');
-  const accessToken = hash.get('access_token');
-  const refreshToken = hash.get('refresh_token');
-
-  if (recoveryError) {
-    showResetPanel();
-    resetRequestForm.hidden = false;
-    resetPasswordForm.hidden = true;
-    showMessage(resetRequestMessage, 'error', 'The reset link is invalid or expired. Request a new reset link.');
-    history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
-    return;
-  }
-
-  if (type !== 'recovery') {
-    return;
-  }
-
-  if (!accessToken || !refreshToken) {
-    showResetPanel();
-    showMessage(resetRequestMessage, 'error', 'The reset link is incomplete. Request a new reset link.');
-    return;
-  }
-
-  recoveryTokens = { accessToken, refreshToken };
-  showResetPanel();
-  resetRequestForm.hidden = true;
-  resetPasswordForm.hidden = false;
-  clearMessage(resetPasswordMessage);
-  history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
-  document.querySelector('#new-password').focus();
 }
 
 async function apiRequest(path, options = {}) {
@@ -823,7 +584,6 @@ async function sendApiRequest(path, { method = 'GET', body, accessToken } = {}) 
       body: body === undefined ? undefined : JSON.stringify(body)
     });
   } catch {
-    throw new Error('Cannot reach the server. Make sure the backend is running, then try again.');
     if (isLocalPreview) {
       throw new Error(`Cannot reach the backend at ${apiBaseUrl}. Start it from the Backend folder with "npm start", then open http://localhost:3000.`);
     }
@@ -856,9 +616,6 @@ async function sendApiRequest(path, { method = 'GET', body, accessToken } = {}) 
 
 function showSignedIn(user) {
   authGrid.hidden = true;
-  sessionPanel.hidden = false;
-  document.querySelector('#session-title').textContent = `Welcome, ${user.fullName || user.email || 'member'}`;
-  document.querySelector('#session-email').textContent = user.email || '';
   appPanel.hidden = false;
   document.querySelector('.page-shell').classList.add('signed-in');
   currentUser = user;
@@ -867,37 +624,24 @@ function showSignedIn(user) {
   document.querySelector('#settings-name').textContent = user.fullName || 'Account';
   document.querySelector('#settings-email').textContent = user.email || '';
   document.querySelector('#settings-role').textContent = user.role || 'User';
-  const isAdministrator = user.role === 'Admin';
-  document.querySelector('#users-nav-button').hidden = !isAdministrator;
-  document.querySelector('#open-users-button').hidden = !isAdministrator;
-  const isAdministrator = ['Admin', 'Superadmin'].includes(user.role);
-  document.querySelector('#users-nav-button').hidden = !isAdministrator;
-  document.querySelector('#open-users-button').hidden = !isAdministrator;
   document.querySelector('#sidebar-name').textContent = user.fullName || user.email || 'member';
   document.querySelector('#sidebar-role').textContent = user.role || 'User';
-  document.querySelector('#demo-banner').hidden = !user.isDemo;
   const isAdministrator = ['Admin', 'Superadmin'].includes(user.role);
   document.querySelector('#users-nav-button').hidden = !isAdministrator;
   document.querySelectorAll('.module-nav').forEach((button) => {
     button.hidden = !hasModuleRight(user, button.dataset.appView, 'view');
   });
   renderModuleTiles(user);
-  setAppView('dashboard');
+  showAppView('dashboard');
   clearMessage(sessionMessage);
 }
 
 function showAuthForms() {
-  sessionPanel.hidden = true;
-  authGrid.hidden = false;
-}
-
-function saveSession(session) {
   appPanel.hidden = true;
   authGrid.hidden = false;
   document.querySelector('.page-shell').classList.remove('signed-in');
   currentUser = null;
   users = [];
-  document.querySelector('#demo-banner').hidden = true;
   clearTimeout(customerSearchTimer);
   customers = [];
   customerPage = 1;
@@ -914,18 +658,6 @@ function endSession(message) {
 }
 
 async function setAppView(viewName) {
-  if (isDemoSession()) {
-    if (!canOpenDemoModule(viewName)) {
-      showMessage(sessionMessage, 'error', 'You do not have permission to open this module in demo mode.');
-      return;
-    }
-    showAppView(viewName);
-    if (viewName === 'users') {
-      await loadUsers();
-    }
-    return;
-  }
-
   const session = readSession();
   if (!session?.accessToken) {
     endSession('Your session expired. Please sign in again.');
@@ -960,16 +692,6 @@ function showAppView(viewName) {
   });
   clearMessage(sessionMessage);
 
-  if (viewName === 'users') {
-    loadUsers();
-  }
-}
-
-function canOpenDemoModule(viewName) {
-  return viewName === 'dashboard' ||
-    viewName === 'settings' ||
-    (moduleDefinitions.some((module) => module.id === viewName) && hasModuleRight(currentUser, viewName, 'view')) ||
-    (viewName === 'users' && ['Admin', 'Superadmin'].includes(currentUser.role));
 }
 
 function renderModuleTiles(user) {
@@ -1002,11 +724,6 @@ async function loadUsers() {
   clearMessage(usersMessage);
   document.querySelector('#user-count').textContent = 'Loading...';
   try {
-    if (isDemoSession()) {
-      users = readDemoUsers();
-      renderUsers();
-      return;
-    }
     const result = await apiRequest('/api/admin/users', {
       accessToken: readSession()?.accessToken
     });
@@ -1094,7 +811,6 @@ function renderUsers() {
 
     const statusCell = document.createElement('td');
     const status = document.createElement('span');
-    status.className = `user-status${user.status === 'blocked' ? ' blocked' : ''}`;
     status.className = `user-status ${user.status || 'pending'}`;
     status.textContent = user.status || 'pending';
     statusCell.append(status);
@@ -1103,15 +819,10 @@ function renderUsers() {
     const actions = document.createElement('td');
     const actionGroup = document.createElement('div');
     actionGroup.className = 'row-actions';
-    actionGroup.append(
-      createUserAction('Edit', 'edit', user),
-      createUserAction(user.status === 'blocked' ? 'Unblock' : 'Block', 'block', user, user.id === currentUser?.id)
     if (user.status === 'pending' && currentUser?.role === 'Superadmin') {
       actionGroup.append(createUserAction('Approve', 'approve', user));
     }
     actionGroup.append(
-      createUserAction('Edit', 'edit', user),
-      createUserAction(user.status === 'blocked' ? 'Unblock' : 'Block', 'block', user, user.id === currentUser?.id)
       ...(canManageUser(user) ? [createUserAction('Edit', 'edit', user)] : []),
       ...(canAssignRights(user) ? [createUserAction('Rights', 'rights', user)] : []),
       ...(canBlockUser(user)
@@ -1152,13 +863,6 @@ function createEmptyPermissions() {
   return Object.fromEntries(moduleDefinitions.map(({ id }) => [
     id,
     Object.fromEntries(permissionActions.map((action) => [action, false]))
-  ]));
-}
-
-function createAllPermissions() {
-  return Object.fromEntries(moduleDefinitions.map(({ id }) => [
-    id,
-    Object.fromEntries(permissionActions.map((action) => [action, true]))
   ]));
 }
 
@@ -1268,125 +972,6 @@ function openRightsDialog(user) {
   rightsDialog.showModal();
 }
 
-function updateDemoRights(user, permissions) {
-  const before = normalizePermissions(user.permissions);
-  const stored = localStorage.getItem(demoAuditKey);
-  const auditLog = stored ? JSON.parse(stored) : [];
-  if (!Array.isArray(auditLog)) {
-    throw new Error('Demo audit data has an invalid format. Reset demo data and try again.');
-  }
-  updateDemoUser(user.id, { permissions });
-  auditLog.push({
-    actor: currentUser.email,
-    target: user.email,
-    event: 'module_rights_changed',
-    before,
-    after: permissions,
-    timestamp: new Date().toISOString()
-  });
-  localStorage.setItem(demoAuditKey, JSON.stringify(auditLog));
-}
-
-function isDemoSession() {
-  return currentUser?.isDemo === true && sessionStorage.getItem(demoRoleKey) === currentUser.role;
-}
-
-function getDemoSessionUser(role) {
-  const template = demoUserTemplates.find((user) => user.role === role);
-  if (!template) {
-    return null;
-  }
-  const current = readDemoUsers().find((user) => user.id === template.id);
-  return { ...current, isDemo: true };
-}
-
-function readDemoUsers() {
-  const stored = localStorage.getItem(demoUsersKey);
-  if (!stored) {
-    return resetDemoUsers();
-  }
-
-  try {
-    const parsed = JSON.parse(stored);
-    if (!Array.isArray(parsed) || parsed.some((user) =>
-      !user || typeof user.id !== 'string' || typeof user.email !== 'string' ||
-      !['Superadmin', 'Admin', 'User'].includes(user.role) ||
-      !['active', 'pending', 'blocked'].includes(user.status) ||
-      !user.permissions || typeof user.permissions !== 'object'
-    )) {
-      throw new Error('Demo data has an invalid format.');
-    }
-    parsed.forEach((user) => {
-      user.permissions = normalizePermissions(user.permissions);
-    });
-    return parsed;
-  } catch (error) {
-    localStorage.removeItem(demoUsersKey);
-    throw new Error(`Could not load demo data: ${error.message}`);
-  }
-}
-
-function resetDemoUsers() {
-  const usersCopy = demoUserTemplates.map((user) => ({
-    ...user,
-    permissions: normalizePermissions(user.permissions)
-  }));
-  localStorage.removeItem(demoAuditKey);
-  localStorage.setItem(demoUsersKey, JSON.stringify(usersCopy));
-  return usersCopy;
-}
-
-function updateDemoUser(userId, changes) {
-  const demoUsers = readDemoUsers();
-  const index = demoUsers.findIndex((user) => user.id === userId);
-  if (index < 0) {
-    throw new Error('That demo account no longer exists. Reset demo data and try again.');
-  }
-  demoUsers[index] = { ...demoUsers[index], ...changes };
-  localStorage.setItem(demoUsersKey, JSON.stringify(demoUsers));
-}
-
-function saveDemoUser(userId, body) {
-  const demoUsers = readDemoUsers();
-  if (userId) {
-    const existing = demoUsers.find((user) => user.id === userId);
-    if (!existing) {
-      throw new Error('That demo account no longer exists. Reset demo data and try again.');
-    }
-    if (existing.role === 'Superadmin') {
-      throw new Error('Superadmin demo accounts cannot be changed.');
-    }
-    if (currentUser.role === 'Admin' && existing.role !== 'User') {
-      throw new Error('Admins can only change User demo accounts.');
-    }
-    const updatedUser = {
-      ...existing,
-      fullName: body.fullName,
-      email: body.email
-    };
-    if (currentUser.role === 'Superadmin' && body.role !== undefined) {
-      updatedUser.role = body.role;
-    }
-    const index = demoUsers.findIndex((user) => user.id === userId);
-    demoUsers[index] = updatedUser;
-    localStorage.setItem(demoUsersKey, JSON.stringify(demoUsers));
-    return { success: true, user: updatedUser };
-  }
-
-  const role = currentUser.role === 'Superadmin' ? body.role || 'User' : 'User';
-  const newUser = {
-    id: `demo-user-${crypto.randomUUID()}`,
-    fullName: body.fullName,
-    email: body.email,
-    role,
-    permissions: createEmptyPermissions(),
-    status: 'active'
-  };
-  demoUsers.push(newUser);
-  localStorage.setItem(demoUsersKey, JSON.stringify(demoUsers));
-  return { success: true, user: newUser };
-}
-
 function appendTextCell(row, value) {
   const cell = document.createElement('td');
   cell.textContent = value;
@@ -1416,23 +1001,13 @@ function openUserEditor(user = null) {
   document.querySelector('#user-form-label').textContent = isEditing ? 'UPDATE ACCOUNT' : 'NEW ACCOUNT';
   document.querySelector('#user-full-name').value = user?.fullName || '';
   document.querySelector('#user-email').value = user?.email || '';
-  document.querySelector('#user-role').value = user?.role || 'User';
-  document.querySelector('#user-password-field').hidden = isEditing;
-  document.querySelector('#user-password').required = !isEditing;
-  document.querySelector('#user-form-note').textContent = isEditing
-    ? 'Changing someone’s role can grant or remove administrator access.'
-    : 'Share the temporary password securely. Admin access should only be given to trusted staff.';
   document.querySelector('#user-role').value = user?.role === 'Admin' ? 'Admin' : 'User';
-  document.querySelector('#user-role').disabled = user?.id === currentUser?.id;
-  document.querySelector('#user-role-field').hidden = currentUser?.role !== 'Superadmin';
   const canChangeRole = currentUser?.role === 'Superadmin' && user?.id !== currentUser?.id;
   document.querySelector('#user-role-field').hidden = !canChangeRole;
   document.querySelector('#user-password-field').hidden = isEditing;
   document.querySelector('#user-password').required = !isEditing;
   document.querySelector('#user-form-note').textContent = isEditing
     ? user?.id === currentUser?.id
-      ? 'Superadmin access is protected and cannot be changed here.'
-      : 'Only a Superadmin can designate or remove administrator access.'
       ? 'Your own administrator role cannot be changed here.'
       : currentUser?.role === 'Admin'
         ? 'Admins can edit User accounts. Use Rights to manage their module access.'
@@ -1456,11 +1031,42 @@ function closeUserEditor() {
 
 function showResetPanel() {
   resetCard.hidden = false;
+  authGrid.classList.remove('single-mode');
   authGrid.classList.add('reset-mode');
 }
 
+function startOtpCooldown(seconds) {
+  clearOtpCooldown();
+  let remaining = Math.max(1, Number(seconds) || 60);
+  resendOtpButton.disabled = true;
+
+  const updateCountdown = () => {
+    resendOtpButton.textContent = `Resend OTP (${remaining}s)`;
+    if (remaining <= 0) {
+      clearOtpCooldown();
+      return;
+    }
+    remaining -= 1;
+  };
+
+  updateCountdown();
+  otpResendTimer = setInterval(updateCountdown, 1000);
+}
+
+function clearOtpCooldown() {
+  if (otpResendTimer) clearInterval(otpResendTimer);
+  otpResendTimer = null;
+  resendOtpButton.disabled = false;
+  resendOtpButton.textContent = 'Resend OTP';
+}
+
 function showLoginPanel() {
+  clearOtpCooldown();
+  pendingResetEmail = '';
   authGrid.classList.remove('reset-mode');
+  authGrid.classList.add('single-mode');
+  loginCard.hidden = false;
+  registerCard.hidden = true;
   resetCard.hidden = true;
   resetRequestForm.hidden = false;
   resetPasswordForm.hidden = true;
@@ -1469,7 +1075,6 @@ function showLoginPanel() {
 }
 
 function saveSession(session) {
-  sessionStorage.removeItem(demoRoleKey);
   sessionStorage.setItem(storageKey, JSON.stringify(session));
 }
 
@@ -1484,7 +1089,6 @@ function readSession() {
 
 function clearSession() {
   sessionStorage.removeItem(storageKey);
-  sessionStorage.removeItem(demoRoleKey);
 }
 
 function resetPasswordToggles(form) {
@@ -1515,5 +1119,4 @@ function clearMessage(element) {
   element.hidden = true;
 }
 
-handleRecoveryLink();
 restoreSession();
