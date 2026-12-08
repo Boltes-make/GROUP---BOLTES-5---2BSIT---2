@@ -294,3 +294,10 @@ GRANT EXECUTE ON FUNCTION
     public.report_top_products(DATE, DATE, INTEGER),
     public.report_top_sales(DATE, DATE, INTEGER)
 TO service_role;
+
+GRANT SELECT (custno, custname, is_deleted)
+    ON TABLE public.customer TO service_role;
+GRANT SELECT (prodcode, description, is_deleted)
+    ON TABLE public.product TO service_role;
+GRANT SELECT (empno, firstname, lastname)
+    ON TABLE public.employee TO service_role;

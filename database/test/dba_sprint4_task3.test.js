@@ -48,3 +48,9 @@ test('Task 3 limits sensitive report views and functions to service_role', () =>
   assert.match(migration, /REVOKE ALL ON FUNCTION[\s\S]*report_top_customers[\s\S]*FROM PUBLIC, anon, authenticated/i);
   assert.match(migration, /GRANT EXECUTE ON FUNCTION[\s\S]*report_top_customers[\s\S]*TO service_role/i);
 });
+
+test('Task 3 grants report functions only the source columns they read', () => {
+  assert.match(migration, /GRANT SELECT \(custno, custname, is_deleted\)\s+ON TABLE public\.customer TO service_role/i);
+  assert.match(migration, /GRANT SELECT \(prodcode, description, is_deleted\)\s+ON TABLE public\.product TO service_role/i);
+  assert.match(migration, /GRANT SELECT \(empno, firstname, lastname\)\s+ON TABLE public\.employee TO service_role/i);
+});
