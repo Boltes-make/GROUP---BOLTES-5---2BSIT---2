@@ -3,13 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Sales Entry Wireframe</title>
+  <title>Sales Entry and Line Items Wireframe</title>
   <style>
     :root {
-      color-scheme: light;
-      font-family: Inter, "Segoe UI", Arial, sans-serif;
-      color: #1e293b;
-      background: #f3f6fb;
+      font-family: "Segoe UI", Arial, sans-serif;
+      color: #252525;
+      background: #f4f4f2;
+      font-synthesis: none;
+      text-rendering: optimizeLegibility;
     }
 
     * {
@@ -19,43 +20,39 @@
     body {
       margin: 0;
       min-width: 320px;
-      background: #f3f6fb;
+      min-height: 100vh;
+      background: #f4f4f2;
       font-size: 14px;
+      line-height: 1.5;
     }
 
     button,
     input,
-    select,
-    textarea {
+    select {
       font: inherit;
     }
 
-    :root,
-    body {
-      color: #333;
-      background: #fff;
-    }
-
     .topbar {
-      height: 64px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 0 6%;
-      color: #fff;
-      background: #172554;
+      min-height: 60px;
+      padding: 0 max(4%, calc((100% - 1120px) / 2));
+      border-bottom: 1px solid #d5d5d1;
+      background: #fff;
     }
 
     .brand {
-      font-size: 17px;
-      font-weight: 700;
+      font-size: 15px;
+      font-weight: 750;
+      letter-spacing: 0.07em;
     }
 
     .topbar-right {
       display: flex;
       align-items: center;
-      gap: 20px;
-      color: #dbeafe;
+      gap: 22px;
+      color: #555;
       font-size: 13px;
     }
 
@@ -65,20 +62,21 @@
       display: grid;
       place-items: center;
       border-radius: 50%;
-      color: #172554;
-      background: #bfdbfe;
+      border: 1px solid #c9c9c5;
+      color: #333;
+      background: #ededeb;
       font-weight: 700;
     }
 
     main {
-      width: min(1120px, 92%);
-      margin: 30px auto 48px;
+      width: min(1080px, 92%);
+      margin: 32px auto 48px;
     }
 
     .breadcrumb {
-      margin-bottom: 18px;
-      color: #64748b;
-      font-size: 13px;
+      margin-bottom: 12px;
+      color: #70706c;
+      font-size: 12px;
     }
 
     .page-heading {
@@ -86,75 +84,97 @@
       justify-content: space-between;
       align-items: flex-start;
       gap: 16px;
-      margin-bottom: 22px;
+      margin-bottom: 24px;
     }
 
     h1 {
-      margin: 0 0 5px;
-      color: #0f172a;
-      font-size: 27px;
-      letter-spacing: -0.5px;
+      margin: 0 0 4px;
+      color: #20201e;
+      font-size: clamp(24px, 3vw, 30px);
+      letter-spacing: -0.04em;
+      line-height: 1.2;
     }
 
     .subtitle {
       margin: 0;
-      color: #64748b;
-    }
-
-    .heading-actions {
-      display: flex;
-      gap: 10px;
+      color: #70706c;
     }
 
     .button {
-      min-height: 39px;
-      padding: 0 15px;
-      border: 1px solid #cbd5e1;
-      border-radius: 7px;
-      color: #334155;
+      min-height: 40px;
+      padding: 0 16px;
+      border: 1px solid #bdbdb8;
+      border-radius: 6px;
+      color: #292927;
       background: #fff;
       font-weight: 600;
+      cursor: pointer;
+      transition: background-color 120ms ease, border-color 120ms ease;
+    }
+
+    .button:hover {
+      border-color: #555;
+      background: #f1f1ef;
+    }
+
+    .button:focus-visible,
+    .control:focus-visible,
+    .table-input:focus-visible,
+    .remove:focus-visible,
+    .add-line:focus-visible {
+      outline: 3px solid #8a8a84;
+      outline-offset: 2px;
     }
 
     .button-primary {
-      border-color: #2563eb;
+      border-color: #292927;
       color: #fff;
-      background: #2563eb;
+      background: #292927;
+    }
+
+    .button-primary:hover {
+      border-color: #444;
+      color: #fff;
+      background: #444;
     }
 
     .card {
-      margin-bottom: 18px;
+      margin-bottom: 20px;
       overflow: hidden;
-      border: 1px solid #e2e8f0;
-      border-radius: 10px;
+      border: 1px solid #d6d6d2;
+      border-radius: 9px;
       background: #fff;
-      box-shadow: 0 3px 12px rgba(15, 23, 42, 0.035);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.035);
     }
 
     .card-heading {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 17px 20px;
-      border-bottom: 1px solid #e8edf4;
+      gap: 14px;
+      padding: 16px 20px;
+      border-bottom: 1px solid #e7e7e3;
     }
 
     h2 {
       margin: 0;
-      color: #0f172a;
-      font-size: 16px;
+      color: #242422;
+      font-size: 15px;
+      font-weight: 700;
     }
 
     .step {
       display: inline-grid;
-      width: 24px;
-      height: 24px;
-      margin-right: 8px;
+      width: 26px;
+      height: 26px;
+      margin-right: 9px;
       place-items: center;
       border-radius: 50%;
-      color: #1d4ed8;
-      background: #eff6ff;
+      border: 1px solid #d0d0cc;
+      color: #333;
+      background: #f1f1ef;
       font-size: 12px;
+      vertical-align: middle;
     }
 
     .card-body {
@@ -164,190 +184,174 @@
     .form-grid {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 18px 16px;
+      gap: 18px;
     }
 
     .field label {
       display: block;
-      margin-bottom: 7px;
-      color: #475569;
+      margin-bottom: 6px;
+      color: #454541;
       font-size: 12px;
       font-weight: 600;
     }
 
     .required {
-      color: #dc2626;
+      color: #555;
     }
 
     .control {
       width: 100%;
-      height: 40px;
-      padding: 0 11px;
-      border: 1px solid #cbd5e1;
-      border-radius: 6px;
-      outline: none;
-      color: #334155;
+      min-height: 42px;
+      padding: 0 12px;
+      border: 1px solid #c9c9c4;
+      border-radius: 5px;
+      color: #30302d;
       background: #fff;
     }
 
     .control::placeholder {
-      color: #94a3b8;
+      color: #858580;
     }
 
     .control:disabled {
-      background: #f8fafc;
+      color: #666;
+      background: #f2f2f0;
     }
 
     .item-tools {
       display: flex;
       justify-content: space-between;
+      align-items: center;
       gap: 12px;
       margin-bottom: 16px;
     }
 
     .search {
-      max-width: 360px;
+      max-width: 390px;
     }
 
     .table-wrap {
       overflow-x: auto;
+      border: 1px solid #deded9;
+      border-radius: 6px;
     }
 
     table {
       width: 100%;
+      min-width: 700px;
       border-collapse: collapse;
       text-align: left;
       white-space: nowrap;
     }
 
     th {
-      padding: 12px 10px;
-      color: #64748b;
-      background: #f8fafc;
+      padding: 12px;
+      color: #555550;
+      background: #f2f2f0;
       font-size: 11px;
       letter-spacing: 0.04em;
       text-transform: uppercase;
     }
 
     td {
-      padding: 10px;
-      border-top: 1px solid #edf1f6;
+      padding: 11px 12px;
+      border-top: 1px solid #e7e7e3;
+      vertical-align: middle;
+    }
+
+    tbody tr:hover {
+      background: #fafaf8;
     }
 
     .item-name {
-      color: #1e293b;
+      color: #292927;
       font-weight: 600;
     }
 
     .item-code {
-      margin-top: 3px;
-      color: #94a3b8;
+      margin-top: 2px;
+      color: #777772;
       font-size: 11px;
     }
 
     .table-input {
-      width: 76px;
-      height: 34px;
-      padding: 0 8px;
-      border: 1px solid #d5deea;
-      border-radius: 5px;
-      color: #334155;
+      width: 88px;
+      height: 36px;
+      padding: 0 9px;
+      border: 1px solid #c9c9c4;
+      border-radius: 4px;
+      color: #30302d;
       background: #fff;
     }
 
     .amount {
       font-weight: 600;
+      text-align: right;
     }
 
     .remove {
-      border: 0;
-      color: #94a3b8;
+      width: 34px;
+      height: 34px;
+      border: 1px solid transparent;
+      border-radius: 4px;
+      color: #555;
       background: transparent;
-      font-size: 18px;
+      font-size: 20px;
+      line-height: 1;
+      cursor: pointer;
+    }
+
+    .remove:hover {
+      border-color: #d0d0cc;
+      background: #f0f0ee;
     }
 
     .add-line {
       margin-top: 14px;
-      padding: 0;
-      border: 0;
-      color: #2563eb;
+      padding: 8px 11px;
+      border: 1px dashed #aaa;
+      border-radius: 5px;
+      color: #333;
       background: transparent;
       font-weight: 600;
+      cursor: pointer;
     }
 
-    .summary-layout {
-      display: grid;
-      grid-template-columns: 1fr 330px;
-      gap: 28px;
-    }
-
-    textarea.control {
-      height: 92px;
-      padding: 10px 11px;
-      resize: vertical;
-    }
-
-    .totals {
-      padding: 14px 16px;
-      border: 1px solid #e2e8f0;
-      border-radius: 8px;
-      background: #f8fafc;
-    }
-
-    .total-row {
-      display: flex;
-      justify-content: space-between;
-      padding: 7px 0;
-      color: #475569;
-    }
-
-    .grand-total {
-      margin-top: 6px;
-      padding-top: 13px;
-      border-top: 1px solid #dbe3ee;
-      color: #0f172a;
-      font-size: 16px;
-      font-weight: 700;
+    .add-line:hover {
+      background: #f4f4f2;
     }
 
     .bottom-actions {
       display: flex;
       justify-content: flex-end;
+      flex-wrap: wrap;
       gap: 10px;
-      margin-top: 22px;
+      margin-top: 24px;
     }
 
     @media (max-width: 760px) {
       .form-grid {
         grid-template-columns: repeat(2, minmax(0, 1fr));
       }
-
-      .summary-layout {
-        grid-template-columns: 1fr;
-      }
     }
 
     @media (max-width: 520px) {
       .topbar {
-        padding: 0 4%;
+        padding: 0 5%;
       }
 
       main {
-        width: 92%;
-        margin-top: 22px;
+        width: 90%;
+        margin-top: 24px;
       }
 
-      .topbar-right span {
+      .topbar-right span:nth-child(2) {
         display: none;
       }
 
-      .page-heading {
-        flex-direction: column;
-      }
-
-      .heading-actions,
-      .heading-actions .button {
-        width: 100%;
+      .card-heading {
+        align-items: flex-start;
+        padding: 15px 16px;
       }
 
       .form-grid {
@@ -360,94 +364,16 @@
 
       .item-tools {
         flex-direction: column;
+        align-items: stretch;
       }
 
       .search {
         max-width: none;
       }
-    }
 
-    .topbar {
-      color: #222;
-      background: #f5f5f5;
-      border-bottom: 1px solid #888;
-    }
-
-    .topbar-right {
-      color: #444;
-    }
-
-    .avatar,
-    .step {
-      border: 1px solid #888;
-      border-radius: 0;
-      color: #333;
-      background: #e8e8e8;
-    }
-
-    .card {
-      border-color: #888;
-      border-radius: 0;
-      box-shadow: none;
-    }
-
-    .card-heading,
-    th {
-      background: #eee;
-      border-color: #999;
-    }
-
-    h1,
-    h2,
-    .item-name,
-    .grand-total {
-      color: #222;
-    }
-
-    .subtitle,
-    .breadcrumb,
-    .field label,
-    th,
-    .total-row,
-    .required,
-    .item-code {
-      color: #555;
-    }
-
-    .button,
-    .control,
-    .table-input,
-    .remove {
-      border-color: #888;
-      border-radius: 0;
-      color: #333;
-      background: #fff;
-    }
-
-    .button-primary {
-      border-color: #666;
-      color: #222;
-      background: #ddd;
-    }
-
-    td {
-      border-color: #bbb;
-    }
-
-    .totals {
-      border-color: #888;
-      border-radius: 0;
-      background: #f5f5f5;
-    }
-
-    .grand-total {
-      border-color: #999;
-    }
-
-    .add-line {
-      padding: 8px 10px;
-      border: 1px dashed #888;
-      color: #333;
+      .bottom-actions .button {
+        flex: 1 1 auto;
+      }
     }
   </style>
 </head>
@@ -468,10 +394,6 @@
         <h1>New Sale</h1>
         <p class="subtitle">Create a sales transaction and add line items.</p>
       </div>
-      <div class="heading-actions">
-        <button class="button" type="button">Save draft</button>
-        <button class="button button-primary" type="button">Complete sale</button>
-      </div>
     </div>
 
     <section class="card">
@@ -487,19 +409,19 @@
           </div>
           <div class="field">
             <label for="sales-date">Date <span class="required">*</span></label>
-            <input class="control" id="sales-date" type="date">
+            <input class="control" id="sales-date" type="date" required>
           </div>
           <div class="field">
             <label for="customer">Customer <span class="required">*</span></label>
-            <select class="control" id="customer">
-              <option>Select customer</option>
+            <select class="control" id="customer" required>
+              <option value="" selected disabled>Select customer</option>
               <option>Walk-in customer</option>
             </select>
           </div>
           <div class="field">
             <label for="payment">Payment method</label>
             <select class="control" id="payment">
-              <option>Select payment method</option>
+              <option value="" selected disabled>Select payment method</option>
               <option>Cash</option>
               <option>Card</option>
               <option>Bank transfer</option>
@@ -523,12 +445,12 @@
           <table>
             <thead>
               <tr>
-                <th>Product</th>
-                <th>Unit price</th>
-                <th>Quantity</th>
-                <th>Discount</th>
-                <th>Amount</th>
-                <th></th>
+                <th scope="col">Product</th>
+                <th scope="col">Unit price</th>
+                <th scope="col">Quantity</th>
+                <th scope="col">Discount</th>
+                <th scope="col">Amount</th>
+                <th scope="col" aria-label="Actions"></th>
               </tr>
             </thead>
             <tbody>
@@ -538,7 +460,7 @@
                 <td><input class="table-input" type="number" value="1" min="1" aria-label="Quantity"></td>
                 <td><input class="table-input" value="₱ 0.00" aria-label="Discount"></td>
                 <td class="amount">₱ 0.00</td>
-                <td><button class="remove" type="button" aria-label="Remove item">&times;</button></td>
+                <td><button class="remove" type="button" aria-label="Remove SKU-001">&times;</button></td>
               </tr>
               <tr>
                 <td><div class="item-name">Product name</div><div class="item-code">SKU-002</div></td>
@@ -546,7 +468,7 @@
                 <td><input class="table-input" type="number" value="1" min="1" aria-label="Quantity"></td>
                 <td><input class="table-input" value="₱ 0.00" aria-label="Discount"></td>
                 <td class="amount">₱ 0.00</td>
-                <td><button class="remove" type="button" aria-label="Remove item">&times;</button></td>
+                <td><button class="remove" type="button" aria-label="Remove SKU-002">&times;</button></td>
               </tr>
               <tr>
                 <td><div class="item-name">Product name</div><div class="item-code">SKU-003</div></td>
@@ -554,30 +476,12 @@
                 <td><input class="table-input" type="number" value="1" min="1" aria-label="Quantity"></td>
                 <td><input class="table-input" value="₱ 0.00" aria-label="Discount"></td>
                 <td class="amount">₱ 0.00</td>
-                <td><button class="remove" type="button" aria-label="Remove item">&times;</button></td>
+                <td><button class="remove" type="button" aria-label="Remove SKU-003">&times;</button></td>
               </tr>
             </tbody>
           </table>
         </div>
         <button class="add-line" type="button">＋ Add line item</button>
-      </div>
-    </section>
-
-    <section class="card">
-      <div class="card-heading">
-        <h2><span class="step">3</span>Summary</h2>
-      </div>
-      <div class="card-body summary-layout">
-        <div class="field">
-          <label for="notes">Notes</label>
-          <textarea class="control" id="notes" placeholder="Add a note for this sale"></textarea>
-        </div>
-        <div class="totals">
-          <div class="total-row"><span>Subtotal</span><span>₱ 0.00</span></div>
-          <div class="total-row"><span>Discount</span><span>₱ 0.00</span></div>
-          <div class="total-row"><span>Tax</span><span>₱ 0.00</span></div>
-          <div class="total-row grand-total"><span>Total</span><span>₱ 0.00</span></div>
-        </div>
       </div>
     </section>
 
