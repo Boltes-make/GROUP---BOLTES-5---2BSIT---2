@@ -1,0 +1,440 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Payment and Balance Wireframes</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 32px;
+      color: #222;
+      background: #f2f2f2;
+      font: 14px Arial, sans-serif;
+    }
+
+    main {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 24px;
+      max-width: 1440px;
+      margin: 0 auto;
+    }
+
+    .screen {
+      min-height: 760px;
+      padding: 24px;
+      background: #fff;
+      border: 1px solid #999;
+    }
+
+    .topbar,
+    .section-heading,
+    .actions,
+    .balance-summary,
+    .summary-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .topbar {
+      min-height: 44px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid #aaa;
+    }
+
+    .brand,
+    .account,
+    .placeholder,
+    input,
+    select,
+    button {
+      border: 1px solid #999;
+      background: #fff;
+    }
+
+    .brand,
+    .account,
+    .placeholder {
+      padding: 9px 12px;
+    }
+
+    .breadcrumb {
+      margin: 24px 0 12px;
+      color: #555;
+    }
+
+    h1 {
+      margin: 0 0 6px;
+      font-size: 24px;
+    }
+
+    .subtitle {
+      margin: 0 0 24px;
+      color: #666;
+    }
+
+    .panel {
+      margin-top: 18px;
+      border: 1px solid #aaa;
+    }
+
+    .section-heading {
+      min-height: 48px;
+      padding: 12px 16px;
+      border-bottom: 1px solid #aaa;
+    }
+
+    .section-heading h2 {
+      margin: 0;
+      font-size: 16px;
+    }
+
+    .panel-body {
+      padding: 16px;
+    }
+
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    label {
+      display: grid;
+      gap: 7px;
+      color: #444;
+    }
+
+    input,
+    select {
+      width: 100%;
+      min-height: 38px;
+      padding: 8px;
+      color: #333;
+    }
+
+    .full-width {
+      grid-column: 1 / -1;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    th,
+    td {
+      padding: 12px 8px;
+      border-bottom: 1px solid #ccc;
+      text-align: left;
+    }
+
+    th {
+      background: #eee;
+      font-weight: normal;
+    }
+
+    td:last-child,
+    th:last-child {
+      text-align: right;
+    }
+
+    .totals {
+      width: min(100%, 300px);
+      margin: 16px 0 0 auto;
+    }
+
+    .summary-row {
+      padding: 7px 0;
+    }
+
+    .summary-row.total {
+      margin-top: 4px;
+      padding-top: 12px;
+      border-top: 1px solid #999;
+      font-weight: bold;
+    }
+
+    .actions {
+      justify-content: flex-end;
+      margin-top: 20px;
+    }
+
+    button {
+      min-height: 38px;
+      padding: 8px 16px;
+      color: #222;
+      font: inherit;
+    }
+
+    .primary {
+      border: 2px solid #555;
+      background: #e5e5e5;
+    }
+
+    .balance-summary {
+      align-items: stretch;
+    }
+
+    .balance-box {
+      flex: 1;
+      padding: 18px;
+      border: 1px solid #aaa;
+    }
+
+    .balance-label {
+      margin-bottom: 10px;
+      color: #555;
+    }
+
+    .balance-amount {
+      font-size: 24px;
+      font-weight: bold;
+    }
+
+    .filters {
+      display: grid;
+      grid-template-columns: 1fr 1fr auto;
+      align-items: end;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .status {
+      display: inline-block;
+      padding: 5px 9px;
+      border: 1px solid #999;
+      background: #eee;
+    }
+
+    @media (max-width: 900px) {
+      body {
+        padding: 16px;
+      }
+
+      main {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (max-width: 560px) {
+      .screen {
+        min-height: auto;
+        padding: 16px;
+      }
+
+      .form-grid,
+      .filters {
+        grid-template-columns: 1fr;
+      }
+
+      .balance-summary {
+        flex-direction: column;
+      }
+
+      .table-wrap {
+        overflow-x: auto;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <section class="screen" aria-labelledby="payment-title">
+      <header class="topbar">
+        <div class="brand">SALES DESK</div>
+        <div class="account">A</div>
+      </header>
+
+      <div class="breadcrumb">Sales / Payment</div>
+      <h1 id="payment-title">Payment</h1>
+      <p class="subtitle">Review sale details and record payment.</p>
+
+      <section class="panel" aria-labelledby="payment-details-title">
+        <div class="section-heading">
+          <h2 id="payment-details-title">Payment details</h2>
+          <span>Required fields marked *</span>
+        </div>
+        <div class="panel-body form-grid">
+          <label>Sales number
+            <input type="text" value="S-2026-00128" disabled>
+          </label>
+          <label>Date *
+            <input type="text" placeholder="MM/DD/YYYY">
+          </label>
+          <label class="full-width">Customer *
+            <input type="text" placeholder="Select customer">
+          </label>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="order-summary-title">
+        <div class="section-heading">
+          <h2 id="order-summary-title">Order summary</h2>
+          <span>2 items</span>
+        </div>
+        <div class="panel-body table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Item</th>
+                <th>Qty</th>
+                <th>Unit price</th>
+                <th>Amount</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Product name</td>
+                <td>1</td>
+                <td>₱ 0.00</td>
+                <td>₱ 0.00</td>
+              </tr>
+              <tr>
+                <td>Product name</td>
+                <td>1</td>
+                <td>₱ 0.00</td>
+                <td>₱ 0.00</td>
+              </tr>
+            </tbody>
+          </table>
+          <div class="totals">
+            <div class="summary-row"><span>Subtotal</span><span>₱ 0.00</span></div>
+            <div class="summary-row"><span>Discount</span><span>₱ 0.00</span></div>
+            <div class="summary-row total"><span>Total due</span><span>₱ 0.00</span></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="payment-method-title">
+        <div class="section-heading">
+          <h2 id="payment-method-title">Payment method</h2>
+        </div>
+        <div class="panel-body form-grid">
+          <label>Method *
+            <select>
+              <option>Select payment method</option>
+              <option>Cash</option>
+              <option>Card</option>
+              <option>Bank transfer</option>
+            </select>
+          </label>
+          <label>Amount received *
+            <input type="text" placeholder="₱ 0.00">
+          </label>
+          <label class="full-width">Reference number
+            <input type="text" placeholder="Enter reference number">
+          </label>
+        </div>
+      </section>
+
+      <div class="actions">
+        <button type="button">Cancel</button>
+        <button class="primary" type="button">Confirm payment</button>
+      </div>
+    </section>
+
+    <section class="screen" aria-labelledby="balance-title">
+      <header class="topbar">
+        <div class="brand">SALES DESK</div>
+        <div class="account">A</div>
+      </header>
+
+      <div class="breadcrumb">Accounts / Customer balance</div>
+      <h1 id="balance-title">Customer Balance</h1>
+      <p class="subtitle">View outstanding balance and payment history.</p>
+
+      <section class="panel" aria-labelledby="customer-title">
+        <div class="section-heading">
+          <h2 id="customer-title">Customer</h2>
+          <button type="button">Change customer</button>
+        </div>
+        <div class="panel-body form-grid">
+          <label class="full-width">Customer name
+            <input type="text" value="Customer name" readonly>
+          </label>
+          <label>Customer ID
+            <input type="text" value="CUST-001" readonly>
+          </label>
+          <label>Contact
+            <input type="text" value="(000) 000-0000" readonly>
+          </label>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="balance-overview-title">
+        <div class="section-heading">
+          <h2 id="balance-overview-title">Balance overview</h2>
+        </div>
+        <div class="panel-body balance-summary">
+          <div class="balance-box">
+            <div class="balance-label">Outstanding balance</div>
+            <div class="balance-amount">₱ 0.00</div>
+          </div>
+          <div class="balance-box">
+            <div class="balance-label">Available credit</div>
+            <div class="balance-amount">₱ 0.00</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="history-title">
+        <div class="section-heading">
+          <h2 id="history-title">Transaction history</h2>
+          <button type="button">Record payment</button>
+        </div>
+        <div class="panel-body">
+          <div class="filters">
+            <label>From
+              <input type="text" placeholder="MM/DD/YYYY">
+            </label>
+            <label>To
+              <input type="text" placeholder="MM/DD/YYYY">
+            </label>
+            <button type="button">Apply</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Reference</th>
+                  <th>Type</th>
+                  <th>Status</th>
+                  <th>Amount</th>
+                  <th>Balance</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>MM/DD/YYYY</td>
+                  <td>INV-0001</td>
+                  <td>Sale</td>
+                  <td><span class="status">Unpaid</span></td>
+                  <td>₱ 0.00</td>
+                  <td>₱ 0.00</td>
+                </tr>
+                <tr>
+                  <td>MM/DD/YYYY</td>
+                  <td>PAY-0001</td>
+                  <td>Payment</td>
+                  <td><span class="status">Posted</span></td>
+                  <td>₱ 0.00</td>
+                  <td>₱ 0.00</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </section>
+  </main>
+</body>
+</html>
