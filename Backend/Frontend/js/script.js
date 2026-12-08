@@ -29,6 +29,7 @@ const employeeFormMessage = document.querySelector('#employee-form-message');
 const departmentViewFilter = document.querySelector('#department-view-filter');
 const jobViewFilter = document.querySelector('#job-view-filter');
 const employeeStatusFilter = document.querySelector('#employee-status-filter');
+const employeeViewFilter = document.querySelector('#employee-view-filter');
 const customerViewFilter = document.querySelector('#customer-view-filter');
 const productViewFilter = document.querySelector('#product-view-filter');
 const customerDialog = document.querySelector('#customer-dialog');
@@ -351,6 +352,10 @@ employeeStatusFilter.addEventListener('change', () => {
   employeePage = 1;
   loadEmployees();
 });
+employeeViewFilter.addEventListener('change', () => {
+  employeePage = 1;
+  loadEmployees();
+});
 document.querySelector('#employee-previous-page').addEventListener('click', () => {
   if (employeePage > 1) {
     employeePage -= 1;
@@ -364,16 +369,47 @@ document.querySelector('#employee-next-page').addEventListener('click', () => {
 document.querySelector('#add-employee-button').addEventListener('click', () => openEmployeeEditor());
 document.querySelector('#cancel-employee-button').addEventListener('click', closeEmployeeEditor);
 document.querySelector('#employees-table-body').addEventListener('click', async (event) => {
-  const button = event.target.closest('[data-employee-action="edit"]');
+  const button = event.target.closest('[data-employee-action]');
   if (!button) {
     return;
   }
 
+  const employee = employees.find((item) => item.employeeNo === button.dataset.employeeNo);
+  if (!employee) {
+    return;
+  }
+  const action = button.dataset.employeeAction;
+  if (action === 'edit') {
+    try {
+      const result = await apiRequest(`/api/employees/${encodeURIComponent(employee.employeeNo)}`, {
+        accessToken: readSession()?.accessToken
+      });
+      openEmployeeEditor(result.employee);
+    } catch (error) {
+      showMessage(employeesMessage, 'error', error.message);
+    }
+    return;
+  }
+
+  const restoring = action === 'restore';
+  if ((!restoring && action !== 'archive') ||
+      !window.confirm(`${restoring ? 'Restore' : 'Archive'} employee ${employee.employeeNo} - ${employee.fullName}?`)) {
+    return;
+  }
+
   try {
-    const result = await apiRequest(`/api/employees/${encodeURIComponent(button.dataset.employeeNo)}`, {
-      accessToken: readSession()?.accessToken
-    });
-    openEmployeeEditor(result.employee);
+    await apiRequest(
+      `/api/employees/${encodeURIComponent(employee.employeeNo)}${restoring ? '/restore' : ''}`,
+      {
+        method: restoring ? 'POST' : 'DELETE',
+        accessToken: readSession()?.accessToken
+      }
+    );
+    employeePage = 1;
+    await loadEmployees();
+    if (!employeesMessage.classList.contains('error')) {
+      showMessage(employeesMessage, 'success', restoring ? 'Employee restored.' : 'Employee archived.');
+    }
   } catch (error) {
     showMessage(employeesMessage, 'error', error.message);
   }
@@ -1195,6 +1231,7 @@ function showAuthForms() {
   employeePage = 1;
   employeeRequestId += 1;
   employeeStatusFilter.value = 'all';
+  employeeViewFilter.value = 'active';
   document.querySelector('#employees-table-body').replaceChildren();
   document.querySelector('#employee-count').textContent = '';
   closeUserEditor();
@@ -1361,7 +1398,8 @@ async function loadEmployees() {
   const params = new URLSearchParams({
     page: String(employeePage),
     search: document.querySelector('#employee-search').value.trim(),
-    status: employeeStatusFilter.value
+    status: employeeStatusFilter.value,
+    deleted: String(employeeViewFilter.value === 'deleted')
   });
 
   try {
@@ -1681,6 +1719,7 @@ function renderJobs(total) {
 
 function renderEmployees(total) {
   const tableBody = document.querySelector('#employees-table-body');
+  const showingArchived = employeeViewFilter.value === 'deleted';
   tableBody.replaceChildren();
 
   employees.forEach((employee) => {
@@ -1700,7 +1739,15 @@ function renderEmployees(total) {
     const actionsCell = document.createElement('td');
     const actionGroup = document.createElement('div');
     actionGroup.className = 'row-actions';
-    if (canManageHR('edit')) {
+    if (showingArchived && canManageHR('delete')) {
+      const restoreButton = document.createElement('button');
+      restoreButton.type = 'button';
+      restoreButton.className = 'row-action';
+      restoreButton.dataset.employeeAction = 'restore';
+      restoreButton.dataset.employeeNo = employee.employeeNo;
+      restoreButton.textContent = 'Restore';
+      actionGroup.append(restoreButton);
+    } else if (!showingArchived && canManageHR('edit')) {
       const editButton = document.createElement('button');
       editButton.type = 'button';
       editButton.className = 'row-action';
@@ -1708,6 +1755,15 @@ function renderEmployees(total) {
       editButton.dataset.employeeNo = employee.employeeNo;
       editButton.textContent = 'Edit';
       actionGroup.append(editButton);
+    }
+    if (!showingArchived && canManageHR('delete')) {
+      const archiveButton = document.createElement('button');
+      archiveButton.type = 'button';
+      archiveButton.className = 'row-action';
+      archiveButton.dataset.employeeAction = 'archive';
+      archiveButton.dataset.employeeNo = employee.employeeNo;
+      archiveButton.textContent = 'Archive';
+      actionGroup.append(archiveButton);
     }
     if (!actionGroup.childElementCount) {
       actionGroup.textContent = '—';
@@ -1717,10 +1773,17 @@ function renderEmployees(total) {
     tableBody.append(row);
   });
 
-  document.querySelector('#add-employee-button').hidden = !canManageHR('create');
+  document.querySelector('#add-employee-button').hidden =
+    showingArchived || !canManageHR('create');
+  employeeViewFilter.hidden = !canManageHR('delete');
+  document.querySelector('#employee-list-heading').textContent =
+    showingArchived ? 'Archived Employees' : 'Employee List';
   const pageCount = Math.max(1, Math.ceil(total / employeePageSize));
   document.querySelector('#employee-count').textContent =
     `${total} ${total === 1 ? 'employee' : 'employees'}`;
+  document.querySelector('#empty-employees').textContent = showingArchived
+    ? 'No archived employees found.'
+    : 'No employees found. Try changing your search or filter.';
   document.querySelector('#empty-employees').hidden = employees.length !== 0;
   document.querySelector('#employee-pagination').hidden = total <= employeePageSize;
   document.querySelector('#employee-previous-page').disabled = employeePage <= 1;

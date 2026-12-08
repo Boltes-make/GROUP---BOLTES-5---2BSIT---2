@@ -953,19 +953,28 @@ app.get('/api/employees', requireHRPermission('view', 'employees'), async (req, 
     const searchParam = req.query.search;
     const statusParam = req.query.status;
     const pageParam = req.query.page;
+    const deletedParam = req.query.deleted;
     if ((searchParam !== undefined && typeof searchParam !== 'string') ||
         (statusParam !== undefined && typeof statusParam !== 'string') ||
-        (pageParam !== undefined && typeof pageParam !== 'string')) {
-        return res.status(400).json({ success: false, message: 'Provide a valid employee search, status, and page.' });
+        (pageParam !== undefined && typeof pageParam !== 'string') ||
+        (deletedParam !== undefined && typeof deletedParam !== 'string')) {
+        return res.status(400).json({ success: false, message: 'Provide a valid employee search, status, page, and archive filter.' });
     }
 
     const search = (searchParam || '').trim().toLowerCase();
     const status = statusParam || 'all';
     const page = pageParam === undefined ? 1 : Number(pageParam);
+    const deletedOnly = deletedParam === 'true';
     const pageSize = 25;
     if (search.length > 100 || !['all', 'active', 'separated'].includes(status) ||
-        !Number.isSafeInteger(page) || page < 1 || page > 1000000) {
-        return res.status(400).json({ success: false, message: 'Provide a valid employee search, status, and page.' });
+        !Number.isSafeInteger(page) || page < 1 || page > 1000000 ||
+        (deletedParam !== undefined && !['true', 'false'].includes(deletedParam))) {
+        return res.status(400).json({ success: false, message: 'Provide a valid employee search, status, page, and archive filter.' });
+    }
+
+    if (deletedOnly && !isAdmin(req.hrUser) &&
+        !normalizePermissions(req.hrUser?.app_metadata?.permissions).hr.delete) {
+        return res.status(403).json({ success: false, message: 'You do not have permission to view archived employees.' });
     }
 
     try {
@@ -975,7 +984,7 @@ app.get('/api/employees', requireHRPermission('view', 'employees'), async (req, 
             const { data, error } = await adminClient
                 .from('employee')
                 .select('empno,firstname,lastname,hiredate,sepdate,is_deleted')
-                .eq('is_deleted', false)
+                .eq('is_deleted', deletedOnly)
                 .order('lastname', { ascending: true })
                 .order('firstname', { ascending: true })
                 .order('empno', { ascending: true })
@@ -1112,6 +1121,64 @@ app.patch('/api/employees/:employeeNo', requireHRPermission('edit', 'employees')
     } catch (error) {
         console.error('EMPLOYEE UPDATE ERROR:', error.message);
         return res.status(503).json({ success: false, message: 'Could not update the employee. Please try again.' });
+    }
+});
+
+app.delete('/api/employees/:employeeNo', requireHRPermission('delete', 'employees'), async (req, res) => {
+    const employeeNo = typeof req.params.employeeNo === 'string' ? req.params.employeeNo.trim() : '';
+    if (!/^\d{5}$/.test(employeeNo)) {
+        return res.status(400).json({ success: false, message: 'Provide a valid employee number.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient
+            .from('employee')
+            .update({ is_deleted: true })
+            .eq('empno', employeeNo)
+            .eq('is_deleted', false)
+            .select('empno')
+            .maybeSingle();
+        if (error) {
+            console.error('EMPLOYEE ARCHIVE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not archive the employee. Please try again.' });
+        }
+        if (!data?.empno) {
+            return res.status(404).json({ success: false, message: 'Active employee not found.' });
+        }
+        return res.json({ success: true });
+    } catch (error) {
+        console.error('EMPLOYEE ARCHIVE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not archive the employee. Please try again.' });
+    }
+});
+
+app.post('/api/employees/:employeeNo/restore', requireHRPermission('delete', 'employees'), async (req, res) => {
+    const employeeNo = typeof req.params.employeeNo === 'string' ? req.params.employeeNo.trim() : '';
+    if (!/^\d{5}$/.test(employeeNo)) {
+        return res.status(400).json({ success: false, message: 'Provide a valid employee number.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient
+            .from('employee')
+            .update({ is_deleted: false })
+            .eq('empno', employeeNo)
+            .eq('is_deleted', true)
+            .select('empno')
+            .maybeSingle();
+        if (error) {
+            console.error('EMPLOYEE RESTORE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not restore the employee. Please try again.' });
+        }
+        if (!data?.empno) {
+            return res.status(404).json({ success: false, message: 'Archived employee not found.' });
+        }
+        return res.json({ success: true });
+    } catch (error) {
+        console.error('EMPLOYEE RESTORE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not restore the employee. Please try again.' });
     }
 });
 
