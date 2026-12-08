@@ -1,0 +1,23 @@
+Test Cases: Customer Module
+
+View and Search Customer
+TC-01: View customer list - Open the Customer module view -> Customer records load cleanly with key details (name, contact info, status) and no console or server errors.
+TC-02: Search and filter customers - Search by customer name, email, or ID, or apply status/filter options -> Matching customer records appear accurately and non-matching records are filtered out.
+TC-03: View customer profile or details - Select an existing customer record to view full details -> Full customer information displays accurately without missing or broken fields.
+
+Create Customer
+TC-04: Add customer with valid details - Enter valid customer information and submit the form -> New customer is created, saved in the database, and appears in the customer list.
+TC-05: Add customer with duplicate email or identifier - Submit a new customer using an email or unique identifier that already exists -> Creation is rejected with a clear error message and no duplicate customer record is saved.
+TC-06: Add customer with blank or invalid fields - Submit the customer form with empty required fields, invalid email/phone format, or invalid data -> Submission is blocked and field validation error messages are shown.
+
+Edit Customer
+TC-07: Edit customer details validly - Update an existing customer's profile or contact details with valid values and save -> Changes persist in the database and updated details appear in the UI.
+TC-08: Edit customer with blank or invalid values - Clear required fields or enter invalid data while editing a customer and attempt to save -> Update is blocked with validation error messages and original customer data stays intact.
+
+Status and Record Actions
+TC-09: Activate, deactivate, or update customer status - Change an eligible customer's status (such as active or inactive/archived) -> Status updates in the database and UI, and reflected behavior matches the updated status.
+TC-10: Delete or remove customer record - Trigger delete or remove on an eligible customer record and confirm -> Record is removed or marked deleted as designed, no longer appears in active views, and shows confirmation feedback.
+TC-11: Cancel delete or discard unsaved form changes - Start editing or deleting a customer, then cancel or discard changes -> No database change occurs and the previous customer state remains unchanged.
+
+Access and Permissions
+TC-12: Unauthorized access to Customer module actions - Attempt to view, create, edit, or delete customer records without required role permissions -> Access or action is denied in the UI and rejected by the server without modifying data.
