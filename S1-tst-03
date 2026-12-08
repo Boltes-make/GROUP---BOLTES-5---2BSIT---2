@@ -1,0 +1,31 @@
+Test Cases: User Management
+
+Add User
+TC-01: Add user with valid details - Create a new user with valid name, email or username, role, and required fields -> User account is created, saved in the database, and appears in the user management list.
+TC-02: Add user with duplicate email or username - Attempt to add a user using an existing email or username -> Creation is blocked with a clear error message and no duplicate user record is saved.
+TC-03: Add user with missing or invalid fields - Submit the add user form with blank required fields, invalid email format, or invalid role -> Submission is rejected and field validation error messages are displayed.
+
+Edit User
+TC-04: Edit user details validly - Update an existing eligible user's profile fields or role with valid data -> Changes are saved in the database and updated details appear in the UI.
+TC-05: Edit user with invalid or blank required data - Clear required fields or enter invalid values while editing a user -> Save is blocked and validation error messages are shown without corrupting existing data.
+
+Block and Unblock User
+TC-06: Block active user - Block an eligible active user account -> User status updates to blocked, access to protected features or login is denied, and clear feedback is shown.
+TC-07: Unblock blocked user - Unblock a previously blocked user account -> User status returns to active, and the user can access permitted features or log in again.
+
+Approve User
+TC-08: Approve pending user account - Approve a user account that is in pending approval status -> User status changes to approved or active and can proceed according to role permissions.
+TC-09: Reject or leave unapproved user restricted - Keep a pending user unapproved or reject pending registration -> User remains restricted from accessing approved-only features or active sessions.
+
+Designate Admin
+TC-10: Designate user as Admin - Promote an eligible standard user to Admin role -> User role updates to Admin in the database and UI, and Admin permissions take effect.
+TC-11: Unauthorized role promotion - Attempt to designate an Admin without proper authorization -> Role change is rejected with an authorization error and the target user's role remains unchanged.
+
+Admin Cannot See or Edit Superadmin
+TC-12: Admin cannot view Superadmin in list or search - Log in as an Admin and open the user list, search, or user filter views -> Superadmin accounts are hidden from the Admin view and do not appear in results or counts if restricted.
+TC-13: Admin cannot directly view, edit, or modify Superadmin - As an Admin, attempt to open a Superadmin edit form or send a direct edit, block, approve, or role-change request targeting a Superadmin ID -> Access or request is denied with a forbidden or not-found response, and Superadmin data remains untouched.
+
+Last-Superadmin Guard
+TC-14: Prevent demoting or changing role of last Superadmin - Attempt to change the role of the only remaining Superadmin (for example, to Admin or standard user) -> Action is blocked with a clear guard message and at least one Superadmin remains in the system.
+TC-15: Prevent blocking, deleting, or deactivating last Superadmin - Attempt to block, remove, or deactivate the last remaining Superadmin account -> Action is blocked by the last-superadmin guard and the final Superadmin account stays active and intact.
+TC-16: Allow demoting or blocking a Superadmin when another Superadmin exists - Ensure at least two Superadmin accounts exist, then demote or modify one Superadmin -> Action succeeds because another Superadmin remains to preserve the last-superadmin guard.
