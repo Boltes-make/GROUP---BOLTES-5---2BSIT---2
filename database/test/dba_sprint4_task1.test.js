@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const migration = fs.readFileSync(
-  path.join(__dirname, '..', 'migrations', '13_sprint4_sales_totals.sql'),
+  path.join(__dirname, '..', 'migrations', '17_sprint4_sales_totals.sql'),
   'utf8'
 );
 
