@@ -1,0 +1,60 @@
+# Backend
+
+## Run locally
+
+1. Configure `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` in the project-root `.env.local` or `.env` file. `SUPABASE_URL` must be the project root (for example `https://your-project.supabase.co`), not a URL ending in `/rest/v1`.
+2. Set `SUPERADMIN_EMAILS` to the email address(es) that should have Superadmin access. Set `ADMIN_EMAILS` for Admin accounts. Separate multiple addresses with commas. These must be real Supabase Auth users; role access is not available through a demo or password-free login.
+3. Create each initial administrator account in the Supabase Dashboard under Authentication > Users, using the configured email address and a secure password. Do not register these addresses through the public registration form. Sign in with that account to manage users. If `SUPERADMIN_EMAILS` is not set, the first address in `ADMIN_EMAILS` is used as the bootstrap Superadmin.
+4. From this directory, install dependencies and start the backend:
+
+   ```sh
+   npm install
+   npm start
+   ```
+
+5. Open `http://localhost:3000`. The backend serves the frontend and API from the same origin. Check that the backend is responding at `http://localhost:3000/api/health`.
+
+Users register into Supabase Auth with the `pending` status and wait for a Superadmin to approve the account before signing in. Approval confirms the account, activates it, and sends an email notification. Approved registrations receive the regular User role and its default permissions. Blocked-account checks and server-side role permissions still apply.
+
+### Approval notifications and password reset
+
+The backend sends account-approval notifications and password-reset OTPs through Gmail SMTP using Nodemailer. Registration itself does not send an email; new accounts stay pending until a Superadmin approves them. Password reset uses a six-digit code that expires after 10 minutes, can be resent every 60 seconds, and is invalidated after five incorrect attempts. Add these values to the project-root `.env.local` or `.env` file:
+
+```env
+GMAIL_USER=your-sending-address@gmail.com
+GMAIL_APP_PASSWORD=your-16-character-google-app-password
+```
+
+In the sending Google account, enable 2-Step Verification and create an **App Password**. Use the App Password, not your Gmail password, and never commit or share it.
+
+Apply `supabase/migrations/202612070002_create_password_reset_otp.sql` to the Supabase project before starting the updated backend. It creates private, service-role-only storage for hashed OTPs and atomic cooldown/one-time verification functions. Passwords remain managed and hashed by Supabase Auth; the application does not write passwords into a separate table. Gmail sending limits apply, so use a transactional provider for production-scale mail.
+
+If an existing database was created from `database/HopeDB_audit.sql`, also apply the latest `supabase/migrations/202612070003_reconcile_auth_audit_log.sql`. It adds the auth/audit fields, makes legacy-only required fields optional for auth events, and preserves append-only protection while permitting `pending` audit entries to transition to `succeeded` or `failed`. Re-run the latest file in Supabase SQL Editor if it was applied before these fixes.
+
+### Customer list
+
+Apply `supabase/migrations/202612080002_soft_delete_customers.sql` in the Supabase SQL Editor before using the Customers page. This idempotent migration creates the customer table if needed, adds soft deletion, and installs active/archived search functions. The page supports listing, creating, editing, archiving, and restoring customers; archived records remain in the database and can be restored from the Archived customers view. Only the backend service role can access the table. The API checks each signed-in user's `customer.view`, `customer.create`, `customer.edit`, or `customer.delete` permission for the corresponding operation. The delete permission also controls archive viewing and restore. Admins and Superadmins bypass module permissions.
+
+### Department list
+
+Apply `supabase/migrations/202612080003_department_management.sql` in the Supabase SQL Editor before using Department management. The Human Resources page lists and searches active departments and supports adding, editing, archiving, viewing archived records, and restoring them. Department codes are 1-3 letters or numbers and remain unchanged when editing; names are limited to 20 characters. Departments are soft-deleted for audit retention, and active job-history references prevent archiving. The API checks `hr.view`, `hr.create`, `hr.edit`, or `hr.delete` for each corresponding operation; the delete right also allows viewing archived departments and restoring them. Admins and Superadmins bypass module permissions.
+
+### Job list
+
+Apply `supabase/migrations/202612080004_job_management.sql` in the Supabase SQL Editor before using Job management. The Human Resources page lists and searches active jobs and supports adding, editing, archiving, viewing archived records, and restoring them. Job codes are 1-4 letters or numbers and remain unchanged when editing; descriptions are limited to 20 characters. Jobs are soft-deleted for audit retention, and active job-history references prevent archiving. The API uses the existing `hr.view`, `hr.create`, `hr.edit`, and `hr.delete` permissions; the delete right also allows viewing archived jobs and restoring them. Admins and Superadmins bypass module permissions.
+
+### Employee list
+
+Apply `supabase/migrations/202612080005_employee_directory.sql` in the Supabase SQL Editor before using the Employee List. The migration preserves an existing legacy `employee` table or creates it when absent, adds the soft-delete flag, and restricts direct table access to the backend service role. The Human Resources page supports searching employee number or name, filtering Active and Separated employees, paging through results, and recording a separation date through the employee form. Users with `hr.create` can add employees; `hr.edit` allows updating their names, gender, and dates while employee numbers remain unchanged. The form validates five-digit employee numbers, field lengths, gender values, and dates. Users with `hr.delete` can archive and restore employees; archived rows stay in the database and appear in a separate view. The list does not expose birth dates, gender, or salary, and the details endpoint requires `hr.edit`. Admins and Superadmins bypass module permissions.
+
+### Job history
+
+Apply `supabase/migrations/202612080006_job_history.sql` in the Supabase SQL Editor before managing employee job history. The migration preserves an existing legacy `jobhistory` table or creates it when absent, adds the soft-delete flag, and restricts direct table access to the backend service role. The Employee List's History action lists effective-dated job and department assignments with salary. Users with `hr.create` can add records; `hr.edit` can update the job, department, effective date, and salary; `hr.delete` can soft-delete records. Effective dates must fall within the employee's hire/separation dates, salary must be non-negative with up to two decimal places, and selected jobs and departments must be active. Deleted records remain for audit, and their employee/job/effective-date key stays reserved. Admins and Superadmins bypass module permissions.
+
+### Product list
+
+The Products page reads non-deleted rows from the existing `product` table. It supports searching product code and description, filtering by unit and status, and paginating results. Each product shows its current price from the latest non-deleted price-history record effective on or before today; products without a current price show `Not set`. The backend checks the signed-in user's `product.view` permission and uses the service role for database access; Admins and Superadmins bypass module permissions. No additional database migration is needed when the existing `product` table is present.
+
+Users with `product.create` can add products; users with `product.edit` can update a product's description, unit, and status; and users with `product.delete` can archive and restore products. Archived products remain in the database with `is_deleted` set, and can be restored from the Archived products view. Products with active sales or price history records cannot be archived until those records are resolved. Product codes are unique and remain unchanged when editing because they are referenced by sales records. Product codes are limited to six alphanumeric characters, descriptions to 30 characters, units to `pc`, `ea`, `mtr`, `pkg`, or `ltr`, and statuses to Active or Inactive. Admins and Superadmins bypass module permissions.
+
+The Price History action on each current product lists its effective-dated unit prices. `product.view` allows viewing; `product.create`, `product.edit`, and `product.delete` control adding, editing (including the effective date), and deleting entries. Prices must be greater than zero with up to two decimal places, and each product can have only one record per effective date. Deleting a price soft-deletes it (`is_deleted = true`) so it remains in the audit history; its product/date key remains reserved. This uses the existing `pricehist` table and its soft-delete columns from `../database/HopeDB_audit.sql`.

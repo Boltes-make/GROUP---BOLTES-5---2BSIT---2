@@ -1,0 +1,57 @@
+Test Cases: Register, Login and Logout, Set and Reset Password (Expired and Reused Token)
+
+Register
+
+TC-01: Register with valid details
+Precondition: Wala pang account ang gagamiting email o username.
+Steps: Buksan ang registration form, ilagay ang valid na name, email/username, at password, pagkatapos ay i-submit.
+Expected Result: Nalikha ang bagong account sa system at database, walang error, at nailipat sa login o authenticated view.
+
+TC-02: Register with duplicate email or username
+Precondition: Mayroon nang naka-save na account na gamit ang parehong email o username.
+Steps: Punan ang registration form gamit ang existing email o username at i-submit.
+Expected Result: Tinanggihan ang registration, walang duplicate account na nalikha, at may malinaw na error message na lumabas.
+
+TC-03: Register with blank or invalid fields
+Precondition: Nasa registration form.
+Steps: Subukang mag-submit nang may blangkong required fields, maling email format, o password na hindi pasok sa rules.
+Expected Result: Na-block ang submission at may lumabas na validation error message para sa mga may problema o kulang na fields.
+
+Login and Logout
+
+TC-04: Login with valid credentials
+Precondition: Nakarehistro at aktibo na ang user account.
+Steps: Pumunta sa login view, ilagay ang tamang email/username at password, at i-click ang login button.
+Expected Result: Matagumpay na nakapasok sa authenticated o dashboard view at may aktibong session o auth token.
+
+TC-05: Login with invalid credentials
+Precondition: Nasa login view.
+Steps: Mag-enter ng maling password, hindi nag-e-exist na account, o blangkong fields, pagkatapos ay mag-login.
+Expected Result: Hindi nakapasok sa sistema at may malinaw na error message na lumabas nang hindi naglalabas ng sensitibong impormasyon.
+
+TC-06: Logout and end session
+Precondition: Naka-login ang user sa protected page.
+Steps: I-click ang logout button, pagkatapos ay subukang mag-refresh, pindutin ang browser Back, o direktang i-access ang protected URL.
+Expected Result: Na-clear ang session o token, bumalik sa login o public view, at hindi na ma-access ang protected content nang naka-log out.
+
+Set and Reset Password
+
+TC-07: Request reset or set password flow
+Precondition: May account sa system at may access sa reset o set-password flow.
+Steps: Piliin ang forgot/reset password o set-password option, ilagay ang account details, at isumite ang request.
+Expected Result: Nakabuo ng reset token o flow at nagpakita ng kumpirmasyon na na-process ang request.
+
+TC-08: Reset password with valid token
+Precondition: May na-generate na reset token na hindi pa expired at hindi pa nagagamit.
+Steps: Buksan ang reset/set-password page gamit ang valid token, ilagay ang bagong password at kumpirmasyon, i-submit, at subukang mag-login gamit ang bagong password.
+Expected Result: Na-update ang password, gumagana ang login gamit ang bagong password, at hindi na tinatanggap ang lumang password.
+
+TC-09: Reset password with expired token
+Precondition: May reset token na lumampas na sa itinakdang expiration time.
+Steps: Subukang gamitin ang expired token upang mag-set ng bagong password at i-submit.
+Expected Result: Tinanggihan ang request, nanatili ang kasalukuyang password, at may malinaw na expired token error message na lumabas.
+
+TC-10: Reset password with reused token
+Precondition: Nagamit na ang reset token sa isang matagumpay na password reset.
+Steps: Subukang gamitin ulit ang parehong token upang mag-reset ng password.
+Expected Result: Tinanggihan ang pangalawang paggamit ng token, hindi nabago ang password, at may malinaw na invalid o already-used token error message na lumabas.

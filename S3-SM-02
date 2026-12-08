@@ -1,0 +1,25 @@
+Sprint 2 Carryover Re-Prioritization: GROUP---BOLTES-5---2BSIT---2
+
+Overview
+- From: Sprint 2 (Weeks 3–4)
+- Into: Sprint 3 (Weeks 5–6 — Testing, Verification & Usability Review)
+- Repository: GROUP---BOLTES-5---2BSIT---2
+- Target Branch: main
+
+Priority Levels
+- P1 (Critical / Immediate): Blocks Sprint 3 testing/verification, breaks core functionality, or is an open PR review item needed before moving forward.
+- P2 (High): Important feature, file alignment, or module deliverable that should be completed early in Sprint 3 alongside testing.
+- P3 (Medium / Defer): Nice-to-have polish, non-blocking documentation cleanup, or items that can be scheduled later in Sprint 3/4 or re-scoped.
+
+Carryover Triage Table
+| Item ID | Carryover Task / Issue | Original Sprint 2 Story | Priority (P1/P2/P3) | Recommended Action | Owner |
+| --- | --- | --- | --- | --- | --- |
+| C-01 | [Unfinished feature, fix, or open PR feedback] | [S2-01 / S2-02 / S2-03] | [P1 / P2 / P3] | [Resolve first in Sprint 3 before new QA / Merge] | [Name] |
+| C-02 | [Incomplete file alignment or module note] | [S2-01 / S2-02] | [P1 / P2 / P3] | [Complete early in Sprint 3 and verify diff] | [Name] |
+| C-03 | [Unresolved blocker or follow-up item] | [S2-03] | [P1 / P2 / P3] | [Re-assign owner, unblock, or defer/re-scope] | [Name] |
+
+Re-Prioritization Rules for Sprint 3
+- P1 items are tackled first so Sprint 3 testing and verification run against accurate, up-to-date code and files.
+- P2 items are scheduled next with clear owners and target dates so they do not pile up at the end of Sprint 3.
+- P3 items that do not block Sprint 3 goals are either scheduled for later slots or explicitly dropped/re-scoped so Sprint 3 stays focused on Module 5 (Testing, Verification & Usability Review).
+- Every carryover item must be committed on a dedicated branch and reviewed via a Pull Request targeting main.

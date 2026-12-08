@@ -1,0 +1,23 @@
+Test Cases: Employee
+
+View and Search Employee
+TC-01: View employee list - Open the Employee module view -> Employee records load cleanly with key details (full name, department, job or role, status) and no console or server errors.
+TC-02: Search and filter employees - Search by employee name, ID, or email, or filter by department, job, or status -> Matching employee records display accurately and non-matching items are filtered out.
+TC-03: View employee profile or details - Select an existing employee record to view full details -> Full employee information displays accurately without missing or broken fields.
+
+Create Employee
+TC-04: Add employee with valid details - Enter valid employee information, assign valid department and job, and submit -> New employee record is created, saved in the database, and appears in the employee list.
+TC-05: Add employee with duplicate identifier - Submit a new employee using an email, employee ID, or unique identifier that already exists -> Creation is rejected with a clear error message and no duplicate employee record is saved.
+TC-06: Add employee with blank or invalid fields - Submit the employee form with empty required fields, invalid contact/email format, or invalid department/job selection -> Submission is blocked and field validation error messages are displayed.
+
+Edit Employee
+TC-07: Edit employee details validly - Update an existing employee's personal, contact, department, or job details with valid values and save -> Changes persist in the database and updated details appear in the UI.
+TC-08: Edit employee with blank or invalid values - Clear required fields or enter invalid values while editing an employee and attempt to save -> Update is blocked with validation error messages and original employee data stays intact.
+
+Status, Deletion, and Actions
+TC-09: Activate, deactivate, or change employee status - Update an eligible employee's status (such as active, inactive, or archived) -> Status updates in the database and UI, and reflected behavior matches the updated status.
+TC-10: Delete or remove employee record - Trigger delete or remove on an eligible employee record and confirm -> Employee record is removed or marked deleted/inactive as designed without console or server errors.
+TC-11: Cancel delete or discard unsaved changes - Start editing or deleting an employee, then cancel or discard changes -> No database change occurs and the previous employee record remains unchanged.
+
+Permissions
+TC-12: Unauthorized access to Employee actions - Attempt to view, create, edit, change status, or delete employee records without required role permissions -> Action is hidden or disabled in UI and rejected by the server without modifying data.

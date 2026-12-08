@@ -1,0 +1,23 @@
+Mid-Sprint Check Notes and Impediment Log: GROUP---BOLTES-5---2BSIT---2
+
+Overview
+- Sprint: [Sprint Number, e.g., Sprint 2 / Sprint 3]
+- Repository: GROUP---BOLTES-5---2BSIT---2
+- Target Branch: main
+- Focus: Mid-sprint progress check, blocker/impediment tracking, and next actions
+
+Mid-Sprint Check Notes
+- Current Progress: [Summarize progress so far against current sprint goals and stories.]
+- Completed Items: [List completed tasks, commits, or PRs.]
+- In-Progress Items: [List active tasks, branches, or PRs currently being worked on or reviewed.]
+- Upcoming Priorities: [List what needs to be finished next before sprint review.]
+
+Impediment Log
+- Impediment 1: [Describe blocker, dependency, or issue] | Owner: [Name] | Status: Open / Blocked / Resolved
+- Impediment 2: [Describe testing, environment, branch/PR, or coordination issue] | Owner: [Name] | Status: Open / Blocked / Resolved
+- No Active Blockers (if none): [State if there are currently no blockers holding up progress.]
+
+Action Items and Next Steps
+- [Action 1: Assign owner and target date to resolve or follow up on open impediments.]
+- [Action 2: Keep commits scoped to dedicated branches and open/update Pull Requests against main with clear summaries.]
+- [Action 3: Complete reviews and verify changes before merging.]
