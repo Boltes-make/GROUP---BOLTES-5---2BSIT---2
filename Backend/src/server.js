@@ -1940,6 +1940,11 @@ function requireSalesPermission(action) {
     };
 }
 
+function requireSalesListPermission(req, res, next) {
+    const action = req.query.deleted === 'true' ? 'delete' : 'view';
+    return requireSalesPermission(action)(req, res, next);
+}
+
 function requireProductPermission(action) {
     return async (req, res, next) => {
         const accessToken = getBearerToken(req);
@@ -2556,18 +2561,22 @@ app.post('/api/customers/:id/restore', requireCustomerPermission('delete'), asyn
     }
 });
 
-app.get('/api/sales', requireSalesPermission('view'), async (req, res) => {
+app.get('/api/sales', requireSalesListPermission, async (req, res) => {
     const searchParam = req.query.search;
     const pageParam = req.query.page;
+    const deletedParam = req.query.deleted;
     if ((searchParam !== undefined && typeof searchParam !== 'string') ||
-        (pageParam !== undefined && typeof pageParam !== 'string')) {
-        return res.status(400).json({ success: false, message: 'Provide a valid sales search and page.' });
+        (pageParam !== undefined && typeof pageParam !== 'string') ||
+        (deletedParam !== undefined && typeof deletedParam !== 'string')) {
+        return res.status(400).json({ success: false, message: 'Provide a valid sales search, page, and archive filter.' });
     }
 
     const search = (searchParam || '').trim();
     const page = pageParam === undefined ? 1 : Number(pageParam);
-    if (search.length > 100 || !Number.isSafeInteger(page) || page < 1 || page > 1000000) {
-        return res.status(400).json({ success: false, message: 'Provide a valid sales search and page.' });
+    const showingDeleted = deletedParam === 'true';
+    if (search.length > 100 || !Number.isSafeInteger(page) || page < 1 || page > 1000000 ||
+        (deletedParam !== undefined && !['true', 'false'].includes(deletedParam))) {
+        return res.status(400).json({ success: false, message: 'Provide a valid sales search, page, and archive filter.' });
     }
 
     try {
@@ -2575,7 +2584,8 @@ app.get('/api/sales', requireSalesPermission('view'), async (req, res) => {
         const { data, error } = await adminClient.rpc('search_sales', {
             p_search: search,
             p_limit: salesPageSize,
-            p_offset: (page - 1) * salesPageSize
+            p_offset: (page - 1) * salesPageSize,
+            p_is_deleted: showingDeleted
         });
         if (error) {
             console.error('SALES LIST ERROR:', error.message);
@@ -2589,6 +2599,7 @@ app.get('/api/sales', requireSalesPermission('view'), async (req, res) => {
             typeof sale.customer_name !== 'string' ||
             typeof sale.salesperson_no !== 'string' ||
             typeof sale.salesperson_name !== 'string' ||
+            (sale.deleted_at !== null && typeof sale.deleted_at !== 'string') ||
             !Number.isSafeInteger(Number(sale.total_count)))) {
             console.error('SALES LIST ERROR: Search function returned an invalid response.');
             return res.status(503).json({ success: false, message: 'Could not load sales. Please try again.' });
@@ -2607,7 +2618,8 @@ app.get('/api/sales', requireSalesPermission('view'), async (req, res) => {
                 customerNo: sale.customer_no,
                 customerName: sale.customer_name,
                 salespersonNo: sale.salesperson_no,
-                salespersonName: sale.salesperson_name
+                salespersonName: sale.salesperson_name,
+                deletedAt: sale.deleted_at
             })),
             total,
             page,
@@ -2616,6 +2628,82 @@ app.get('/api/sales', requireSalesPermission('view'), async (req, res) => {
     } catch (error) {
         console.error('SALES LIST ERROR:', error.message);
         return res.status(503).json({ success: false, message: 'Could not load sales. Please try again.' });
+    }
+});
+
+app.delete('/api/sales/:transactionNo', requireSalesPermission('delete'), async (req, res) => {
+    const transactionNo = typeof req.params.transactionNo === 'string'
+        ? req.params.transactionNo.trim().toUpperCase()
+        : '';
+    if (!/^TR\d{6}$/.test(transactionNo)) {
+        return res.status(400).json({ success: false, message: 'Provide a valid transaction number.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient.rpc('set_sale_deleted', {
+            p_transno: transactionNo,
+            p_is_deleted: true
+        });
+        if (error) {
+            if (error.code === 'P0002') {
+                return res.status(404).json({ success: false, message: 'Active sale not found.' });
+            }
+            if (error.code === 'P0001' &&
+                error.message === 'Sales with recorded payments cannot be archived.') {
+                return res.status(409).json({ success: false, message: error.message });
+            }
+            if (error.code === 'P0001' &&
+                /^Cannot delete sales row: \d+ active related record\(s\) still exist\.$/.test(error.message)) {
+                console.error('SALE ARCHIVE CONFIGURATION ERROR: Apply migration 202612090006_sales_archive_preserve_details.sql.');
+                return res.status(503).json({
+                    success: false,
+                    message: 'Sales archive setup is incomplete. Apply the latest Sales archive migration and try again.'
+                });
+            }
+            console.error('SALE ARCHIVE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not archive the sale. Please try again.' });
+        }
+        if (!Array.isArray(data) || data.length !== 1 || data[0].transaction_no !== transactionNo) {
+            console.error('SALE ARCHIVE ERROR: Archive function returned an invalid response.');
+            return res.status(503).json({ success: false, message: 'Could not confirm the sale was archived.' });
+        }
+        return res.json({ success: true });
+    } catch (error) {
+        console.error('SALE ARCHIVE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not archive the sale. Please try again.' });
+    }
+});
+
+app.post('/api/sales/:transactionNo/restore', requireSalesPermission('delete'), async (req, res) => {
+    const transactionNo = typeof req.params.transactionNo === 'string'
+        ? req.params.transactionNo.trim().toUpperCase()
+        : '';
+    if (!/^TR\d{6}$/.test(transactionNo)) {
+        return res.status(400).json({ success: false, message: 'Provide a valid transaction number.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient.rpc('set_sale_deleted', {
+            p_transno: transactionNo,
+            p_is_deleted: false
+        });
+        if (error) {
+            if (error.code === 'P0002') {
+                return res.status(404).json({ success: false, message: 'Archived sale not found.' });
+            }
+            console.error('SALE RESTORE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not restore the sale. Please try again.' });
+        }
+        if (!Array.isArray(data) || data.length !== 1 || data[0].transaction_no !== transactionNo) {
+            console.error('SALE RESTORE ERROR: Restore function returned an invalid response.');
+            return res.status(503).json({ success: false, message: 'Could not confirm the sale was restored.' });
+        }
+        return res.json({ success: true });
+    } catch (error) {
+        console.error('SALE RESTORE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not restore the sale. Please try again.' });
     }
 });
 
@@ -2997,7 +3085,7 @@ app.post('/api/sales/:transactionNo/details', requireSalesPermission('create'), 
         if (existing) {
             ({ data, error } = await adminClient
                 .from('salesdetail')
-                .update({ quantity: input.quantity, unitprice: price, is_deleted: false })
+                .update({ quantity: input.quantity, unitprice: price, is_deleted: false, deleted_at: null })
                 .eq('transno', transactionNo)
                 .eq('prodcode', input.productCode)
                 .eq('is_deleted', true)
@@ -3011,7 +3099,8 @@ app.post('/api/sales/:transactionNo/details', requireSalesPermission('create'), 
                     prodcode: input.productCode,
                     quantity: input.quantity,
                     unitprice: price,
-                    is_deleted: false
+                    is_deleted: false,
+                    deleted_at: null
                 })
                 .select('transno,prodcode,quantity,unitprice,is_deleted')
                 .single());
@@ -3164,7 +3253,7 @@ app.delete('/api/sales/:transactionNo/details/:productCode', requireSalesPermiss
 
         const { data, error } = await adminClient
             .from('salesdetail')
-            .update({ is_deleted: true })
+            .update({ is_deleted: true, deleted_at: new Date().toISOString() })
             .eq('transno', transactionNo)
             .eq('prodcode', productCode)
             .eq('is_deleted', false)

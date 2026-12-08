@@ -77,8 +77,8 @@ const legacyCustomerRecords = [
     { custno: 'C0002', custname: 'Archived Customer', is_deleted: true }
 ];
 const saleRecords = [
-    { transno: 'TR000001', salesdate: '2026-01-01', custno: 'C0001', empno: '00001', is_deleted: false },
-    { transno: 'TR000002', salesdate: '2026-01-02', custno: 'C0001', empno: '00003', is_deleted: false }
+    { transno: 'TR000001', salesdate: '2026-01-01', custno: 'C0001', empno: '00001', is_deleted: false, deleted_at: null },
+    { transno: 'TR000002', salesdate: '2026-01-02', custno: 'C0001', empno: '00003', is_deleted: false, deleted_at: null }
 ];
 const salesDetailRecords = [
     { transno: 'TR000001', prodcode: 'AD0001', quantity: 2, unitprice: 100, is_deleted: false },
@@ -308,6 +308,40 @@ require.cache[require.resolve('../src/config/supabaseAdmin')] = {
             if (name === 'get_sale_payment_summary') {
                 return mockSalePaymentSummary(args.p_transno);
             }
+            if (name === 'set_sale_deleted') {
+                const sale = saleRecords.find((entry) => entry.transno === args.p_transno);
+                if (sale?.legacyArchiveBlocked) {
+                    return {
+                        data: null,
+                        error: Object.assign(
+                            new Error('Cannot delete sales row: 1 active related record(s) still exist.'),
+                            { code: 'P0001' }
+                        )
+                    };
+                }
+                if (!sale || sale.is_deleted === args.p_is_deleted) {
+                    return {
+                        data: null,
+                        error: Object.assign(new Error('Sale not found.'), { code: 'P0002' })
+                    };
+                }
+                if (args.p_is_deleted && paymentRecords.some((payment) =>
+                    payment.transno === args.p_transno
+                )) {
+                    return {
+                        data: null,
+                        error: Object.assign(new Error('Sales with recorded payments cannot be archived.'), {
+                            code: 'P0001'
+                        })
+                    };
+                }
+                sale.is_deleted = args.p_is_deleted;
+                sale.deleted_at = args.p_is_deleted ? new Date().toISOString() : null;
+                return {
+                    data: [{ transaction_no: sale.transno, deleted_at: sale.deleted_at }],
+                    error: null
+                };
+            }
             if (name === 'record_sale_payment') {
                 const summaryResult = mockSalePaymentSummary(args.p_transno);
                 if (summaryResult.error) return summaryResult;
@@ -365,7 +399,7 @@ require.cache[require.resolve('../src/config/supabaseAdmin')] = {
             if (name === 'search_sales') {
                 const search = args.p_search.toLowerCase();
                 const matches = saleRecords.filter((sale) => {
-                    if (sale.is_deleted) return false;
+                    if (sale.is_deleted !== args.p_is_deleted) return false;
                     const customer = legacyCustomerRecords.find((entry) => entry.custno === sale.custno);
                     const employee = employeeRecords.find((entry) => entry.empno === sale.empno);
                     const searchable = [
@@ -395,6 +429,7 @@ require.cache[require.resolve('../src/config/supabaseAdmin')] = {
                             salesperson_name: employee
                                 ? `${employee.firstname} ${employee.lastname}`.trim()
                                 : sale.empno,
+                            deleted_at: sale.deleted_at,
                             total_count: matches.length
                         };
                     });
@@ -435,7 +470,8 @@ require.cache[require.resolve('../src/config/supabaseAdmin')] = {
                     salesdate: args.p_sales_date,
                     custno: args.p_customer_no,
                     empno: args.p_salesperson_no,
-                    is_deleted: false
+                    is_deleted: false,
+                    deleted_at: null
                 };
                 saleRecords.push(sale);
                 return {
@@ -1822,7 +1858,76 @@ test('sales list requires view permission, searches sale headers, and validates 
     assert.equal(salespersonSearch.body.sales[0].salespersonNo, '00003');
     assert.equal((await request('/api/sales?page=0', 'user')).status, 400);
     assert.equal((await request('/api/sales?page=1&page=2', 'user')).status, 400);
+    assert.equal((await request('/api/sales?deleted=unknown', 'user')).status, 400);
     assert.equal((await request('/api/sales', 'admin')).status, 200);
+});
+
+test('sales archive and restore require delete rights, preserve details, and block recorded payments', async () => {
+    const originalSales = structuredClone(saleRecords);
+    const originalDetails = structuredClone(salesDetailRecords);
+    const originalPayments = structuredClone(paymentRecords);
+    try {
+        users.get('user').app_metadata.permissions = rights();
+        assert.equal((await request('/api/sales/TR000002', 'user', { method: 'DELETE' })).status, 403);
+        assert.equal((await request('/api/sales/TR000002/restore', 'user', { method: 'POST' })).status, 403);
+        assert.equal((await request('/api/sales?deleted=true', 'user')).status, 403);
+
+        const preservedDetails = [
+            { transno: 'TR000002', prodcode: 'AD0001', quantity: 2, unitprice: 125.5, is_deleted: false, deleted_at: null },
+            { transno: 'TR000002', prodcode: 'AK0001', quantity: 1, unitprice: 90, is_deleted: true, deleted_at: '2026-12-01T00:00:00.000Z' }
+        ];
+        salesDetailRecords.push(...structuredClone(preservedDetails));
+
+        users.get('user').app_metadata.permissions = rights({ sales: ['delete'] });
+        const saleToArchive = saleRecords.find((sale) => sale.transno === 'TR000002');
+        saleToArchive.legacyArchiveBlocked = true;
+        const staleArchiveSetup = await request('/api/sales/TR000002', 'user', { method: 'DELETE' });
+        assert.equal(staleArchiveSetup.status, 503);
+        assert.match(staleArchiveSetup.body.message, /Sales archive setup is incomplete/);
+        delete saleToArchive.legacyArchiveBlocked;
+
+        const archived = await request('/api/sales/TR000002', 'user', { method: 'DELETE' });
+        assert.equal(archived.status, 200);
+        assert.deepEqual(
+            salesDetailRecords.filter((item) => item.transno === 'TR000002'),
+            preservedDetails
+        );
+
+        const archivedSales = await request('/api/sales?deleted=true', 'user');
+        assert.equal(archivedSales.status, 200);
+        assert.equal(archivedSales.body.total, 1);
+        assert.equal(archivedSales.body.sales[0].transactionNo, 'TR000002');
+        assert.ok(archivedSales.body.sales[0].deletedAt);
+        users.get('user').app_metadata.permissions = rights({ sales: ['view'] });
+        const activeSales = await request('/api/sales', 'user');
+        assert.equal(activeSales.body.total, 1);
+
+        users.get('user').app_metadata.permissions = rights({ sales: ['delete'] });
+        const restored = await request('/api/sales/TR000002/restore', 'user', { method: 'POST' });
+        assert.equal(restored.status, 200);
+        assert.equal(saleRecords.find((sale) => sale.transno === 'TR000002').deleted_at, null);
+        assert.deepEqual(
+            salesDetailRecords.filter((item) => item.transno === 'TR000002'),
+            preservedDetails
+        );
+
+        paymentRecords.push({
+            orno: 'OR999999',
+            paydate: '2026-12-09',
+            amount: 10,
+            transno: 'TR000001',
+            is_deleted: true
+        });
+        const paidSaleArchive = await request('/api/sales/TR000001', 'user', { method: 'DELETE' });
+        assert.equal(paidSaleArchive.status, 409);
+        assert.equal(paidSaleArchive.body.message, 'Sales with recorded payments cannot be archived.');
+        assert.equal(saleRecords.find((sale) => sale.transno === 'TR000001').is_deleted, false);
+    } finally {
+        saleRecords.splice(0, saleRecords.length, ...originalSales);
+        salesDetailRecords.splice(0, salesDetailRecords.length, ...originalDetails);
+        paymentRecords.splice(0, paymentRecords.length, ...originalPayments);
+        users.get('user').app_metadata.permissions = rights();
+    }
 });
 
 test('sale header options and creation require sales.create and assign transaction numbers', async () => {
@@ -1952,9 +2057,11 @@ test('sale item CRUD enforces sales rights, snapshots price by sale date, and so
         users.get('user').app_metadata.permissions = rights({ sales: ['delete'] });
         const removed = await request('/api/sales/TR000001/details/AD0001', 'user', { method: 'DELETE' });
         assert.equal(removed.status, 200);
-        assert.equal(salesDetailRecords.find((item) =>
+        const deletedItem = salesDetailRecords.find((item) =>
             item.transno === 'TR000001' && item.prodcode === 'AD0001'
-        ).is_deleted, true);
+        );
+        assert.equal(deletedItem.is_deleted, true);
+        assert.ok(deletedItem.deleted_at);
 
         users.get('user').app_metadata.permissions = rights({ sales: ['create'] });
         const restored = await request('/api/sales/TR000001/details', 'user', {
@@ -1963,6 +2070,9 @@ test('sale item CRUD enforces sales rights, snapshots price by sale date, and so
         });
         assert.equal(restored.status, 201);
         assert.equal(restored.body.item.unitPrice, 125.5);
+        assert.equal(salesDetailRecords.find((item) =>
+            item.transno === 'TR000001' && item.prodcode === 'AD0001'
+        ).deleted_at, null);
         assert.equal(salesDetailRecords.find((item) =>
             item.transno === 'TR000001' && item.prodcode === 'AD0001'
         ).is_deleted, false);
