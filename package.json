@@ -4,6 +4,7 @@
   "description": "Database setup, configuration, and migration runner for the Hope, Inc. ERP project (Supabase/PostgreSQL).",
   "main": "index.js",
   "scripts": {
+    "test": "node --test database/test/*.test.js",
     "test": "node --check database/migrate.js",
     "db:migrate": "node database/migrate.js"
   },

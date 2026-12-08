@@ -214,6 +214,7 @@ require.cache[require.resolve('../src/config/supabaseAdmin')] = {
             return { data: null, error: new Error('Unknown RPC') };
         },
         from: (table) => {
+            assert.equal(table, 'application_audit_log');
             if (table === 'auth_email_tokens') {
                 return {
                     insert: async (entry) => {
