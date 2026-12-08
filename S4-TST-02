@@ -1,0 +1,16 @@
+Test Cases: Payment and Balance
+
+Recording Payments
+TC-01: Record full payment against an open balance - Enter a payment matching the remaining balance on an eligible transaction or customer account and submit -> Payment is recorded in the database, balance updates to zero or settled state, and payment history reflects the entry.
+TC-02: Record partial payment and update remaining balance - Enter a payment amount less than the outstanding balance and submit -> Partial payment is saved, remaining balance decreases by the exact paid amount, and status reflects partial payment or remaining balance accurately.
+TC-03: Record multiple partial payments over time - Apply two or more valid partial payments sequentially until settled -> Each payment is recorded separately with accurate amounts/dates and the running balance decreases cleanly after each payment.
+TC-04: Reject payment with invalid, zero, or negative amount - Attempt to submit a payment with blank, zero, negative, or non-numeric amount -> Submission is blocked with a clear validation error message and neither payment history nor balance is altered.
+
+Overpayment, Balance Calculation, and Cancellation
+TC-05: Handle overpayment or amount exceeding balance - Attempt to record a payment greater than the remaining balance -> System either rejects the overpayment with a clear error or applies the defined overpayment/credit rule consistently without corrupting balance math.
+TC-06: Verify customer or transaction balance computation - Compare displayed balance against total charges/transactions minus recorded payments -> Displayed balance matches the calculated balance across list, detail, and summary views without rounding or sync errors.
+TC-07: Cancel, void, or reverse a payment and recalculate balance - Cancel, void, or reverse an eligible payment entry -> Payment status or reversal is recorded cleanly and the affected balance increases back by the reversed amount.
+TC-08: Cancel or discard unsaved payment entry - Open payment entry, enter values or cancel before submitting -> No payment record is created and existing balance remains unchanged.
+
+Permissions and Integrity
+TC-09: Unauthorized access to payment or balance actions - Attempt to view, record, or reverse payments without required role permissions -> Restricted controls are hidden/disabled in UI and server rejects unauthorized requests without modifying payments or balances.
