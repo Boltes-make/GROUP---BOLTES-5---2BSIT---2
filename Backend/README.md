@@ -49,7 +49,7 @@ Apply `supabase/migrations/202612080005_employee_directory.sql` in the Supabase 
 
 ### Job history
 
-Apply `supabase/migrations/202612080006_job_history.sql` in the Supabase SQL Editor before managing employee job history. The migration preserves an existing legacy `jobhistory` table or creates it when absent, adds the soft-delete flag, and restricts direct table access to the backend service role. The Employee List's History action lists effective-dated job and department assignments with salary. Users with `hr.create` can add records; `hr.edit` can update the job, department, effective date, and salary; `hr.delete` can soft-delete records. Effective dates must fall within the employee's hire/separation dates, salary must be non-negative with up to two decimal places, and selected jobs and departments must be active. Deleted records remain for audit, and their employee/job/effective-date key stays reserved. Admins and Superadmins bypass module permissions.
+Apply `supabase/migrations/202612080006_job_history.sql` in the Supabase SQL Editor before managing employee job history. The migration preserves an existing legacy `jobhistory` table or creates it when absent, adds the soft-delete flag, and restricts direct table access to the backend service role. The Employee List's History action lists effective-dated job and department assignments with salary. In User Management, grant the separate **View Job History** right to users who may see job history or salary; `hr.view` alone continues to allow the employee list and basic profile only. Creating, editing, and deleting records also requires the corresponding `hr.create`, `hr.edit`, or `hr.delete` right. Effective dates must fall within the employee's hire/separation dates, salary must be non-negative with up to two decimal places, and selected jobs and departments must be active. Deleted records remain for audit, and their employee/job/effective-date key stays reserved. Admins and Superadmins bypass module permissions. No additional database migration is needed for the new right.
 
 ### Product list
 
@@ -61,4 +61,4 @@ The Price History action on each current product lists its effective-dated unit 
 
 ### Employee profile and job timeline
 
-The Employee List's Profile action opens a read-only summary of an active or separated employee and a chronological timeline of their job-history records, including effective date, job, department, and salary. Profile access uses `hr.view` and the existing job-history API; no additional migration is required beyond the employee directory and job-history migrations.
+The Employee List's Profile action opens a read-only summary of an active or separated employee for users with `hr.view`. Its chronological job-history timeline, including effective date, job, department, and salary, is visible only to users with the **View Job History** right. No additional migration is required beyond the employee directory and job-history migrations.

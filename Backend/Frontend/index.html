@@ -312,10 +312,10 @@
               <span id="department-page-label" aria-live="polite"></span>
               <button class="row-action" id="department-next-page" type="button">Next</button>
             </nav>
-            <div class="user-list-heading">
+            <div class="user-list-heading management-subheading">
               <h2 id="job-list-heading">Jobs</h2>
               <span id="job-count" aria-live="polite"></span>
-              <button class="row-action" id="add-job-button" type="button" hidden>+ Add Job</button>
+              <button class="submit-button add-user-button" id="add-job-button" type="button" hidden>+ Add Job</button>
             </div>
             <div class="department-controls">
               <label class="visually-hidden" for="job-search">Search jobs</label>
@@ -346,10 +346,10 @@
               <span id="job-page-label" aria-live="polite"></span>
               <button class="row-action" id="job-next-page" type="button">Next</button>
             </nav>
-            <div class="user-list-heading">
+            <div class="user-list-heading management-subheading">
               <h2 id="employee-list-heading">Employee List</h2>
               <span id="employee-count" aria-live="polite"></span>
-              <button class="row-action" id="add-employee-button" type="button" hidden>+ Add Employee</button>
+              <button class="submit-button add-user-button" id="add-employee-button" type="button" hidden>+ Add Employee</button>
             </div>
             <div class="department-controls">
               <label class="visually-hidden" for="employee-search">Search employees</label>
@@ -495,7 +495,7 @@
           <div class="rights-table-scroll">
             <table class="rights-table">
               <thead>
-                <tr><th scope="col">Module</th><th scope="col">View</th><th scope="col">Create</th><th scope="col">Edit</th><th scope="col">Delete</th></tr>
+                <tr><th scope="col">Module</th><th scope="col">View</th><th scope="col">Create</th><th scope="col">Edit</th><th scope="col">Delete</th><th scope="col">View Job History</th></tr>
               </thead>
               <tbody id="rights-table-body"></tbody>
             </table>
@@ -727,7 +727,10 @@
             <dd><span class="user-status" id="employee-profile-status"></span></dd>
           </div>
         </dl>
-        <section aria-labelledby="employee-profile-timeline-title">
+        <p class="card-note" id="employee-profile-history-restricted" hidden>
+          Job history and salary are hidden because you do not have the View Job History permission.
+        </p>
+        <section id="employee-profile-timeline-section" aria-labelledby="employee-profile-timeline-title">
           <div class="user-list-heading">
             <h2 id="employee-profile-timeline-title">Job Timeline</h2>
             <span id="employee-profile-timeline-count" aria-live="polite"></span>
