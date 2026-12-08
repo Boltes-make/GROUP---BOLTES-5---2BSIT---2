@@ -1,0 +1,31 @@
+Full Regression Test: Across All Modules
+
+Scope
+- Re-verify all modules and cross-module workflows across the system after recent sprint updates, including Authentication and User Management, Roles and Per-Right Permissions, Customer and Product (with Price History and Soft Delete/Restore), Department, Job, and Employee (with Job History and Salary), Sales Transaction (with Price-As-Of-Date), Payment and Balance, and all Seven Reports (Date Range, Top N, Per-Report Rights, Print / Save as PDF).
+- Target areas: auth.html, app.js, index.html, dashboard.html, styles.css, dashboard.css, Backend, database, and scripts.
+
+Authentication, Users, and Roles
+TC-01: Registration, login, password reset, and session handling -> Register new account, test valid/invalid login, set/reset password (including expired/reused tokens), log out, and verify protected routes reject post-logout access -> Flows work cleanly, invalid/expired tokens are blocked, and session access clears without console or server errors.
+TC-02: User lifecycle, Superadmin guard, and role permissions -> Test add, edit, approve, block/unblock, and designate admin flows, verify Admin cannot view/modify Superadmin, and confirm last-superadmin guard -> Permitted actions persist, restricted role changes are blocked in UI and on the server, and Superadmin/last-superadmin protections hold.
+
+Master Data, History, and Soft Delete / Restore
+TC-03: Customer module CRUD, search/filter, and validation -> View, search/filter, create, edit, change status, and delete/cancel customer records, including duplicate identifier and invalid/blank field checks -> Valid changes save and display accurately; invalid/duplicate entries are blocked with clear errors; cancelled actions leave records unchanged.
+TC-04: Product catalog, price updates, and price history -> View, search/filter, create, and edit products, apply multiple price updates, test invalid/non-positive prices, and check price history -> Valid prices and history entries save without overwriting past records; invalid prices are rejected without creating history entries.
+TC-05: Soft delete, restore, and active children blockers -> Soft delete and restore eligible records, test deletion when active children exist, and test conflicting/invalid restore states -> Eligible records soft delete and restore cleanly; active children block deletion; invalid/conflicting restores are rejected.
+TC-06: Department and Job management -> View, search/filter, create, edit, change status, and delete/cancel department and job records, including duplicate/invalid inputs and linked dependencies -> Valid updates persist in UI and database; invalid/duplicate inputs and restricted actions are blocked cleanly.
+TC-07: Employee CRUD and Job History (effective date, salary) -> Create, view, search/filter, edit, change status, and delete/cancel employees, and test job history recording, ordering, effective dates, and salary updates -> Employee and job history records update accurately with proper ordering and validation; invalid dates or salaries are rejected without corrupting history.
+
+Sales, Payments, and Balances
+TC-08: Sales transaction CRUD and Price-As-Of-Date -> Create sales transactions with valid customers, items, quantities, and dates, test backdated/historical, current, future/out-of-range, and multi-item price-as-of-date rules, and test invalid/inactive/deleted selections -> Valid sales save with accurate line items, price-as-of-date resolution, and totals; later price edits do not alter past sales; invalid/inactive selections are blocked.
+TC-09: Payment recording, balance updates, and reversals -> Record full, partial, and sequential payments, test invalid/zero/negative or overpayment cases, verify balance math, and test payment reversal/cancellation -> Payments update open/settled balances accurately, invalid amounts are blocked, and reversals restore balance properly.
+
+Permissions, Salary Visibility, and Reports
+TC-10: Salary visibility and per-right permissions across modules -> Compare accounts with and without salary view right and test per-right permissions across Department, Job, Employee, Job History/Compensation, and other modules -> Authorized users see permitted data/actions; unauthorized users have salary hidden/masked or controls hidden/disabled and direct server requests rejected.
+TC-11: All seven reports - loading, Date Range, Top N, rights, and Print / Save as PDF -> Load all seven reports and empty states, apply valid/invalid/boundary Date Range and Top N filters, check per-report rights, and trigger Print / Save as PDF -> All seven reports load cleanly, filters and permissions apply accurately, and Print / Save as PDF outputs expected report and filter details.
+
+End-to-End Flow and Stability
+TC-12: Full end-to-end flow and cross-module data consistency -> Run register, approve, assign rights, login, sell, pay, and run reports end to end, then verify balances, report totals, and previously fixed bugs -> Entire workflow completes with matching balances and report figures, zero uncaught console errors, no HTTP 5xx errors, and no regressions.
+
+Pass Criteria
+- All regression test cases (TC-01 to TC-12) pass across every module and integrated flow without blocking bugs or regressions.
+- Zero uncaught console errors, unhandled server errors (HTTP 5xx), or unauthorized data exposure or state changes occur.
