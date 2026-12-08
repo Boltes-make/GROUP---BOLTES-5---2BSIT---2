@@ -1,0 +1,591 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sales Entry Wireframe</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: Inter, "Segoe UI", Arial, sans-serif;
+      color: #1e293b;
+      background: #f3f6fb;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-width: 320px;
+      background: #f3f6fb;
+      font-size: 14px;
+    }
+
+    button,
+    input,
+    select,
+    textarea {
+      font: inherit;
+    }
+
+    :root,
+    body {
+      color: #333;
+      background: #fff;
+    }
+
+    .topbar {
+      height: 64px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 6%;
+      color: #fff;
+      background: #172554;
+    }
+
+    .brand {
+      font-size: 17px;
+      font-weight: 700;
+    }
+
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      color: #dbeafe;
+      font-size: 13px;
+    }
+
+    .avatar {
+      width: 32px;
+      height: 32px;
+      display: grid;
+      place-items: center;
+      border-radius: 50%;
+      color: #172554;
+      background: #bfdbfe;
+      font-weight: 700;
+    }
+
+    main {
+      width: min(1120px, 92%);
+      margin: 30px auto 48px;
+    }
+
+    .breadcrumb {
+      margin-bottom: 18px;
+      color: #64748b;
+      font-size: 13px;
+    }
+
+    .page-heading {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 16px;
+      margin-bottom: 22px;
+    }
+
+    h1 {
+      margin: 0 0 5px;
+      color: #0f172a;
+      font-size: 27px;
+      letter-spacing: -0.5px;
+    }
+
+    .subtitle {
+      margin: 0;
+      color: #64748b;
+    }
+
+    .heading-actions {
+      display: flex;
+      gap: 10px;
+    }
+
+    .button {
+      min-height: 39px;
+      padding: 0 15px;
+      border: 1px solid #cbd5e1;
+      border-radius: 7px;
+      color: #334155;
+      background: #fff;
+      font-weight: 600;
+    }
+
+    .button-primary {
+      border-color: #2563eb;
+      color: #fff;
+      background: #2563eb;
+    }
+
+    .card {
+      margin-bottom: 18px;
+      overflow: hidden;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      background: #fff;
+      box-shadow: 0 3px 12px rgba(15, 23, 42, 0.035);
+    }
+
+    .card-heading {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 17px 20px;
+      border-bottom: 1px solid #e8edf4;
+    }
+
+    h2 {
+      margin: 0;
+      color: #0f172a;
+      font-size: 16px;
+    }
+
+    .step {
+      display: inline-grid;
+      width: 24px;
+      height: 24px;
+      margin-right: 8px;
+      place-items: center;
+      border-radius: 50%;
+      color: #1d4ed8;
+      background: #eff6ff;
+      font-size: 12px;
+    }
+
+    .card-body {
+      padding: 20px;
+    }
+
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 18px 16px;
+    }
+
+    .field label {
+      display: block;
+      margin-bottom: 7px;
+      color: #475569;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .required {
+      color: #dc2626;
+    }
+
+    .control {
+      width: 100%;
+      height: 40px;
+      padding: 0 11px;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      outline: none;
+      color: #334155;
+      background: #fff;
+    }
+
+    .control::placeholder {
+      color: #94a3b8;
+    }
+
+    .control:disabled {
+      background: #f8fafc;
+    }
+
+    .item-tools {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .search {
+      max-width: 360px;
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: left;
+      white-space: nowrap;
+    }
+
+    th {
+      padding: 12px 10px;
+      color: #64748b;
+      background: #f8fafc;
+      font-size: 11px;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+
+    td {
+      padding: 10px;
+      border-top: 1px solid #edf1f6;
+    }
+
+    .item-name {
+      color: #1e293b;
+      font-weight: 600;
+    }
+
+    .item-code {
+      margin-top: 3px;
+      color: #94a3b8;
+      font-size: 11px;
+    }
+
+    .table-input {
+      width: 76px;
+      height: 34px;
+      padding: 0 8px;
+      border: 1px solid #d5deea;
+      border-radius: 5px;
+      color: #334155;
+      background: #fff;
+    }
+
+    .amount {
+      font-weight: 600;
+    }
+
+    .remove {
+      border: 0;
+      color: #94a3b8;
+      background: transparent;
+      font-size: 18px;
+    }
+
+    .add-line {
+      margin-top: 14px;
+      padding: 0;
+      border: 0;
+      color: #2563eb;
+      background: transparent;
+      font-weight: 600;
+    }
+
+    .summary-layout {
+      display: grid;
+      grid-template-columns: 1fr 330px;
+      gap: 28px;
+    }
+
+    textarea.control {
+      height: 92px;
+      padding: 10px 11px;
+      resize: vertical;
+    }
+
+    .totals {
+      padding: 14px 16px;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      background: #f8fafc;
+    }
+
+    .total-row {
+      display: flex;
+      justify-content: space-between;
+      padding: 7px 0;
+      color: #475569;
+    }
+
+    .grand-total {
+      margin-top: 6px;
+      padding-top: 13px;
+      border-top: 1px solid #dbe3ee;
+      color: #0f172a;
+      font-size: 16px;
+      font-weight: 700;
+    }
+
+    .bottom-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+      margin-top: 22px;
+    }
+
+    @media (max-width: 760px) {
+      .form-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .summary-layout {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (max-width: 520px) {
+      .topbar {
+        padding: 0 4%;
+      }
+
+      main {
+        width: 92%;
+        margin-top: 22px;
+      }
+
+      .topbar-right span {
+        display: none;
+      }
+
+      .page-heading {
+        flex-direction: column;
+      }
+
+      .heading-actions,
+      .heading-actions .button {
+        width: 100%;
+      }
+
+      .form-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .card-body {
+        padding: 16px;
+      }
+
+      .item-tools {
+        flex-direction: column;
+      }
+
+      .search {
+        max-width: none;
+      }
+    }
+
+    .topbar {
+      color: #222;
+      background: #f5f5f5;
+      border-bottom: 1px solid #888;
+    }
+
+    .topbar-right {
+      color: #444;
+    }
+
+    .avatar,
+    .step {
+      border: 1px solid #888;
+      border-radius: 0;
+      color: #333;
+      background: #e8e8e8;
+    }
+
+    .card {
+      border-color: #888;
+      border-radius: 0;
+      box-shadow: none;
+    }
+
+    .card-heading,
+    th {
+      background: #eee;
+      border-color: #999;
+    }
+
+    h1,
+    h2,
+    .item-name,
+    .grand-total {
+      color: #222;
+    }
+
+    .subtitle,
+    .breadcrumb,
+    .field label,
+    th,
+    .total-row,
+    .required,
+    .item-code {
+      color: #555;
+    }
+
+    .button,
+    .control,
+    .table-input,
+    .remove {
+      border-color: #888;
+      border-radius: 0;
+      color: #333;
+      background: #fff;
+    }
+
+    .button-primary {
+      border-color: #666;
+      color: #222;
+      background: #ddd;
+    }
+
+    td {
+      border-color: #bbb;
+    }
+
+    .totals {
+      border-color: #888;
+      border-radius: 0;
+      background: #f5f5f5;
+    }
+
+    .grand-total {
+      border-color: #999;
+    }
+
+    .add-line {
+      padding: 8px 10px;
+      border: 1px dashed #888;
+      color: #333;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">SALES DESK</div>
+    <div class="topbar-right">
+      <span>Sales</span>
+      <span>Help</span>
+      <div class="avatar">A</div>
+    </div>
+  </header>
+
+  <main>
+    <div class="breadcrumb">Sales &nbsp; / &nbsp; New sale</div>
+    <div class="page-heading">
+      <div>
+        <h1>New Sale</h1>
+        <p class="subtitle">Create a sales transaction and add line items.</p>
+      </div>
+      <div class="heading-actions">
+        <button class="button" type="button">Save draft</button>
+        <button class="button button-primary" type="button">Complete sale</button>
+      </div>
+    </div>
+
+    <section class="card">
+      <div class="card-heading">
+        <h2><span class="step">1</span>Sale details</h2>
+        <span class="subtitle">Required fields marked <span class="required">*</span></span>
+      </div>
+      <div class="card-body">
+        <div class="form-grid">
+          <div class="field">
+            <label for="sales-number">Sales number</label>
+            <input class="control" id="sales-number" value="S-2026-00128" disabled>
+          </div>
+          <div class="field">
+            <label for="sales-date">Date <span class="required">*</span></label>
+            <input class="control" id="sales-date" type="date">
+          </div>
+          <div class="field">
+            <label for="customer">Customer <span class="required">*</span></label>
+            <select class="control" id="customer">
+              <option>Select customer</option>
+              <option>Walk-in customer</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="payment">Payment method</label>
+            <select class="control" id="payment">
+              <option>Select payment method</option>
+              <option>Cash</option>
+              <option>Card</option>
+              <option>Bank transfer</option>
+            </select>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-heading">
+        <h2><span class="step">2</span>Line items</h2>
+        <span class="subtitle">3 items</span>
+      </div>
+      <div class="card-body">
+        <div class="item-tools">
+          <input class="control search" aria-label="Search products" placeholder="Search or scan product">
+          <button class="button" type="button">Browse products</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Product</th>
+                <th>Unit price</th>
+                <th>Quantity</th>
+                <th>Discount</th>
+                <th>Amount</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><div class="item-name">Product name</div><div class="item-code">SKU-001</div></td>
+                <td><input class="table-input" value="₱ 0.00" aria-label="Unit price"></td>
+                <td><input class="table-input" type="number" value="1" min="1" aria-label="Quantity"></td>
+                <td><input class="table-input" value="₱ 0.00" aria-label="Discount"></td>
+                <td class="amount">₱ 0.00</td>
+                <td><button class="remove" type="button" aria-label="Remove item">&times;</button></td>
+              </tr>
+              <tr>
+                <td><div class="item-name">Product name</div><div class="item-code">SKU-002</div></td>
+                <td><input class="table-input" value="₱ 0.00" aria-label="Unit price"></td>
+                <td><input class="table-input" type="number" value="1" min="1" aria-label="Quantity"></td>
+                <td><input class="table-input" value="₱ 0.00" aria-label="Discount"></td>
+                <td class="amount">₱ 0.00</td>
+                <td><button class="remove" type="button" aria-label="Remove item">&times;</button></td>
+              </tr>
+              <tr>
+                <td><div class="item-name">Product name</div><div class="item-code">SKU-003</div></td>
+                <td><input class="table-input" value="₱ 0.00" aria-label="Unit price"></td>
+                <td><input class="table-input" type="number" value="1" min="1" aria-label="Quantity"></td>
+                <td><input class="table-input" value="₱ 0.00" aria-label="Discount"></td>
+                <td class="amount">₱ 0.00</td>
+                <td><button class="remove" type="button" aria-label="Remove item">&times;</button></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <button class="add-line" type="button">＋ Add line item</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-heading">
+        <h2><span class="step">3</span>Summary</h2>
+      </div>
+      <div class="card-body summary-layout">
+        <div class="field">
+          <label for="notes">Notes</label>
+          <textarea class="control" id="notes" placeholder="Add a note for this sale"></textarea>
+        </div>
+        <div class="totals">
+          <div class="total-row"><span>Subtotal</span><span>₱ 0.00</span></div>
+          <div class="total-row"><span>Discount</span><span>₱ 0.00</span></div>
+          <div class="total-row"><span>Tax</span><span>₱ 0.00</span></div>
+          <div class="total-row grand-total"><span>Total</span><span>₱ 0.00</span></div>
+        </div>
+      </div>
+    </section>
+
+    <div class="bottom-actions">
+      <button class="button" type="button">Cancel</button>
+      <button class="button" type="button">Save draft</button>
+      <button class="button button-primary" type="button">Complete sale</button>
+    </div>
+  </main>
+</body>
+</html>
