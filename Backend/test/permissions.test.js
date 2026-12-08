@@ -59,6 +59,7 @@ const productRecords = [
 const sentAuthEmails = [];
 let auditUnavailable = false;
 let createUserError = null;
+let productUpdateError = null;
 let sendAuthEmailError = null;
 let userLookupFetchFailures = 0;
 
@@ -338,6 +339,9 @@ require.cache[require.resolve('../src/config/supabaseAdmin')] = {
                             eq: (field, value) => { filters[field] = value; return query; },
                             select: () => query,
                             maybeSingle: async () => {
+                                if (productUpdateError) {
+                                    return { data: null, error: productUpdateError };
+                                }
                                 const product = productRecords.find((item) =>
                                     Object.entries(filters).every(([field, value]) => item[field] === value)
                                 );
@@ -481,9 +485,18 @@ test('product list requires product.view and supports search, unit, status, and 
     assert.equal(allProducts.status, 200);
     assert.equal(allProducts.body.total, 3);
     assert.equal(allProducts.body.products.some((product) => product.code === 'ZZ0001'), false);
+    assert.equal((await request('/api/products?deleted=true', 'user')).status, 403);
+
+    users.get('user').app_metadata.permissions = rights({ product: ['view', 'delete'] });
+    const archivedProducts = await request('/api/products?deleted=true', 'user');
+    assert.equal(archivedProducts.status, 200);
+    assert.equal(archivedProducts.body.total, 1);
+    assert.equal(archivedProducts.body.products[0].code, 'ZZ0001');
 
     assert.equal((await request('/api/products?status=active%2Cstatus.eq.inactive', 'user')).status, 400);
     assert.equal((await request('/api/products?page=0', 'user')).status, 400);
+    assert.equal((await request('/api/products?deleted=maybe', 'user')).status, 400);
+    users.get('user').app_metadata.permissions = rights({ product: ['view'] });
 });
 
 test('product create and edit enforce permissions, validate fields, and preserve product codes', async () => {
@@ -551,6 +564,64 @@ test('product create and edit enforce permissions, validate fields, and preserve
         method: 'PATCH',
         body: { ...updateBody, code: 'ZZ9999' }
     })).status, 404);
+});
+
+test('product archive and restore enforce delete permission and preserve archived records', async () => {
+    const product = {
+        prodcode: 'ZX0001',
+        description: 'Restorable product',
+        unit: 'pc',
+        status: 'Active',
+        is_deleted: false
+    };
+    productRecords.push(product);
+
+    try {
+        users.get('user').app_metadata.permissions = rights({ product: ['view'] });
+        assert.equal((await request('/api/products/ZX0001', 'user', { method: 'DELETE' })).status, 403);
+        assert.equal((await request('/api/products?deleted=true', 'user')).status, 403);
+        assert.equal((await request('/api/products/ZX0001/restore', 'user', { method: 'POST' })).status, 403);
+
+        users.get('user').app_metadata.permissions = rights({ product: ['view', 'delete'] });
+        productUpdateError = Object.assign(
+            new Error('Cannot delete product row: active related records still exist.'),
+            { code: 'P0001' }
+        );
+        const blockedArchive = await request('/api/products/ZX0001', 'user', { method: 'DELETE' });
+        assert.equal(blockedArchive.status, 409);
+        assert.match(blockedArchive.body.message, /active sales or price history/i);
+        productUpdateError = null;
+
+        const archived = await request('/api/products/ZX0001', 'user', { method: 'DELETE' });
+        assert.equal(archived.status, 200);
+        assert.equal(product.is_deleted, true);
+        assert.equal(productRecords.includes(product), true);
+
+        const currentList = await request('/api/products?search=ZX0001', 'user');
+        assert.equal(currentList.status, 200);
+        assert.equal(currentList.body.total, 0);
+
+        const archivedList = await request('/api/products?search=ZX0001&deleted=true', 'user');
+        assert.equal(archivedList.status, 200);
+        assert.equal(archivedList.body.total, 1);
+        assert.equal(archivedList.body.products[0].code, 'ZX0001');
+        assert.equal((await request('/api/products/ZX0001', 'user', { method: 'DELETE' })).status, 404);
+
+        const restored = await request('/api/products/ZX0001/restore', 'user', { method: 'POST' });
+        assert.equal(restored.status, 200);
+        assert.equal(product.is_deleted, false);
+        assert.equal((await request('/api/products/ZX0001/restore', 'user', { method: 'POST' })).status, 404);
+
+        const restoredList = await request('/api/products?search=ZX0001', 'user');
+        assert.equal(restoredList.status, 200);
+        assert.equal(restoredList.body.total, 1);
+        assert.equal(restoredList.body.products[0].code, 'ZX0001');
+    } finally {
+        productUpdateError = null;
+        const index = productRecords.indexOf(product);
+        if (index >= 0) productRecords.splice(index, 1);
+        users.get('user').app_metadata.permissions = rights();
+    }
 });
 
 test('registration creates a pending Supabase user without email; approval confirms and emails the user', async () => {
