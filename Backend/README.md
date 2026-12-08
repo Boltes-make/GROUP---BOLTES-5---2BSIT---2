@@ -62,3 +62,4 @@ The Price History action on each current product lists its effective-dated unit 
 ### Employee profile and job timeline
 
 The Employee List's Profile action opens a read-only summary of an active or separated employee for users with `hr.view`. Its chronological job-history timeline, including effective date, job, department, and salary, is visible only to users with the **View Job History** right. No additional migration is required beyond the employee directory and job-history migrations.
+The Employee List's Profile action opens a read-only summary of an active or separated employee and a chronological timeline of their job-history records, including effective date, job, department, and salary. Profile access uses `hr.view` and the existing job-history API; no additional migration is required beyond the employee directory and job-history migrations.

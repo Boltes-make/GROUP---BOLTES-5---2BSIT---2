@@ -1886,6 +1886,13 @@ function renderEmployees(total) {
         historyButton.textContent = 'History';
         actionGroup.append(historyButton);
       }
+      const historyButton = document.createElement('button');
+      historyButton.type = 'button';
+      historyButton.className = 'row-action';
+      historyButton.dataset.employeeAction = 'history';
+      historyButton.dataset.employeeNo = employee.employeeNo;
+      historyButton.textContent = 'History';
+      actionGroup.append(historyButton);
     }
     if (showingArchived && canManageHR('delete')) {
       const restoreButton = document.createElement('button');
@@ -2048,6 +2055,7 @@ function openEmployeeProfile(employee) {
   document.querySelector('#employee-profile-history-restricted').hidden = canViewHistory;
   document.querySelector('#employee-profile-timeline-count').textContent =
     canViewHistory ? 'Loading...' : '';
+  document.querySelector('#employee-profile-timeline-count').textContent = 'Loading...';
   document.querySelector('#employee-profile-job-timeline').replaceChildren();
   document.querySelector('#empty-employee-profile-timeline').hidden = true;
   clearMessage(employeeProfileMessage);
@@ -2055,6 +2063,7 @@ function openEmployeeProfile(employee) {
   if (canViewHistory) {
     void loadEmployeeProfileTimeline(employee, employeeProfileRequestId);
   }
+  void loadEmployeeProfileTimeline(employee, employeeProfileRequestId);
 }
 
 async function loadEmployeeProfileTimeline(employee, requestId) {
