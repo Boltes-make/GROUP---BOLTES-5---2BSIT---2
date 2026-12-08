@@ -1,0 +1,23 @@
+End-to-End Test: Register, Approve, Assign Rights, Login, Sell, Pay, Run Reports
+
+Phase 1: Register, Approve, Assign Rights, and Login
+E2E-01: Register new account with valid details -> Registration succeeds, account saves in pending/unapproved status in the database, and login is blocked until approved.
+E2E-02: Block login while account is unapproved -> Attempt to log in before approval -> Login is rejected with a clear message and user cannot enter authenticated views or access protected resources.
+E2E-03: Approve pending account -> Authorized approver/admin approves the registered user -> Account status changes to approved/active and persists without console or server errors.
+E2E-04: Assign role and required per-right permissions -> Assign role and rights (sales transaction, payment/balance, target report permissions, plus needed master data or visibility rights) -> Rights persist in the database and reflect in the user's permission configuration.
+E2E-05: Log in with approved account and verify initial UI state -> Log in with approved credentials and navigate/refresh core views -> Login succeeds, session is established, and permitted menus/actions appear while restricted menus/actions stay hidden or disabled.
+
+Phase 2: Sell and Pay Flow
+E2E-06: Create sales transaction with valid customer, items, and date -> Select active customer, valid product(s) and quantity, and valid transaction/as-of date, then submit -> Sales transaction saves cleanly with accurate line items, price-as-of-date resolution, and computed total.
+E2E-07: Verify price-as-of-date behavior during sale -> Create a sale on a date matching a specific price history window or backdated/current price rule -> Transaction applies the expected historical or current price without altering earlier transactions or current catalog price.
+E2E-08: Reject invalid or unauthorized sales transaction -> Attempt to create a sale with missing/invalid fields, inactive/deleted customer or product, or missing sales permission -> Creation is blocked in UI and on the server with no transaction or balance created.
+E2E-09: Record partial payment against open balance -> Enter a partial payment amount less than the open balance and submit -> Partial payment saves cleanly, payment history records the entry, and remaining balance decreases accurately.
+E2E-10: Record remaining/full payment to settle balance -> Enter a payment covering the remaining balance and submit -> Payment saves cleanly, remaining balance updates to zero/settled state, and transaction/account status reflects settlement.
+E2E-11: Reject invalid or unauthorized payment -> Attempt to submit zero/negative/invalid payment or pay without payment permission -> Submission is blocked in UI and on the server without altering balance or payment history.
+
+Phase 3: Run Reports, Filters, Print / Save as PDF, and Data Consistency
+E2E-12: View relevant reports reflecting the new sale and payment -> Open sales, balance, or summary reports for the test user's permitted scope -> Reports load cleanly with the newly created sale and recorded payment reflected accurately.
+E2E-13: Apply date range and Top N filters on reports -> Apply valid date range and Top N filters where supported -> Filtered results and totals match the selected date range and Top N count without console or server errors.
+E2E-14: Trigger Print / Save as PDF on report -> Open a loaded report (with or without active filters) and trigger Print / Save as PDF -> Print/PDF view or dialog opens cleanly with report title, filter context, and formatted data.
+E2E-15: Enforce per-report rights and block unauthorized report access -> Attempt to open, filter, or print a report without that specific report right -> Restricted report is hidden/blocked in UI and rejected on the server.
+E2E-16: Verify end-to-end balance and report calculation consistency -> Compare initial sale amount, partial/full payments, remaining balance, and report totals -> All figures align across views and reports with zero console errors, HTTP 5xx failures, or data drift.
