@@ -1,0 +1,18 @@
+Test Cases: Job History (Effective Date, Salary)
+
+View and Order Job History
+TC-01: View job history records - Open the job history view for an eligible employee or job record -> Job history entries load cleanly with job details, effective date, and salary information without console or server errors.
+TC-02: Verify ordering and effective date display - View a record that has multiple job history entries across different effective dates -> Entries display with clear effective dates in expected chronological or reverse-chronological order without overlapping confusion.
+TC-03: Handle record with no prior job history - View job history for a newly created record that has no prior history changes -> Displays initial state or empty history message cleanly without console or server errors.
+
+Effective Date and Salary Changes
+TC-04: Record job history on initial assignment or change - Assign or update a job with a valid effective date and salary -> New job history entry is recorded with the specified effective date and salary amount, and active job/salary state reflects the change.
+TC-05: Record separate history entry on salary adjustment - Update the salary on a job or assignment with a valid effective date -> Salary updates as designed and a new job history entry records the new salary and effective date without erasing earlier entries.
+TC-06: Record separate history entry on effective date change - Update a job or assignment with a new effective date (and updated job/salary where applicable) -> History preserves both the previous entry and the new entry with accurate effective dates and salaries.
+TC-07: Historical entries remain intact after later changes - Perform a subsequent job, salary, or effective date update -> Earlier job history entries remain intact with their original effective dates and salaries.
+
+Validation, Edge Cases, and Permissions
+TC-08: Reject missing or invalid effective date - Attempt to save a job history or job/salary change with a blank or invalid effective date format -> Save is blocked with a clear validation error message and no invalid history entry is created.
+TC-09: Reject invalid, negative, or non-numeric salary - Attempt to enter a negative, invalid/non-numeric, or disallowed zero salary value -> Save is blocked with a validation error message and existing salary and history records stay unchanged.
+TC-10: Handle boundary or conflicting effective dates - Test boundary dates (such as start/end dates or backdated/future-dated entries if supported or restricted by business rules) -> System enforces date rules consistently with clear feedback and no corrupted history records.
+TC-11: Unauthorized access to job history or salary data - Attempt to view or modify job history, effective dates, or salary without required role permissions -> Restricted controls are hidden or disabled in UI and server rejects unauthorized requests without exposing or altering salary or history data.
