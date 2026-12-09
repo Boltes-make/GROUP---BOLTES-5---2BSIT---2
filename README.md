@@ -1,6 +1,6 @@
 # GROUP---BOLTES-5---2BSIT---2 (HOPE System)
 
-Repository para sa **GROUP BOLTES 5 (2BSIT-2)** at sa **HOPE** project. Nakapaloob dito ang backend application, database migrations at seed scripts, UI screens at review notes, test suites, at sprint planning/tracking deliverables para sa 8-week development cycle.
+Repository for **GROUP BOLTES 5 (2BSIT-2)** and the **HOPE** project. It contains the backend application, database migrations and seed scripts, UI screens and review notes, test suites, and sprint planning/tracking deliverables across the 8-week development cycle.
 
 ---
 
@@ -20,33 +20,33 @@ Repository para sa **GROUP BOLTES 5 (2BSIT-2)** at sa **HOPE** project. Nakapalo
 
 ## Project Overview
 
-Ang **HOPE** application ay binuo ng **GROUP BOLTES 5 (2BSIT-2)** upang magbigay ng structured workflows para sa user access control, master data management, human resources, at operational tracking. Dinisenyo ang proyekto upang maging malinaw ang paghahati ng gawain sa bawat sprint, may malinaw na access rules at audit trail, at madaling i-set up nang lokal nang hindi kailangan ng Docker.
+The **HOPE** application is developed by **GROUP BOLTES 5 (2BSIT-2)** to support structured workflows for user access control, master data management, human resources, and operational tracking. The project is organized around clear sprint deliverables, strict permission and audit boundaries, and straightforward local setup without requiring Docker.
 
 ---
 
 ## Core Modules & Features
 
 - **Authentication & Account Lifecycle**
-  - User registration, login/logout, session handling, password hashing, at first-login password setup.
-  - Forgot/reset password flow gamit ang hashed tokens na may expiration at one-time use validation.
-  - Account status checks (hal. pending/waiting approval, active, o blocked users na hindi nakakapag-sign in).
+  - User registration, login/logout, session management, password hashing, and first-login password setup.
+  - Forgot/reset password flow using hashed tokens with expiration and single-use checks.
+  - Account status handling (such as pending approval, active, or blocked users unable to sign in).
 - **Role-Based Access Control (RBAC) & User Management**
-  - Role hierarchy (Superadmin, Admin, at standard users) at per-action rights bawat module.
-  - User Management screen para sa pag-add, edit, block/unblock, approval ng pending users, at pag-designate ng admins, kabilang ang last-superadmin guard at pagtatago ng superadmin accounts mula sa regular admin kung naaangkop.
-  - Rights assignment dialog at dynamic navigation/module tiles at server-side permission enforcement.
+  - Role hierarchy (Superadmin, Admin, and standard users) with per-action rights by module.
+  - User Management screen for adding, editing, blocking/unblocking users, approving pending accounts, and designating admins—including last-superadmin protection and hiding superadmin accounts from regular admins where applicable.
+  - Rights assignment dialog, dynamic navigation/module tiles, and server-side permission checks.
 - **Customer, Product & Price History**
-  - Customer at Product lists na may search, filter, create/edit forms, soft delete/restore, active views, at child-record delete checks.
-  - Price history management (add, edit, delete price na may effective date), current price lookup as of a given date, at validation constraints.
+  - Customer and Product lists with search and filtering, create/edit forms, soft delete/restore, active views, and child-record deletion checks.
+  - Price history management (add, edit, and delete prices with effective dates), point-in-time price queries ("as of a given date"), and validation constraints.
 - **Human Resources (Department, Job & Employee)**
-  - CRUD operations para sa Departments at Jobs, pati Employee management na may search, filter, create/edit workflows, at permission checks.
+  - CRUD workflows for Departments and Jobs, plus Employee management with search, filtering, create/edit forms, and permission checks.
 - **Sprint 4 & Final Integration**
-  - Pagkumpleto ng natitirang module/feature workflows, cross-module permission checks, end-to-end verification, regression testing, at demo readiness.
+  - Completion of remaining module workflows, cross-module permission and audit verification, regression testing, usability fixes, and final release/demo readiness.
 
 ---
 
 ## Sprint Roadmap (Sprints 1–4)
 
-Ang proyekto ay naka-plano sa loob ng **8 linggo** (4 na sprints, tig-2 linggo bawat sprint):
+The project spans **8 weeks** across **4 sprints** (2 weeks per sprint):
 
 | Sprint | Weeks | Main Focus | Key Deliverables |
 | :--- | :--- | :--- | :--- |
@@ -59,25 +59,25 @@ Ang proyekto ay naka-plano sa loob ng **8 linggo** (4 na sprints, tig-2 linggo b
 
 ## Team Roles & Responsibilities
 
-Bawat task sa sprint plan ay naka-grupo ayon sa role at task code (`DEV`, `DBA`, `TST`, `UIX`, `SM`):
+Tasks across the sprint plan are organized by role and task ID prefix (`DEV`, `DBA`, `TST`, `UIX`, `SM`):
 
-- **Developer (`DEV`)**: Nagpapatupad ng application code, API endpoints, UI forms/lists, session/permission enforcement, `audit_log` integration, at bug fixes.
-- **DB Admin (`DBA`)**: Nangangasiwa sa database setup, migration scripts, tables, views, indexes, constraints, seed/demo data, at audit functions/triggers.
-- **Tester (`TST`)**: Gumagawa ng test plans at acceptance test cases, nagsasagawa ng permission matrix, edge-case, at regression tests, at nagbe-verify ng bug fixes.
-- **UI/UX Designer (`UIX`)**: Nagdidisenyo ng design system, wireframes, hi-fi mockups, empty/loading/error/confirmation states, developer handoff notes, at usability reviews.
-- **Scrum Master (`SM`)**: Nag-oorganisa ng sprint planning at boards, nagmo-monitor ng progress/impediments, velocity, burndown, release/demo readiness, peer evaluations, at sprint reviews/retrospectives.
+- **Developer (`DEV`)**: Implements application code, API endpoints, UI forms/lists, session and permission checks, `audit_log` integration, and bug fixes.
+- **DB Admin (`DBA`)**: Maintains database setup, migration scripts, tables, views, indexes, constraints, seed/demo data, and audit functions/triggers.
+- **Tester (`TST`)**: Prepares test plans and acceptance test cases, executes permission matrix, edge-case, and regression tests, and verifies bug fixes.
+- **UI/UX Designer (`UIX`)**: Creates the design system, wireframes, high-fidelity mockups, empty/loading/error/confirmation states, developer handoff notes, and usability reviews.
+- **Scrum Master (`SM`)**: Facilitates sprint planning and boards, tracks progress/impediments, velocity, and burndown, coordinates release/demo readiness and peer evaluations, and leads sprint reviews and retrospectives.
 
 ---
 
 ## Repository Structure
 
-Narito ang pangkalahatang ayos ng mga folder at mahahalagang file sa repository (maaaring madagdagan habang umuusad ang bawat PR):
+High-level layout of key directories and files in the repository (subject to updates as PRs are merged):
 
 ```text
 GROUP---BOLTES-5---2BSIT---2/
-├── Backend/              # Server/API routes, auth/RBAC middleware, controllers, at business logic
-├── database/             # SQL scripts, schema migrations, seed data, views, at audit logic
-├── scripts/              # Helper at migration runner scripts
-├── .env.example          # Template ng required environment variables (walang actual secrets)
-├── README.md             # Project documentation at setup guide
-└── USABILITY_REVIEW.md   # Usability review findings at action/fix notes
+├── Backend/              # API routes, auth/RBAC middleware, controllers, and business logic
+├── database/             # SQL scripts, schema migrations, seed data, views, and audit logic
+├── scripts/              # Helper and migration runner scripts
+├── .env.example          # Template of required environment variables (no real secrets)
+├── README.md             # Project documentation and setup guide
+└── USABILITY_REVIEW.md   # Usability review findings and fix notes
