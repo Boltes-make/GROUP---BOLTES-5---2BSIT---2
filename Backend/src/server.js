@@ -436,7 +436,7 @@ app.get('/api/admin/audit-log', requireSuperAdmin, async (req, res) => {
     try {
         const adminClient = createSupabaseAdminClient();
         const fetchPage = (timestampColumn) => adminClient
-            .from('audit_log')
+            .from('application_audit_log')
             .select(
                 `id, actor_email, target_email, event_type, before_state, after_state, status, ${timestampColumn}`,
                 { count: 'exact' }
