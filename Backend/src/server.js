@@ -586,7 +586,11 @@ function parseDepartmentName(value) {
 }
 
 function departmentResponse(department) {
-    return { code: department.deptcode, name: department.deptname };
+    return {
+        code: department.deptcode,
+        name: department.deptname,
+        isDeleted: department.is_deleted === true
+    };
 }
 
 function parseJobInput(value) {
@@ -845,7 +849,7 @@ app.get('/api/departments', requireHRPermission('view'), async (req, res) => {
             const { data, error } = await adminClient
                 .from('department')
                 .select('deptcode,deptname,is_deleted')
-                .eq('is_deleted', deletedOnly)
+                .eq('is_deleted', false)
                 .order('deptcode', { ascending: true })
                 .range(offset, offset + productFetchPageSize - 1);
             if (error) {
