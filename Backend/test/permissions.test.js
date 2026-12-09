@@ -3068,8 +3068,6 @@ test('customer create and edit enforce permissions, validate input, and persist 
     assert.equal(created.status, 201);
     assert.equal(created.body.customer.fullName, 'Katherine Johnson');
     assert.equal(created.body.customer.email, body.email);
-    assert.equal(created.body.customer.stamp.action, 'CREATED');
-    assert.equal(created.body.customer.stamp.actor, users.get('user').email);
 
     const updatedBody = { ...body, fullName: 'Katherine G. Johnson', status: 'inactive' };
     assert.equal((await request(`/api/customers/${created.body.customer.id}`, 'user', {
@@ -3085,8 +3083,6 @@ test('customer create and edit enforce permissions, validate input, and persist 
     assert.equal(updated.status, 200);
     assert.equal(updated.body.customer.fullName, 'Katherine G. Johnson');
     assert.equal(updated.body.customer.status, 'inactive');
-    assert.equal(updated.body.customer.stamp.action, 'EDITED');
-    assert.equal(updated.body.customer.stamp.actor, users.get('user').email);
 
     assert.equal((await request('/api/customers/invalid-id', 'user', {
         method: 'PATCH',
@@ -3120,8 +3116,6 @@ test('customer archive and restore enforce permissions without deleting the reco
         const archived = await request(`/api/customers/${customer.id}`, 'user', { method: 'DELETE' });
         assert.equal(archived.status, 200);
         assert.ok(customer.deleted_at);
-        assert.equal(customer.latest_action, 'ARCHIVED');
-        assert.equal(customer.latest_actor, users.get('user').email);
         assert.ok(customerRecords.includes(customer));
 
         const activeList = await request('/api/customers', 'user');
@@ -3136,8 +3130,6 @@ test('customer archive and restore enforce permissions without deleting the reco
         const restored = await request(`/api/customers/${customer.id}/restore`, 'user', { method: 'POST' });
         assert.equal(restored.status, 200);
         assert.equal(customer.deleted_at, null);
-        assert.equal(customer.latest_action, 'RESTORED');
-        assert.equal(customer.latest_actor, users.get('user').email);
         assert.equal((await request(`/api/customers/${customer.id}/restore`, 'user', { method: 'POST' })).status, 404);
 
         const restoredList = await request('/api/customers', 'user');

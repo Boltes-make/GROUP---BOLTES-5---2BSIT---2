@@ -2937,26 +2937,6 @@ function renderCustomers(total) {
     statusCell.append(status);
     row.append(statusCell);
 
-    const stampCell = document.createElement('td');
-    const stamp = document.createElement('span');
-    stamp.className = 'activity-stamp';
-    const stampDate = customer.stamp?.at
-      ? new Date(customer.stamp.at).toLocaleString('en-US', {
-          year: 'numeric',
-          month: '2-digit',
-          day: '2-digit',
-          hour: 'numeric',
-          minute: '2-digit',
-          hour12: true
-        })
-      : '—';
-    stamp.textContent = customer.stamp
-      ? `${customer.stamp.action} ${customer.stamp.actor} ${stampDate}`
-      : '—';
-    stamp.title = stamp.textContent;
-    stampCell.append(stamp);
-    row.append(stampCell);
-
     const actionsCell = document.createElement('td');
     const actionGroup = document.createElement('div');
     actionGroup.className = 'row-actions';

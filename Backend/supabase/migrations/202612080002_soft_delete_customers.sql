@@ -18,15 +18,6 @@ revoke all on table public.customers from public, anon, authenticated;
 grant all on table public.customers to service_role;
 
 alter table public.customers add column if not exists deleted_at timestamptz;
-alter table public.customers add column if not exists latest_action text not null default 'CREATED'
-    check (latest_action in ('CREATED', 'EDITED', 'ARCHIVED', 'RESTORED'));
-alter table public.customers add column if not exists latest_actor text not null default 'system';
-alter table public.customers add column if not exists latest_at timestamptz not null default now();
-
-update public.customers
-set latest_at = created_at
-where latest_action = 'CREATED'
-    and latest_actor = 'system';
 
 create index if not exists customers_deleted_created_at_idx
     on public.customers (created_at desc)
@@ -45,9 +36,6 @@ returns table (
     phone text,
     status text,
     created_at timestamptz,
-    latest_action text,
-    latest_actor text,
-    latest_at timestamptz,
     total_count bigint
 )
 language sql
@@ -62,9 +50,6 @@ as $$
         c.phone,
         c.status,
         c.created_at,
-        c.latest_action,
-        c.latest_actor,
-        c.latest_at,
         count(*) over() as total_count
     from public.customers as c
     where c.deleted_at is null
@@ -93,9 +78,6 @@ returns table (
     phone text,
     status text,
     created_at timestamptz,
-    latest_action text,
-    latest_actor text,
-    latest_at timestamptz,
     total_count bigint
 )
 language sql
@@ -110,9 +92,6 @@ as $$
         c.phone,
         c.status,
         c.created_at,
-        c.latest_action,
-        c.latest_actor,
-        c.latest_at,
         count(*) over() as total_count
     from public.customers as c
     where c.deleted_at is not null
