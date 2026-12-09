@@ -1307,7 +1307,7 @@ require.cache[require.resolve('../src/config/supabaseAdmin')] = {
     })
 };
 
-const { app } = require('../src/server');
+const app = require('../src/server');
 let server;
 let baseUrl;
 
@@ -1319,6 +1319,12 @@ before(async () => {
 
 after(async () => {
     await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+});
+
+test('exports a Vercel-compatible Express handler and serves the frontend', async () => {
+    assert.equal(typeof app, 'function');
+    const response = await fetch(`${baseUrl}/index.html`);
+    assert.equal(response.status, 200);
 });
 
 async function request(pathname, token, options = {}) {

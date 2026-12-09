@@ -16,6 +16,12 @@
 
 Users register into Supabase Auth with the `pending` status and wait for a Superadmin to approve the account before signing in. Approval confirms the account, activates it, and sends an email notification. Approved registrations receive the regular User role and its default permissions. Blocked-account checks and server-side role permissions still apply.
 
+### Deploying on Vercel
+
+Set the Vercel project Root Directory to `Backend`. The Express app is exported for Vercel's Node runtime, and static frontend files are served from `public/`. Configure the required Supabase and administrator environment variables in the Vercel project settings; add the Gmail variables if approval and password-reset emails are needed. Do not commit environment secrets.
+
+The `202610010001_legacy_schema_baseline.sql` migration creates the legacy core tables and is only for a new, empty database. Check the target project's migration history and schema before applying migrations; do not run this baseline against an existing project.
+
 ### Approval notifications and password reset
 
 The backend sends account-approval notifications and password-reset OTPs through Gmail SMTP using Nodemailer. Registration itself does not send an email; new accounts stay pending until a Superadmin approves them. Password reset uses a six-digit code that expires after 10 minutes, can be resent every 60 seconds, and is invalidated after five incorrect attempts. Add these values to the project-root `.env.local` or `.env` file:
