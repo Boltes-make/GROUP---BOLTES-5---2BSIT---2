@@ -179,6 +179,8 @@ BEGIN
       FROM unnest(TG_ARGV) WITH ORDINALITY AS t(k, ord);
 
     IF TG_OP = 'INSERT' THEN
+        INSERT INTO audit_log (table_name, action, record_key, old_values, new_values, action_by)
+        VALUES (TG_TABLE_NAME, 'ADD', v_key, NULL, to_jsonb(NEW), audit_user());
     ELSE
         IF (to_jsonb(OLD) - 'stamp') = (to_jsonb(NEW) - 'stamp') THEN
             RETURN NULL;                             -- nothing changed, no log
@@ -188,6 +190,8 @@ BEGIN
                       WHEN OLD.is_deleted AND NOT NEW.is_deleted THEN 'RESTORE'
                       ELSE 'EDIT'
                     END;
+        INSERT INTO audit_log (table_name, action, record_key, old_values, new_values, action_by)
+        VALUES (TG_TABLE_NAME, v_action, v_key, to_jsonb(OLD), to_jsonb(NEW), audit_user());
     END IF;
     RETURN NULL;
 END;
