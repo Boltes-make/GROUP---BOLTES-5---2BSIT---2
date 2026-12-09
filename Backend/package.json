@@ -4,6 +4,7 @@
   "description": "HOPE Community registration and session-based authentication",
   "main": "src/server.js",
   "scripts": {
+    "build": "node scripts/build-vercel.js",
     "start": "node src/server.js",
     "test": "node --test"
   },
