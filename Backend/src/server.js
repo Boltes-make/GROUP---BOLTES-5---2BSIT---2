@@ -8,7 +8,7 @@ const { sendAuthEmail } = require('./services/email');
 
 const app = express();
 const PORT = Number(process.env.PORT || process.env.APP_PORT) || 3000;
-const frontendPath = path.resolve(__dirname, '../Frontend');
+const frontendPath = path.resolve(__dirname, '../public');
 const permissionModules = ['customer', 'product', 'hr', 'sales', 'reports'];
 const permissionActions = ['view', 'create', 'edit', 'delete'];
 const hrPermissionActions = [...permissionActions, 'view_job_history'];
