@@ -151,6 +151,7 @@
             <button class="nav-button module-nav" type="button" data-app-view="sales" hidden>Sales</button>
             <button class="nav-button module-nav" type="button" data-app-view="reports" hidden>Reports</button>
             <button class="nav-button" id="users-nav-button" type="button" data-app-view="users" hidden>User Management</button>
+            <button class="nav-button" id="audit-log-nav-button" type="button" data-app-view="audit-log" hidden>Audit Log</button>
             <button class="nav-button" type="button" data-app-view="settings">Settings</button>
           </nav>
           <button class="nav-button nav-logout" id="logout-button" type="button">Log out</button>
@@ -312,10 +313,10 @@
               <span id="department-page-label" aria-live="polite"></span>
               <button class="row-action" id="department-next-page" type="button">Next</button>
             </nav>
-            <div class="user-list-heading">
+            <div class="user-list-heading management-subheading">
               <h2 id="job-list-heading">Jobs</h2>
               <span id="job-count" aria-live="polite"></span>
-              <button class="row-action" id="add-job-button" type="button" hidden>+ Add Job</button>
+              <button class="submit-button add-user-button" id="add-job-button" type="button" hidden>+ Add Job</button>
             </div>
             <div class="department-controls">
               <label class="visually-hidden" for="job-search">Search jobs</label>
@@ -346,10 +347,10 @@
               <span id="job-page-label" aria-live="polite"></span>
               <button class="row-action" id="job-next-page" type="button">Next</button>
             </nav>
-            <div class="user-list-heading">
+            <div class="user-list-heading management-subheading">
               <h2 id="employee-list-heading">Employee List</h2>
               <span id="employee-count" aria-live="polite"></span>
-              <button class="row-action" id="add-employee-button" type="button" hidden>+ Add Employee</button>
+              <button class="submit-button add-user-button" id="add-employee-button" type="button" hidden>+ Add Employee</button>
             </div>
             <div class="department-controls">
               <label class="visually-hidden" for="employee-search">Search employees</label>
@@ -392,13 +393,67 @@
           </section>
 
           <section class="app-view" id="sales-view" aria-labelledby="sales-title" hidden>
-            <div class="page-heading"><span class="section-label">COMMUNITY PORTAL</span><h1 id="sales-title">Sales</h1></div>
-            <div class="dashboard-welcome"><h2>Sales workspace</h2><p>This module is ready for sales workflows; data operations are not connected yet.</p></div>
+            <div class="page-heading management-heading">
+              <div><span class="section-label">COMMUNITY PORTAL</span><h1 id="sales-title">Sales</h1></div>
+              <button class="submit-button add-user-button" id="add-sale-button" type="button" hidden>+ New Sale</button>
+            </div>
+            <div class="user-list-heading">
+              <h2 id="sales-list-heading">Sales List</h2>
+              <span id="sales-count" aria-live="polite"></span>
+            </div>
+            <label class="visually-hidden" for="sales-search">Search sales</label>
+            <input class="user-search" id="sales-search" type="search" maxlength="100"
+              placeholder="Search by transaction, date, customer, or salesperson...">
+            <label class="visually-hidden" for="sales-view-filter">Choose sales to view</label>
+            <select class="customer-filter" id="sales-view-filter" hidden>
+              <option value="active">Current sales</option>
+              <option value="deleted">Archived sales</option>
+            </select>
+            <p class="form-message" id="sales-message" role="status" aria-live="polite" hidden></p>
+            <div class="table-scroll">
+              <table class="user-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Transaction no.</th>
+                    <th scope="col">Sale date</th>
+                    <th scope="col">Customer</th>
+                    <th scope="col">Salesperson</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Archived at</th>
+                    <th scope="col">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="sales-table-body"></tbody>
+              </table>
+              <p class="empty-users" id="empty-sales" hidden>No sales found. Try changing your search or filter.</p>
+            </div>
+            <nav class="customer-pagination" id="sales-pagination" aria-label="Sales list pages" hidden>
+              <button class="row-action" id="sales-previous-page" type="button">Previous</button>
+              <span id="sales-page-label" aria-live="polite"></span>
+              <button class="row-action" id="sales-next-page" type="button">Next</button>
+            </nav>
           </section>
 
           <section class="app-view" id="reports-view" aria-labelledby="reports-title" hidden>
             <div class="page-heading"><span class="section-label">COMMUNITY PORTAL</span><h1 id="reports-title">Reports</h1></div>
-            <div class="dashboard-welcome"><h2>Reports workspace</h2><p>This module is ready for reports workflows; data operations are not connected yet.</p></div>
+            <div class="report-cards" id="report-cards"></div>
+            <p class="form-message" id="reports-message" role="status" aria-live="polite" hidden></p>
+            <section class="report-output" id="report-output" aria-labelledby="report-output-title" hidden>
+              <div class="report-output-heading">
+                <div>
+                  <h2 id="report-output-title"></h2>
+                  <p id="report-generated-at"></p>
+                </div>
+                <button class="secondary-button" id="report-print-button" type="button">Print / Save as PDF</button>
+              </div>
+              <div class="table-scroll">
+                <table class="user-table report-table">
+                  <thead id="report-table-head"></thead>
+                  <tbody id="report-table-body"></tbody>
+                </table>
+                <p class="empty-users" id="empty-report" hidden>No records found for this report.</p>
+              </div>
+            </section>
           </section>
 
           <section class="app-view" id="users-view" aria-labelledby="users-title" hidden>
@@ -464,6 +519,41 @@
           </form>
           </section>
 
+          <section class="app-view" id="audit-log-view" aria-labelledby="audit-log-title" hidden>
+            <div class="page-heading management-heading">
+              <div>
+                <span class="section-label">ADMINISTRATION</span>
+                <h1 id="audit-log-title">Audit Log</h1>
+              </div>
+            </div>
+            <div class="user-list-heading">
+              <h2>Recent activity</h2>
+              <span id="audit-log-count" aria-live="polite"></span>
+            </div>
+            <p class="form-message" id="audit-log-message" role="status" aria-live="polite" hidden></p>
+            <div class="table-scroll">
+              <table class="user-table audit-log-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Date and time</th>
+                    <th scope="col">Actor</th>
+                    <th scope="col">Event</th>
+                    <th scope="col">Target</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Changes</th>
+                  </tr>
+                </thead>
+                <tbody id="audit-log-table-body"></tbody>
+              </table>
+              <p class="empty-users" id="empty-audit-log" hidden>No audit log entries yet.</p>
+            </div>
+            <div class="audit-log-pagination" id="audit-log-pagination" hidden>
+              <button class="secondary-button" id="audit-log-previous-button" type="button">Previous</button>
+              <span id="audit-log-page-label" aria-live="polite"></span>
+              <button class="secondary-button" id="audit-log-next-button" type="button">Next</button>
+            </div>
+          </section>
+
           <section class="app-view" id="settings-view" aria-labelledby="settings-title" hidden>
           <div class="page-heading">
             <span class="section-label">ACCOUNT</span>
@@ -486,7 +576,7 @@
             <p class="card-note" id="rights-user-label"></p>
           </div>
           <div class="rights-toolbar">
-            <span>Choose module access and per-action rights.</span>
+            <span>An eligible report right automatically enables Reports View. Employee Job History also requires HR View Job History; balance reports have separate rights and include all active sales, including fully paid transactions.</span>
             <div>
               <button class="secondary-button" id="rights-all-button" type="button">All</button>
               <button class="secondary-button" id="rights-none-button" type="button">None</button>
@@ -495,7 +585,7 @@
           <div class="rights-table-scroll">
             <table class="rights-table">
               <thead>
-                <tr><th scope="col">Module</th><th scope="col">View</th><th scope="col">Create</th><th scope="col">Edit</th><th scope="col">Delete</th></tr>
+                <tr><th scope="col">Module</th><th scope="col">View</th><th scope="col">Create</th><th scope="col">Edit</th><th scope="col">Delete</th><th scope="col">View Job History</th><th scope="col">Product Master List</th><th scope="col">Active Employees</th><th scope="col">All Employees</th><th scope="col">Employee Job History</th><th scope="col">Top Customers</th><th scope="col">Top Products</th><th scope="col">Top Sales</th><th scope="col">Balance per Transaction</th><th scope="col">Balance per Customer</th></tr>
               </thead>
               <tbody id="rights-table-body"></tbody>
             </table>
@@ -696,6 +786,195 @@
         <div class="editor-actions price-history-close">
           <button class="secondary-button" id="close-employee-job-history-button" type="button">Close</button>
         </div>
+      </dialog>
+
+      <dialog class="rights-dialog employee-profile-dialog" id="employee-profile-dialog"
+        aria-labelledby="employee-profile-dialog-title">
+        <div class="card-heading">
+          <span class="section-label">HUMAN RESOURCES</span>
+          <h2 id="employee-profile-dialog-title">Employee Profile</h2>
+          <p class="card-note" id="employee-profile-employee-label"></p>
+        </div>
+        <dl class="employee-profile-summary">
+          <div>
+            <dt>Employee number</dt>
+            <dd id="employee-profile-number"></dd>
+          </div>
+          <div>
+            <dt>Full name</dt>
+            <dd id="employee-profile-name"></dd>
+          </div>
+          <div>
+            <dt>Hire date</dt>
+            <dd id="employee-profile-hire-date"></dd>
+          </div>
+          <div>
+            <dt>Separation date</dt>
+            <dd id="employee-profile-separation-date"></dd>
+          </div>
+          <div>
+            <dt>Employment status</dt>
+            <dd><span class="user-status" id="employee-profile-status"></span></dd>
+          </div>
+        </dl>
+        <p class="card-note" id="employee-profile-history-restricted" hidden>
+          Job history and salary are hidden because you do not have the View Job History permission.
+        </p>
+        <section id="employee-profile-timeline-section" aria-labelledby="employee-profile-timeline-title">
+          <div class="user-list-heading">
+            <h2 id="employee-profile-timeline-title">Job Timeline</h2>
+            <span id="employee-profile-timeline-count" aria-live="polite"></span>
+          </div>
+          <p class="form-message" id="employee-profile-message" role="status" aria-live="polite" hidden></p>
+          <ol class="employee-job-timeline" id="employee-profile-job-timeline"
+            aria-labelledby="employee-profile-timeline-title"></ol>
+          <p class="empty-users" id="empty-employee-profile-timeline" hidden>No job timeline records found.</p>
+        </section>
+        <div class="editor-actions employee-profile-close">
+          <button class="secondary-button" id="close-employee-profile-button" type="button">Close</button>
+        </div>
+      </dialog>
+
+      <dialog class="rights-dialog customer-dialog" id="sale-dialog" aria-labelledby="sale-dialog-title">
+        <form id="sale-form">
+          <div class="card-heading">
+            <span class="section-label">SALES</span>
+            <h2 id="sale-dialog-title">New Sale</h2>
+            <p class="card-note">The transaction number is assigned automatically when the sale is saved.</p>
+          </div>
+          <div class="field">
+            <label for="sale-form-transaction-number">Transaction number</label>
+            <input id="sale-form-transaction-number" type="text" value="Assigned on save" readonly>
+          </div>
+          <div class="field">
+            <label for="sale-form-date">Sale date</label>
+            <input id="sale-form-date" name="saleDate" type="date" required>
+          </div>
+          <div class="field">
+            <label for="sale-form-customer">Customer</label>
+            <select id="sale-form-customer" name="customerNo" required>
+              <option value="">Select a customer</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="sale-form-salesperson">Salesperson</label>
+            <select id="sale-form-salesperson" name="salespersonNo" required>
+              <option value="">Select a salesperson</option>
+            </select>
+          </div>
+          <p class="form-message" id="sale-form-message" role="status" aria-live="polite" hidden></p>
+          <div class="editor-actions">
+            <button class="submit-button" id="save-sale-button" type="submit"><span>Create Sale</span></button>
+            <button class="secondary-button" id="cancel-sale-button" type="button">Cancel</button>
+          </div>
+        </form>
+      </dialog>
+
+      <dialog class="rights-dialog sale-details-dialog" id="sale-details-dialog"
+        aria-labelledby="sale-details-dialog-title">
+        <div class="card-heading">
+          <span class="section-label">SALES</span>
+          <h2 id="sale-details-dialog-title">Sale Items</h2>
+          <p class="card-note" id="sale-details-sale-label"></p>
+        </div>
+        <p class="form-message" id="sale-details-message" role="status" aria-live="polite" hidden></p>
+        <div class="table-scroll">
+          <table class="user-table sale-detail-table">
+            <thead>
+              <tr>
+                <th scope="col">Product</th>
+                <th scope="col">Quantity</th>
+                <th scope="col">Unit price</th>
+                <th scope="col">Line total</th>
+                <th scope="col">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="sale-details-table-body"></tbody>
+          </table>
+          <p class="empty-users" id="empty-sale-details" hidden>No items on this sale yet.</p>
+        </div>
+        <div class="editor-actions sale-details-actions">
+          <button class="submit-button" id="add-sale-item-button" type="button" hidden>+ Add Item</button>
+          <button class="secondary-button" id="close-sale-details-button" type="button">Close</button>
+        </div>
+        <form class="sale-item-editor" id="sale-item-form" hidden>
+          <div class="card-heading">
+            <span class="section-label">SALE ITEM</span>
+            <h3 id="sale-item-form-title">Add Item</h3>
+          </div>
+          <div class="field">
+            <label for="sale-item-product">Product</label>
+            <select id="sale-item-product" name="productCode" required>
+              <option value="">Select a product</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="sale-item-quantity">Quantity</label>
+            <input id="sale-item-quantity" name="quantity" type="number" min="0.01"
+              max="99999999.99" step="0.01" required>
+          </div>
+          <div class="field">
+            <label for="sale-item-unit-price">Unit price on sale date</label>
+            <input id="sale-item-unit-price" type="text" value="Select a product" readonly>
+          </div>
+          <p class="form-message" id="sale-item-form-message" role="status" aria-live="polite" hidden></p>
+          <div class="editor-actions">
+            <button class="submit-button" id="save-sale-item-button" type="submit"><span>Add Item</span></button>
+            <button class="secondary-button" id="cancel-sale-item-button" type="button">Cancel</button>
+          </div>
+        </form>
+      </dialog>
+
+      <dialog class="rights-dialog sale-payments-dialog" id="sale-payments-dialog"
+        aria-labelledby="sale-payments-dialog-title">
+        <div class="card-heading">
+          <span class="section-label">SALES</span>
+          <h2 id="sale-payments-dialog-title">Sale Payments</h2>
+          <p class="card-note" id="sale-payments-sale-label"></p>
+        </div>
+        <dl class="payment-summary">
+          <div><dt>Sale total</dt><dd id="sale-payment-total">—</dd></div>
+          <div><dt>Paid</dt><dd id="sale-payment-paid">—</dd></div>
+          <div><dt>Balance</dt><dd id="sale-payment-balance">—</dd></div>
+        </dl>
+        <p class="form-message" id="sale-payments-message" role="status" aria-live="polite" hidden></p>
+        <div class="table-scroll">
+          <table class="user-table sale-payment-table">
+            <thead>
+              <tr>
+                <th scope="col">Receipt no.</th>
+                <th scope="col">Payment date</th>
+                <th scope="col">Amount</th>
+              </tr>
+            </thead>
+            <tbody id="sale-payments-table-body"></tbody>
+          </table>
+          <p class="empty-users" id="empty-sale-payments" hidden>No payments recorded yet.</p>
+        </div>
+        <div class="editor-actions sale-details-actions">
+          <button class="submit-button" id="add-sale-payment-button" type="button" hidden>+ Record Payment</button>
+          <button class="secondary-button" id="close-sale-payments-button" type="button">Close</button>
+        </div>
+        <form class="sale-item-editor" id="sale-payment-form" hidden>
+          <div class="card-heading">
+            <span class="section-label">PAYMENT</span>
+            <h3>Record Payment</h3>
+          </div>
+          <div class="field">
+            <label for="sale-payment-date">Payment date</label>
+            <input id="sale-payment-date" name="paymentDate" type="date" required>
+          </div>
+          <div class="field">
+            <label for="sale-payment-amount">Amount</label>
+            <input id="sale-payment-amount" name="amount" type="number" min="0.01"
+              max="99999999.99" step="0.01" required>
+          </div>
+          <p class="form-message" id="sale-payment-form-message" role="status" aria-live="polite" hidden></p>
+          <div class="editor-actions">
+            <button class="submit-button" id="save-sale-payment-button" type="submit"><span>Record Payment</span></button>
+            <button class="secondary-button" id="cancel-sale-payment-button" type="button">Cancel</button>
+          </div>
+        </form>
       </dialog>
 
       <dialog class="rights-dialog customer-dialog product-dialog" id="product-dialog" aria-labelledby="product-dialog-title">

@@ -8,32 +8,95 @@ const { sendAuthEmail } = require('./services/email');
 
 const app = express();
 const PORT = Number(process.env.PORT || process.env.APP_PORT) || 3000;
-const frontendPath = path.resolve(__dirname, '../Frontend');
+const frontendPath = path.resolve(__dirname, '../public');
 const permissionModules = ['customer', 'product', 'hr', 'sales', 'reports'];
 const permissionActions = ['view', 'create', 'edit', 'delete'];
+const hrPermissionActions = [...permissionActions, 'view_job_history'];
+const reportPermissionActions = [
+    'view_product_master_list',
+    'view_active_employees',
+    'view_all_employees',
+    'view_employee_job_history',
+    'view_top_customers',
+    'view_top_products',
+    'view_top_sales',
+    'view_balance_per_transaction',
+    'view_balance_per_customer'
+];
+const reportDefinitions = {
+    product_master_list: {
+        permission: 'view_product_master_list',
+        title: 'Product Master List'
+    },
+    active_employees: {
+        permission: 'view_active_employees',
+        title: 'Active Employees'
+    },
+    all_employees: {
+        permission: 'view_all_employees',
+        title: 'All Employees'
+    },
+    employee_job_history: {
+        permission: 'view_employee_job_history',
+        title: 'Employee Job History'
+    },
+    top_customers: {
+        permission: 'view_top_customers',
+        title: 'Top Customers',
+        requiresFilters: true
+    },
+    top_products: {
+        permission: 'view_top_products',
+        title: 'Top Products',
+        requiresFilters: true
+    },
+    top_sales: {
+        permission: 'view_top_sales',
+        title: 'Top Sales',
+        requiresFilters: true
+    },
+    balance_per_transaction: {
+        permission: 'view_balance_per_transaction',
+        title: 'Balance per Transaction'
+    },
+    balance_per_customer: {
+        permission: 'view_balance_per_customer',
+        title: 'Balance per Customer'
+    }
+};
 const productPageSize = 25;
 const productFetchPageSize = 500;
 const priceHistoryFetchPageSize = 500;
 const jobHistoryFetchPageSize = 500;
-
-app.use(cors());
-app.use(express.json({ limit: '16kb' }));
-app.use(express.static(frontendPath, { index: false }));
+const salesPageSize = 25;
+const reportFetchPageSize = 500;
 
 function emptyPermissions() {
-    return Object.fromEntries(permissionModules.map(module => [
+    return Object.fromEntries(permissionModules.map((module) => [
         module,
-        Object.fromEntries(permissionActions.map(action => [action, false]))
+        Object.fromEntries(permissionActionsFor(module).map((action) => [action, false]))
     ]));
+}
+
+function permissionActionsFor(module) {
+    if (module === 'hr') return hrPermissionActions;
+    if (module === 'reports') return [...permissionActions, ...reportPermissionActions];
+    return permissionActions;
 }
 
 function normalizePermissions(value) {
     const permissions = emptyPermissions();
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return permissions;
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+        return permissions;
+    }
+
     for (const module of permissionModules) {
-        if (!value[module] || typeof value[module] !== 'object') continue;
-        for (const action of permissionActions) {
-            permissions[module][action] = value[module][action] === true;
+        const modulePermissions = value[module];
+        if (!modulePermissions || typeof modulePermissions !== 'object' || Array.isArray(modulePermissions)) {
+            continue;
+        }
+        for (const action of permissionActionsFor(module)) {
+            permissions[module][action] = modulePermissions[action] === true;
         }
     }
     return permissions;
@@ -41,9 +104,18 @@ function normalizePermissions(value) {
 
 function validPermissions(value) {
     return value && typeof value === 'object' && !Array.isArray(value) &&
-        permissionModules.every(module =>
-            value[module] && typeof value[module] === 'object' &&
-            permissionActions.every(action => typeof value[module][action] === 'boolean'));
+        permissionModules.every((module) =>
+            value[module] && typeof value[module] === 'object' && !Array.isArray(value[module]) &&
+            permissionActionsFor(module).every((action) => typeof value[module][action] === 'boolean')
+        );
+}
+
+function canViewModule(permissions, module) {
+    return permissions[module]?.view === true ||
+        (module === 'reports' && reportPermissionActions.some((action) =>
+            permissions.reports[action] === true &&
+            (action !== 'view_employee_job_history' || permissions.hr.view_job_history === true)
+        ));
 }
 
 app.use(cors());
@@ -64,7 +136,10 @@ function getBearerToken(req) {
 }
 
 function configuredEmails(name) {
-    return (process.env[name] || '').split(',').map(value => value.trim().toLowerCase()).filter(Boolean);
+    return (process.env[name] || '')
+        .split(',')
+        .map((value) => value.trim().toLowerCase())
+        .filter(Boolean);
 }
 
 function hashPasswordResetOtp(userId, otp) {
@@ -88,12 +163,8 @@ async function findUserByEmail(adminClient, email) {
 
 function isSuperAdmin(user) {
     const configured = configuredEmails('SUPERADMIN_EMAILS');
-    const bootstrap = configured.length ? configured : configuredEmails('ADMIN_EMAILS').slice(0, 1);
-    return bootstrap.includes((user.email || '').toLowerCase());
-}
-
-function isPending(user) {
-    return user.app_metadata?.status !== 'approved' && !isSuperAdmin(user);
+    const bootstrapSuperAdmin = configured.length ? configured : configuredEmails('ADMIN_EMAILS').slice(0, 1);
+    return bootstrapSuperAdmin.includes((user.email || '').toLowerCase());
 }
 
 function publicUser(user) {
@@ -111,9 +182,9 @@ function publicUser(user) {
         role,
         permissions: role === 'User'
             ? normalizePermissions(user.app_metadata?.permissions)
-            : Object.fromEntries(permissionModules.map(module => [
+            : Object.fromEntries(permissionModules.map((module) => [
                 module,
-                Object.fromEntries(permissionActions.map(action => [action, true]))
+                Object.fromEntries(permissionActionsFor(module).map((action) => [action, true]))
             ])),
         status: user.app_metadata?.blocked === true
             ? 'blocked'
@@ -136,16 +207,18 @@ function isPending(user) {
 
 function requireRole(requiredRole) {
     return (req, res, next) => {
-        const token = getBearerToken(req);
-        if (!token) return res.status(401).json({ success: false, message: 'Please sign in to continue.' });
+        const accessToken = getBearerToken(req);
+        if (!accessToken) {
+            return res.status(401).json({ success: false, message: 'Please sign in to continue.' });
+        }
 
         (async () => {
             const client = createSupabaseClient();
-            const { data, error } = await client.auth.getUser(token);
+            const { data, error } = await client.auth.getUser(accessToken);
+
             if (error || !data.user) {
                 return res.status(401).json({ success: false, message: 'Your session has expired. Please sign in again.' });
             }
-            if (isBlocked(data.user) || isPending(data.user)) {
 
             if (isBlocked(data.user)) {
                 return res.status(403).json({
@@ -153,17 +226,22 @@ function requireRole(requiredRole) {
                     message: 'Your account has been blocked. Contact an administrator.'
                 });
             }
+
             if (requiredRole === 'Superadmin' && !isSuperAdmin(data.user)) {
                 return res.status(403).json({ success: false, message: 'Superadmin access is required.' });
             }
             if (requiredRole === 'Admin' && !isAdmin(data.user)) {
                 return res.status(403).json({ success: false, message: 'Administrator access is required.' });
             }
+
             req.adminUser = data.user;
             return next();
-        })().catch(error => {
+        })().catch((error) => {
             console.error('ADMIN AUTHORIZATION ERROR:', error.message);
-            return res.status(503).json({ success: false, message: 'Could not verify administrator access. Please try again.' });
+            return res.status(503).json({
+                success: false,
+                message: 'Could not verify administrator access. Please try again.'
+            });
         });
     };
 }
@@ -172,42 +250,52 @@ const requireAdmin = requireRole('Admin');
 const requireSuperAdmin = requireRole('Superadmin');
 
 async function writeAuditEntry(adminClient, actor, target, eventType, beforeState, afterState) {
-    const { data, error } = await adminClient.from('application_audit_log').insert({
-        actor_user_id: actor.id,
-        actor_email: actor.email || '',
-        target_user_id: target.id,
-        target_email: target.email || '',
-        event_type: eventType,
-        before_state: beforeState,
-        after_state: afterState,
-        status: 'pending'
-    }).select('id').single();
+    const { data, error } = await adminClient
+        .from('audit_log')
+        .insert({
+            actor_user_id: actor.id,
+            actor_email: actor.email || '',
+            target_user_id: target.id,
+            target_email: target.email || '',
+            event_type: eventType,
+            before_state: beforeState,
+            after_state: afterState,
+            status: 'pending'
+        })
+        .select('id')
+        .single();
 
     if (error || !data?.id) {
+        console.error('AUDIT LOG WRITE ERROR:', error?.message || 'Audit entry was not returned.');
         return { error: error || new Error('Audit entry was not returned.') };
     }
     return { id: data.id };
 }
 
 async function updateAuditStatus(adminClient, auditId, status) {
-    const { error } = await adminClient.from('application_audit_log').update({ status }).eq('id', auditId);
-    return error;
+    const { error } = await adminClient
+        .from('audit_log')
+        .update({ status })
+        .eq('id', auditId);
+    if (error) {
+        console.error('AUDIT LOG STATUS ERROR:', error.message);
+        return error;
+    }
+    return null;
 }
 
 function sessionResponse(session) {
-    return { accessToken: session.access_token, refreshToken: session.refresh_token, expiresAt: session.expires_at };
+    return {
+        accessToken: session.access_token,
+        refreshToken: session.refresh_token,
+        expiresAt: session.expires_at
+    };
 }
-
-app.get('/api/health', (req, res) => res.json({ success: true, service: 'HOPE ERP Backend' }));
-app.get('/', (req, res) => res.sendFile(path.join(frontendPath, 'index.html')));
 
 app.post('/api/register', async (req, res) => {
     const fullName = typeof req.body?.fullName === 'string' ? req.body.fullName.trim() : '';
     const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
-    if (!fullName || fullName.length > 100) return res.status(400).json({ success: false, message: 'Enter a name up to 100 characters.' });
-    if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ success: false, message: 'Enter a valid email address.' });
-    if (password.length < 8 || password.length > 128) return res.status(400).json({ success: false, message: 'Password must be between 8 and 128 characters.' });
 
     if (!fullName || fullName.length > 100) {
         return res.status(400).json({
@@ -223,7 +311,17 @@ app.post('/api/register', async (req, res) => {
         });
     }
     if ([...configuredEmails('ADMIN_EMAILS'), ...configuredEmails('SUPERADMIN_EMAILS')].includes(email)) {
-        return res.status(409).json({ success: false, message: 'This administrator email is reserved.' });
+        return res.status(409).json({
+            success: false,
+            message: 'This administrator email is reserved. Contact the Superadmin to set up its account.'
+        });
+    }
+
+    if (password.length < 8 || password.length > 128) {
+        return res.status(400).json({
+            success: false,
+            message: 'Your password must be between 8 and 128 characters.'
+        });
     }
 
     let createdUser;
@@ -233,80 +331,13 @@ app.post('/api/register', async (req, res) => {
         const { data, error } = await adminClient.auth.admin.createUser({
             email,
             password,
-            email_confirm: true,
-            user_metadata: { full_name: fullName },
-            app_metadata: { status: 'pending', role: 'User', blocked: false, permissions: emptyPermissions() }
             email_confirm: false,
             user_metadata: {
                 full_name: fullName,
                 registration_request_status: 'pending'
             }
         });
-        if (error) return res.status(400).json({ success: false, message: error.message || 'Could not register this account.' });
-        return res.status(201).json({ success: true, status: 'pending', message: 'Your account request is pending approval.' });
-    } catch (error) {
-        console.error('REGISTRATION SERVER ERROR:', error.message);
-        return res.status(503).json({ success: false, message: 'Registration is temporarily unavailable.' });
-    }
-});
 
-app.post('/api/auth/login', async (req, res) => {
-    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
-    const password = typeof req.body?.password === 'string' ? req.body.password : '';
-    if (!email || !password) return res.status(400).json({ success: false, message: 'Enter your email and password.' });
-    try {
-        const client = createSupabaseClient();
-        const { data, error } = await client.auth.signInWithPassword({ email, password });
-        if (error || !data.user || !data.session) return res.status(401).json({ success: false, message: 'Email or password is incorrect.' });
-        if (isBlocked(data.user) || isPending(data.user)) {
-            await client.auth.signOut({ scope: 'global' });
-            return res.status(403).json({
-                success: false,
-                message: isBlocked(data.user) ? 'Your account has been blocked. Contact an administrator.' : 'Your account is pending approval.'
-            });
-        }
-        return res.json({ success: true, session: sessionResponse(data.session), user: publicUser(data.user) });
-    } catch (error) {
-        console.error('LOGIN SERVER ERROR:', error.message);
-        return res.status(503).json({ success: false, message: 'Login is temporarily unavailable.' });
-    }
-});
-
-app.post('/api/auth/password-reset/request', async (req, res) => {
-    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
-    if (!email) return res.status(400).json({ success: false, message: 'Enter a valid email address.' });
-    try {
-        const client = createSupabaseClient();
-        const redirectTo = process.env.AUTH_REDIRECT_URL?.trim() || `http://localhost:${PORT}/`;
-        const { error } = await client.auth.resetPasswordForEmail(email, { redirectTo });
-        if (error) return res.status(error.status === 429 ? 429 : 400).json({
-            success: false,
-            message: 'Could not request a password reset.'
-        });
-        return res.json({ success: true, message: 'If an account exists for that email, a reset link has been sent.' });
-    } catch (error) {
-        console.error('PASSWORD RESET REQUEST ERROR:', error.message);
-        return res.status(503).json({ success: false, message: 'Password reset is temporarily unavailable.' });
-    }
-});
-
-app.post('/api/auth/password-reset/confirm', async (req, res) => {
-    const accessToken = typeof req.body?.accessToken === 'string' ? req.body.accessToken : '';
-    const refreshToken = typeof req.body?.refreshToken === 'string' ? req.body.refreshToken : '';
-    const password = typeof req.body?.password === 'string' ? req.body.password : '';
-    if (!accessToken || !refreshToken) return res.status(400).json({ success: false, message: 'The reset link is invalid or expired.' });
-    if (password.length < 8 || password.length > 128) return res.status(400).json({ success: false, message: 'Password must be between 8 and 128 characters.' });
-    try {
-        const client = createSupabaseClient();
-        const { data: sessionData, error: sessionError } = await client.auth.setSession({ access_token: accessToken, refresh_token: refreshToken });
-        if (sessionError || !sessionData.user) return res.status(401).json({ success: false, message: 'The reset link is invalid or expired.' });
-        const { error } = await client.auth.updateUser({ password });
-        if (error) return res.status(400).json({ success: false, message: 'Could not update the password.' });
-        await client.auth.signOut({ scope: 'local' });
-        return res.json({ success: true, message: 'Your password has been updated.' });
-    } catch (error) {
-        console.error('PASSWORD RESET CONFIRM ERROR:', error.message);
-        return res.status(503).json({ success: false, message: 'Password reset is temporarily unavailable.' });
         if (error) {
             console.error('REGISTRATION ERROR:', {
                 message: error.message,
@@ -360,34 +391,108 @@ app.get('/api/admin/users', requireAdmin, async (req, res) => {
         const adminClient = createSupabaseAdminClient();
         const users = [];
         let page = 1;
+        const perPage = 1000;
+
         while (true) {
-            const { data, error } = await adminClient.auth.admin.listUsers({ page, perPage: 1000 });
-            if (error) return res.status(503).json({ success: false, message: 'Could not load users.' });
+            const { data, error } = await adminClient.auth.admin.listUsers({ page, perPage });
+            if (error) {
+                console.error('USER LIST ERROR:', error.message);
+                return res.status(503).json({
+                    success: false,
+                    message: 'Could not load users. Please try again.'
+                });
+            }
+
             users.push(...data.users);
-            if (data.users.length < 1000) break;
+            if (data.users.length < perPage) {
+                break;
+            }
             page += 1;
         }
+
         return res.json({ success: true, users: users.map(publicUser) });
     } catch (error) {
         console.error('USER LIST SERVER ERROR:', error.message);
-        return res.status(503).json({ success: false, message: 'User management is temporarily unavailable.' });
+        return res.status(503).json({
+            success: false,
+            message: 'User management is temporarily unavailable.'
+        });
+    }
+});
+
+const auditLogPageSize = 25;
+
+app.get('/api/admin/audit-log', requireSuperAdmin, async (req, res) => {
+    const pageValue = req.query.page === undefined ? '1' : req.query.page;
+    if (typeof pageValue !== 'string' || !/^[1-9]\d*$/.test(pageValue)) {
+        return res.status(400).json({ success: false, message: 'Choose a valid audit log page.' });
+    }
+
+    const page = Number(pageValue);
+    if (!Number.isSafeInteger(page) || page > 100000) {
+        return res.status(400).json({ success: false, message: 'Choose a valid audit log page.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const fetchPage = (timestampColumn) => adminClient
+            .from('audit_log')
+            .select(
+                `id, actor_email, target_email, event_type, before_state, after_state, status, ${timestampColumn}`,
+                { count: 'exact' }
+            )
+            .order(timestampColumn, { ascending: false })
+            .order('id', { ascending: false })
+            .range((page - 1) * auditLogPageSize, page * auditLogPageSize - 1);
+
+        let timestampColumn = 'created_at';
+        let result = await fetchPage(timestampColumn);
+        if (result.error &&
+            /column\s+(?:public\.)?audit_log\.created_at does not exist/i.test(result.error.message || '')) {
+            timestampColumn = 'action_at';
+            result = await fetchPage(timestampColumn);
+        }
+
+        const { data, count, error } = result;
+
+        if (error) {
+            console.error('AUDIT LOG READ ERROR:', error.message);
+            return res.status(503).json({
+                success: false,
+                message: 'Could not load the audit log. Please try again.'
+            });
+        }
+
+        return res.json({
+            success: true,
+            entries: timestampColumn === 'action_at'
+                ? data.map(({ action_at: createdAt, ...entry }) => ({ ...entry, created_at: createdAt }))
+                : data,
+            total: count,
+            page,
+            pageSize: auditLogPageSize
+        });
+    } catch (error) {
+        console.error('AUDIT LOG READ SERVER ERROR:', error.message);
+        return res.status(503).json({
+            success: false,
+            message: 'Could not load the audit log. Please try again.'
+        });
     }
 });
 
 app.get('/api/modules/:module', async (req, res) => {
-    const token = getBearerToken(req);
-    if (!token) return res.status(401).json({ success: false, message: 'Please sign in to continue.' });
+    const accessToken = getBearerToken(req);
+    if (!accessToken) {
+        return res.status(401).json({ success: false, message: 'Please sign in to continue.' });
+    }
     const module = req.params.module;
-    if (!['dashboard', 'users', 'settings', ...permissionModules].includes(module)) {
+    if (!['dashboard', 'users', 'audit-log', 'settings', ...permissionModules].includes(module)) {
         return res.status(404).json({ success: false, message: 'Module not found.' });
     }
+
     try {
         const client = createSupabaseClient();
-        const { data, error } = await client.auth.getUser(token);
-        if (error || !data.user) return res.status(401).json({ success: false, message: 'Your session has expired. Please sign in again.' });
-        if (isBlocked(data.user) || isPending(data.user)) return res.status(403).json({ success: false, message: 'Account access is not active.' });
-        if (module === 'users' && !isAdmin(data.user)) return res.status(403).json({ success: false, message: 'Administrator access is required.' });
-        if (permissionModules.includes(module) && !normalizePermissions(data.user.app_metadata?.permissions)[module].view) {
         const { data, error } = await client.auth.getUser(accessToken);
         if (error || !data.user) {
             return res.status(401).json({ success: false, message: 'Your session has expired. Please sign in again.' });
@@ -401,14 +506,19 @@ app.get('/api/modules/:module', async (req, res) => {
         if (module === 'users' && !isAdmin(data.user)) {
             return res.status(403).json({ success: false, message: 'Administrator access is required.' });
         }
+        if (module === 'audit-log' && !isSuperAdmin(data.user)) {
+            return res.status(403).json({ success: false, message: 'Superadmin access is required.' });
+        }
+        const permissions = normalizePermissions(data.user.app_metadata?.permissions);
         if (permissionModules.includes(module) &&
-            !normalizePermissions(data.user.app_metadata?.permissions)[module].view &&
+            !canViewModule(permissions, module) &&
             !isAdmin(data.user)) {
             return res.status(403).json({ success: false, message: 'You do not have permission to view this module.' });
         }
         return res.json({ success: true, module });
     } catch (error) {
-        return res.status(503).json({ success: false, message: 'Could not verify module permissions.' });
+        console.error('MODULE ACCESS ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not verify module access. Please try again.' });
     }
 });
 
@@ -437,7 +547,9 @@ function requireHRPermission(action, resource = 'departments') {
                 !isAdmin(data.user)) {
                 return res.status(403).json({
                     success: false,
-                    message: `You do not have permission to ${action} ${resource}.`
+                    message: action === 'view_job_history'
+                        ? 'You do not have permission to view job history.'
+                        : `You do not have permission to ${action} ${resource}.`
                 });
             }
             req.hrUser = data.user;
@@ -527,6 +639,65 @@ function validEmployeeDate(value) {
     date.setUTCFullYear(year, month - 1, day);
     return year > 0 && date.getUTCFullYear() === year &&
         date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+function parseSaleHeaderInput(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+        return null;
+    }
+
+    const saleDate = typeof value.saleDate === 'string' ? value.saleDate.trim() : '';
+    const customerNo = typeof value.customerNo === 'string' ? value.customerNo.trim() : '';
+    const salespersonNo = typeof value.salespersonNo === 'string' ? value.salespersonNo.trim() : '';
+    if (!validEmployeeDate(saleDate) || !/^[A-Za-z0-9]{1,5}$/.test(customerNo) ||
+        !/^\d{5}$/.test(salespersonNo)) {
+        return null;
+    }
+
+    return { saleDate, customerNo, salespersonNo };
+}
+
+function parseSaleDetailInput(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+        return null;
+    }
+
+    const productCode = typeof value.productCode === 'string'
+        ? value.productCode.trim().toUpperCase()
+        : '';
+    const quantityText = typeof value.quantity === 'number'
+        ? String(value.quantity)
+        : typeof value.quantity === 'string' ? value.quantity.trim() : '';
+    if (!/^[A-Z0-9]{1,6}$/.test(productCode) ||
+        !/^\d{1,8}(?:\.\d{1,2})?$/.test(quantityText)) {
+        return null;
+    }
+
+    const quantity = Number(quantityText);
+    if (!Number.isFinite(quantity) || quantity <= 0) {
+        return null;
+    }
+    return { productCode, quantity };
+}
+
+function parseSalePaymentInput(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+        return null;
+    }
+
+    const paymentDate = typeof value.paymentDate === 'string' ? value.paymentDate.trim() : '';
+    const amountText = typeof value.amount === 'number'
+        ? String(value.amount)
+        : typeof value.amount === 'string' ? value.amount.trim() : '';
+    if (!validEmployeeDate(paymentDate) || !/^\d{1,8}(?:\.\d{1,2})?$/.test(amountText)) {
+        return null;
+    }
+
+    const amount = Number(amountText);
+    if (!Number.isFinite(amount) || amount <= 0 || amount > 99999999.99) {
+        return null;
+    }
+    return { paymentDate, amount };
 }
 
 function parseEmployeeFields(value) {
@@ -1317,7 +1488,7 @@ async function validateJobHistoryReferences(adminClient, employeeNo, record, act
     return { employee, failure: null };
 }
 
-app.get('/api/employees/:employeeNo/job-history', requireHRPermission('view', 'job history'), async (req, res) => {
+app.get('/api/employees/:employeeNo/job-history', requireHRPermission('view_job_history', 'job history'), async (req, res) => {
     const employeeNo = typeof req.params.employeeNo === 'string' ? req.params.employeeNo.trim() : '';
     if (!/^\d{5}$/.test(employeeNo)) {
         return res.status(400).json({ success: false, message: 'Provide a valid employee number.' });
@@ -1403,7 +1574,10 @@ app.get('/api/employees/:employeeNo/job-history', requireHRPermission('view', 'j
     }
 });
 
-app.post('/api/employees/:employeeNo/job-history', requireHRPermission('create', 'job history'), async (req, res) => {
+app.post('/api/employees/:employeeNo/job-history',
+    requireHRPermission('view_job_history', 'job history'),
+    requireHRPermission('create', 'job history'),
+    async (req, res) => {
     const employeeNo = typeof req.params.employeeNo === 'string' ? req.params.employeeNo.trim() : '';
     const record = parseJobHistoryInput(req.body);
     if (!/^\d{5}$/.test(employeeNo) || !record) {
@@ -1443,7 +1617,10 @@ app.post('/api/employees/:employeeNo/job-history', requireHRPermission('create',
     }
 });
 
-app.patch('/api/employees/:employeeNo/job-history/:jobCode/:effectiveDate', requireHRPermission('edit', 'job history'), async (req, res) => {
+app.patch('/api/employees/:employeeNo/job-history/:jobCode/:effectiveDate',
+    requireHRPermission('view_job_history', 'job history'),
+    requireHRPermission('edit', 'job history'),
+    async (req, res) => {
     const employeeNo = typeof req.params.employeeNo === 'string' ? req.params.employeeNo.trim() : '';
     const jobCode = typeof req.params.jobCode === 'string' ? req.params.jobCode.trim().toUpperCase() : '';
     const effectiveDate = req.params.effectiveDate;
@@ -1486,7 +1663,10 @@ app.patch('/api/employees/:employeeNo/job-history/:jobCode/:effectiveDate', requ
     }
 });
 
-app.delete('/api/employees/:employeeNo/job-history/:jobCode/:effectiveDate', requireHRPermission('delete', 'job history'), async (req, res) => {
+app.delete('/api/employees/:employeeNo/job-history/:jobCode/:effectiveDate',
+    requireHRPermission('view_job_history', 'job history'),
+    requireHRPermission('delete', 'job history'),
+    async (req, res) => {
     const employeeNo = typeof req.params.employeeNo === 'string' ? req.params.employeeNo.trim() : '';
     const jobCode = typeof req.params.jobCode === 'string' ? req.params.jobCode.trim().toUpperCase() : '';
     const effectiveDate = req.params.effectiveDate;
@@ -1783,6 +1963,51 @@ app.get('/api/products', async (req, res) => {
         return res.status(503).json({ success: false, message: 'Could not load products. Please try again.' });
     }
 });
+
+function requireSalesPermission(action) {
+    return async (req, res, next) => {
+        const accessToken = getBearerToken(req);
+        if (!accessToken) {
+            return res.status(401).json({ success: false, message: 'Please sign in to continue.' });
+        }
+
+        try {
+            const client = createSupabaseClient();
+            const { data, error } = await client.auth.getUser(accessToken);
+            if (error || !data.user) {
+                return res.status(401).json({ success: false, message: 'Your session has expired. Please sign in again.' });
+            }
+            if (isBlocked(data.user) || isPending(data.user)) {
+                return res.status(403).json({
+                    success: false,
+                    message: isBlocked(data.user)
+                        ? 'Your account has been blocked. Contact an administrator.'
+                        : 'Your account is pending approval.'
+                });
+            }
+            if (!normalizePermissions(data.user.app_metadata?.permissions).sales[action] &&
+                !isAdmin(data.user)) {
+                return res.status(403).json({
+                    success: false,
+                    message: `You do not have permission to ${action} sales.`
+                });
+            }
+
+            return next();
+        } catch (error) {
+            console.error('SALES AUTHORIZATION ERROR:', error.message);
+            return res.status(503).json({
+                success: false,
+                message: 'Could not verify sales permissions. Please try again.'
+            });
+        }
+    };
+}
+
+function requireSalesListPermission(req, res, next) {
+    const action = req.query.deleted === 'true' ? 'delete' : 'view';
+    return requireSalesPermission(action)(req, res, next);
+}
 
 function requireProductPermission(action) {
     return async (req, res, next) => {
@@ -2400,18 +2625,831 @@ app.post('/api/customers/:id/restore', requireCustomerPermission('delete'), asyn
     }
 });
 
+app.get('/api/sales', requireSalesListPermission, async (req, res) => {
+    const searchParam = req.query.search;
+    const pageParam = req.query.page;
+    const deletedParam = req.query.deleted;
+    if ((searchParam !== undefined && typeof searchParam !== 'string') ||
+        (pageParam !== undefined && typeof pageParam !== 'string') ||
+        (deletedParam !== undefined && typeof deletedParam !== 'string')) {
+        return res.status(400).json({ success: false, message: 'Provide a valid sales search, page, and archive filter.' });
+    }
+
+    const search = (searchParam || '').trim();
+    const page = pageParam === undefined ? 1 : Number(pageParam);
+    const showingDeleted = deletedParam === 'true';
+    if (search.length > 100 || !Number.isSafeInteger(page) || page < 1 || page > 1000000 ||
+        (deletedParam !== undefined && !['true', 'false'].includes(deletedParam))) {
+        return res.status(400).json({ success: false, message: 'Provide a valid sales search, page, and archive filter.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient.rpc('search_sales', {
+            p_search: search,
+            p_limit: salesPageSize,
+            p_offset: (page - 1) * salesPageSize,
+            p_is_deleted: showingDeleted
+        });
+        if (error) {
+            console.error('SALES LIST ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not load sales. Please try again.' });
+        }
+        if (!Array.isArray(data) || data.some((sale) =>
+            !sale ||
+            typeof sale.transaction_no !== 'string' ||
+            (sale.sale_date !== null && typeof sale.sale_date !== 'string') ||
+            typeof sale.customer_no !== 'string' ||
+            typeof sale.customer_name !== 'string' ||
+            typeof sale.salesperson_no !== 'string' ||
+            typeof sale.salesperson_name !== 'string' ||
+            (sale.deleted_at !== null && typeof sale.deleted_at !== 'string') ||
+            !Number.isSafeInteger(Number(sale.total_count)))) {
+            console.error('SALES LIST ERROR: Search function returned an invalid response.');
+            return res.status(503).json({ success: false, message: 'Could not load sales. Please try again.' });
+        }
+
+        const total = Number(data[0]?.total_count || 0);
+        if (!Number.isSafeInteger(total) || total < 0) {
+            console.error('SALES LIST ERROR: Search function returned an invalid total.');
+            return res.status(503).json({ success: false, message: 'Could not load sales. Please try again.' });
+        }
+        return res.json({
+            success: true,
+            sales: data.map((sale) => ({
+                transactionNo: sale.transaction_no,
+                saleDate: sale.sale_date,
+                customerNo: sale.customer_no,
+                customerName: sale.customer_name,
+                salespersonNo: sale.salesperson_no,
+                salespersonName: sale.salesperson_name,
+                deletedAt: sale.deleted_at
+            })),
+            total,
+            page,
+            pageSize: salesPageSize
+        });
+    } catch (error) {
+        console.error('SALES LIST ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not load sales. Please try again.' });
+    }
+});
+
+app.delete('/api/sales/:transactionNo', requireSalesPermission('delete'), async (req, res) => {
+    const transactionNo = typeof req.params.transactionNo === 'string'
+        ? req.params.transactionNo.trim().toUpperCase()
+        : '';
+    if (!/^TR\d{6}$/.test(transactionNo)) {
+        return res.status(400).json({ success: false, message: 'Provide a valid transaction number.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient.rpc('set_sale_deleted', {
+            p_transno: transactionNo,
+            p_is_deleted: true
+        });
+        if (error) {
+            if (error.code === 'P0002') {
+                return res.status(404).json({ success: false, message: 'Active sale not found.' });
+            }
+            if (error.code === 'P0001' &&
+                error.message === 'Sales with recorded payments cannot be archived.') {
+                return res.status(409).json({ success: false, message: error.message });
+            }
+            if (error.code === 'P0001' &&
+                /^Cannot delete sales row: \d+ active related record\(s\) still exist\.$/.test(error.message)) {
+                console.error('SALE ARCHIVE CONFIGURATION ERROR: Apply migration 202612090006_sales_archive_preserve_details.sql.');
+                return res.status(503).json({
+                    success: false,
+                    message: 'Sales archive setup is incomplete. Apply the latest Sales archive migration and try again.'
+                });
+            }
+            console.error('SALE ARCHIVE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not archive the sale. Please try again.' });
+        }
+        if (!Array.isArray(data) || data.length !== 1 || data[0].transaction_no !== transactionNo) {
+            console.error('SALE ARCHIVE ERROR: Archive function returned an invalid response.');
+            return res.status(503).json({ success: false, message: 'Could not confirm the sale was archived.' });
+        }
+        return res.json({ success: true });
+    } catch (error) {
+        console.error('SALE ARCHIVE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not archive the sale. Please try again.' });
+    }
+});
+
+app.post('/api/sales/:transactionNo/restore', requireSalesPermission('delete'), async (req, res) => {
+    const transactionNo = typeof req.params.transactionNo === 'string'
+        ? req.params.transactionNo.trim().toUpperCase()
+        : '';
+    if (!/^TR\d{6}$/.test(transactionNo)) {
+        return res.status(400).json({ success: false, message: 'Provide a valid transaction number.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient.rpc('set_sale_deleted', {
+            p_transno: transactionNo,
+            p_is_deleted: false
+        });
+        if (error) {
+            if (error.code === 'P0002') {
+                return res.status(404).json({ success: false, message: 'Archived sale not found.' });
+            }
+            console.error('SALE RESTORE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not restore the sale. Please try again.' });
+        }
+        if (!Array.isArray(data) || data.length !== 1 || data[0].transaction_no !== transactionNo) {
+            console.error('SALE RESTORE ERROR: Restore function returned an invalid response.');
+            return res.status(503).json({ success: false, message: 'Could not confirm the sale was restored.' });
+        }
+        return res.json({ success: true });
+    } catch (error) {
+        console.error('SALE RESTORE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not restore the sale. Please try again.' });
+    }
+});
+
+app.get('/api/sales/options', requireSalesPermission('create'), async (req, res) => {
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient.rpc('get_sales_header_options');
+        if (error) {
+            console.error('SALES OPTIONS ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not load sale header options. Please try again.' });
+        }
+        const validCustomers = Array.isArray(data?.customers) && data.customers.every((customer) =>
+            customer &&
+            typeof customer.customerNo === 'string' &&
+            typeof customer.name === 'string'
+        );
+        const validSalespeople = Array.isArray(data?.salespeople) && data.salespeople.every((salesperson) =>
+            salesperson &&
+            typeof salesperson.employeeNo === 'string' &&
+            typeof salesperson.name === 'string'
+        );
+        if (!data || typeof data !== 'object' || Array.isArray(data) ||
+            !validCustomers || !validSalespeople) {
+            console.error('SALES OPTIONS ERROR: Options function returned an invalid response.');
+            return res.status(503).json({ success: false, message: 'Could not load sale header options. Please try again.' });
+        }
+
+        return res.json({ success: true, customers: data.customers, salespeople: data.salespeople });
+    } catch (error) {
+        console.error('SALES OPTIONS ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not load sale header options. Please try again.' });
+    }
+});
+
+app.post('/api/sales', requireSalesPermission('create'), async (req, res) => {
+    const sale = parseSaleHeaderInput(req.body);
+    if (!sale) {
+        return res.status(400).json({
+            success: false,
+            message: 'Choose a valid sale date, customer, and active salesperson.'
+        });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient.rpc('create_sale_header', {
+            p_sales_date: sale.saleDate,
+            p_customer_no: sale.customerNo,
+            p_salesperson_no: sale.salespersonNo
+        });
+        if (error) {
+            if (error.code === 'P0001' &&
+                ['Select an active customer.', 'Select an active salesperson.'].includes(error.message)) {
+                return res.status(400).json({ success: false, message: error.message });
+            }
+            if (error.code === '22003') {
+                return res.status(409).json({ success: false, message: 'No sales transaction numbers remain.' });
+            }
+            if (error.code === '23505') {
+                return res.status(409).json({ success: false, message: 'Could not assign a unique sales transaction number. Try again.' });
+            }
+            console.error('SALE CREATE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not create the sale. Please try again.' });
+        }
+        if (!Array.isArray(data) || data.length !== 1 ||
+            typeof data[0].transno !== 'string' ||
+            typeof data[0].salesdate !== 'string' ||
+            typeof data[0].custno !== 'string' ||
+            typeof data[0].empno !== 'string') {
+            console.error('SALE CREATE ERROR: Insert returned an invalid response.');
+            return res.status(503).json({ success: false, message: 'Could not confirm the sale was created. Please try again.' });
+        }
+
+        return res.status(201).json({
+            success: true,
+            sale: {
+                transactionNo: data[0].transno,
+                saleDate: data[0].salesdate,
+                customerNo: data[0].custno,
+                salespersonNo: data[0].empno
+            }
+        });
+    } catch (error) {
+        console.error('SALE CREATE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not create the sale. Please try again.' });
+    }
+});
+
+async function findActiveSale(adminClient, transactionNo) {
+    return adminClient
+        .from('sales')
+        .select('transno,salesdate,is_deleted')
+        .eq('transno', transactionNo)
+        .eq('is_deleted', false)
+        .maybeSingle();
+}
+
+async function findSaleDateUnitPrice(adminClient, productCode, saleDate) {
+    if (!validEffectiveDate(saleDate)) {
+        return { price: null, error: null };
+    }
+
+    const { data, error } = await adminClient
+        .from('pricehist')
+        .select('prodcode,effdate,unitprice,is_deleted')
+        .eq('prodcode', productCode)
+        .eq('is_deleted', false)
+        .lte('effdate', saleDate)
+        .order('effdate', { ascending: false })
+        .range(0, 0);
+    if (error) {
+        return { price: null, error };
+    }
+    if (!Array.isArray(data)) {
+        return { price: null, error: new Error('Price history returned an invalid response.') };
+    }
+    if (!data.length) {
+        return { price: null, error: null };
+    }
+
+    const price = Number(data[0].unitprice);
+    if (!Number.isFinite(price) || price <= 0) {
+        return { price: null, error: new Error('Price history returned an invalid unit price.') };
+    }
+    return { price, error: null };
+}
+
+async function loadSaleDetailProducts(adminClient, saleDate) {
+    const products = [];
+    for (let offset = 0; ; offset += productFetchPageSize) {
+        const { data, error } = await adminClient
+            .from('product')
+            .select('prodcode,description,unit,is_deleted')
+            .eq('is_deleted', false)
+            .order('prodcode', { ascending: true })
+            .range(offset, offset + productFetchPageSize - 1);
+        if (error) {
+            return { products: [], prices: new Map(), error };
+        }
+        if (!Array.isArray(data) || data.some((product) =>
+            !product || typeof product.prodcode !== 'string' ||
+            (product.description !== null && typeof product.description !== 'string') ||
+            (product.unit !== null && typeof product.unit !== 'string')
+        )) {
+            return {
+                products: [],
+                prices: new Map(),
+                error: new Error('Product query returned an invalid response.')
+            };
+        }
+        products.push(...data);
+        if (data.length < productFetchPageSize) {
+            break;
+        }
+    }
+
+    const prices = new Map();
+    if (!validEffectiveDate(saleDate) || products.length === 0) {
+        return { products, prices, error: null };
+    }
+
+    const productCodes = products.map((product) => product.prodcode);
+    for (let offset = 0; ; offset += priceHistoryFetchPageSize) {
+        const { data, error } = await adminClient
+            .from('pricehist')
+            .select('prodcode,effdate,unitprice,is_deleted')
+            .in('prodcode', productCodes)
+            .eq('is_deleted', false)
+            .lte('effdate', saleDate)
+            .order('effdate', { ascending: false })
+            .order('prodcode', { ascending: true })
+            .range(offset, offset + priceHistoryFetchPageSize - 1);
+        if (error) {
+            return { products: [], prices: new Map(), error };
+        }
+        if (!Array.isArray(data) || data.some((price) =>
+            !price || typeof price.prodcode !== 'string' ||
+            typeof price.effdate !== 'string' ||
+            !Number.isFinite(Number(price.unitprice)) ||
+            Number(price.unitprice) <= 0
+        )) {
+            return {
+                products: [],
+                prices: new Map(),
+                error: new Error('Price history query returned an invalid response.')
+            };
+        }
+        for (const price of data) {
+            if (!prices.has(price.prodcode)) {
+                prices.set(price.prodcode, Number(price.unitprice));
+            }
+        }
+        if (data.length < priceHistoryFetchPageSize) {
+            break;
+        }
+    }
+
+    return { products, prices, error: null };
+}
+
+function saleDetailResponse(item, product, effectivePrice) {
+    const unitPrice = item.unitprice === null || item.unitprice === undefined
+        ? effectivePrice ?? null
+        : Number(item.unitprice);
+    return {
+        productCode: item.prodcode,
+        description: product?.description || item.prodcode,
+        unit: product?.unit || '',
+        quantity: Number(item.quantity),
+        unitPrice,
+        lineTotal: unitPrice === null ? null : Number(item.quantity) * unitPrice
+    };
+}
+
+function salePaymentSummaryResponse(value, transactionNo) {
+    if (!value || typeof value !== 'object' || Array.isArray(value) ||
+        value.transactionNo !== transactionNo ||
+        !validEmployeeDate(value.saleDate) ||
+        !Array.isArray(value.payments)) {
+        return null;
+    }
+
+    const totalFields = ['saleTotal', 'totalPaid', 'balance', 'overpaid'];
+    const totals = Object.fromEntries(totalFields.map((field) => [field, Number(value[field])]));
+    if (totalFields.some((field) => !Number.isFinite(totals[field]) || totals[field] < 0)) {
+        return null;
+    }
+
+    const payments = value.payments.map((payment) => ({
+        receiptNo: payment?.receiptNo,
+        paymentDate: payment?.paymentDate,
+        amount: Number(payment?.amount)
+    }));
+    if (payments.some((payment) =>
+        typeof payment.receiptNo !== 'string' ||
+        !/^OR\d{6}$/.test(payment.receiptNo) ||
+        !validEmployeeDate(payment.paymentDate) ||
+        !Number.isFinite(payment.amount) ||
+        payment.amount <= 0
+    )) {
+        return null;
+    }
+
+    return {
+        transactionNo,
+        saleDate: value.saleDate,
+        ...totals,
+        payments
+    };
+}
+
+app.get('/api/sales/:transactionNo/details', requireSalesPermission('view'), async (req, res) => {
+    const transactionNo = typeof req.params.transactionNo === 'string'
+        ? req.params.transactionNo.trim().toUpperCase()
+        : '';
+    if (!/^TR\d{6}$/.test(transactionNo)) {
+        return res.status(400).json({ success: false, message: 'Provide a valid transaction number.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data: sale, error: saleError } = await findActiveSale(adminClient, transactionNo);
+        if (saleError) {
+            console.error('SALE DETAILS HEADER LOOKUP ERROR:', saleError.message);
+            return res.status(503).json({ success: false, message: 'Could not load sale details. Please try again.' });
+        }
+        if (!sale) {
+            return res.status(404).json({ success: false, message: 'Sale not found.' });
+        }
+
+        const items = [];
+        for (let offset = 0; ; offset += productFetchPageSize) {
+            const { data, error } = await adminClient
+                .from('salesdetail')
+                .select('transno,prodcode,quantity,unitprice,is_deleted')
+                .eq('transno', transactionNo)
+                .eq('is_deleted', false)
+                .order('prodcode', { ascending: true })
+                .range(offset, offset + productFetchPageSize - 1);
+            if (error) {
+                console.error('SALE DETAILS LIST ERROR:', error.message);
+                return res.status(503).json({ success: false, message: 'Could not load sale details. Please try again.' });
+            }
+            if (!Array.isArray(data) || data.some((item) =>
+                !item || typeof item.prodcode !== 'string' ||
+                !Number.isFinite(Number(item.quantity)) ||
+                Number(item.quantity) <= 0 ||
+                (item.unitprice !== null && item.unitprice !== undefined &&
+                    (!Number.isFinite(Number(item.unitprice)) || Number(item.unitprice) <= 0))
+            )) {
+                console.error('SALE DETAILS LIST ERROR: Detail query returned an invalid response.');
+                return res.status(503).json({ success: false, message: 'Could not load sale details. Please try again.' });
+            }
+            items.push(...data);
+            if (data.length < productFetchPageSize) {
+                break;
+            }
+        }
+
+        const { products, prices, error: productError } = await loadSaleDetailProducts(adminClient, sale.salesdate);
+        if (productError) {
+            console.error('SALE DETAILS PRODUCT LOOKUP ERROR:', productError.message);
+            return res.status(503).json({ success: false, message: 'Could not load sale details. Please try again.' });
+        }
+        const productsByCode = new Map(products.map((product) => [product.prodcode, product]));
+        return res.json({
+            success: true,
+            sale: { transactionNo: sale.transno, saleDate: sale.salesdate },
+            items: items.map((item) =>
+                saleDetailResponse(item, productsByCode.get(item.prodcode), prices.get(item.prodcode))
+            ),
+            products: products.map((product) => ({
+                productCode: product.prodcode,
+                description: product.description || product.prodcode,
+                unit: product.unit || '',
+                effectiveUnitPrice: prices.get(product.prodcode) ?? null
+            }))
+        });
+    } catch (error) {
+        console.error('SALE DETAILS LIST ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not load sale details. Please try again.' });
+    }
+});
+
+app.post('/api/sales/:transactionNo/details', requireSalesPermission('create'), async (req, res) => {
+    const transactionNo = typeof req.params.transactionNo === 'string'
+        ? req.params.transactionNo.trim().toUpperCase()
+        : '';
+    const input = parseSaleDetailInput(req.body);
+    if (!/^TR\d{6}$/.test(transactionNo) || !input) {
+        return res.status(400).json({ success: false, message: 'Choose a valid product and quantity.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data: sale, error: saleError } = await findActiveSale(adminClient, transactionNo);
+        if (saleError) {
+            console.error('SALE DETAIL CREATE HEADER LOOKUP ERROR:', saleError.message);
+            return res.status(503).json({ success: false, message: 'Could not add the sale item. Please try again.' });
+        }
+        if (!sale) {
+            return res.status(404).json({ success: false, message: 'Sale not found.' });
+        }
+
+        const { data: product, error: productError } = await findActiveProduct(adminClient, input.productCode);
+        if (productError) {
+            console.error('SALE DETAIL CREATE PRODUCT LOOKUP ERROR:', productError.message);
+            return res.status(503).json({ success: false, message: 'Could not add the sale item. Please try again.' });
+        }
+        if (!product) {
+            return res.status(400).json({ success: false, message: 'Choose an active product.' });
+        }
+
+        const { price, error: priceError } = await findSaleDateUnitPrice(adminClient, input.productCode, sale.salesdate);
+        if (priceError) {
+            console.error('SALE DETAIL CREATE PRICE LOOKUP ERROR:', priceError.message);
+            return res.status(503).json({ success: false, message: 'Could not determine the sale-date price. Please try again.' });
+        }
+        if (price === null) {
+            return res.status(409).json({ success: false, message: 'No unit price exists on or before this sale date.' });
+        }
+
+        const { data: existing, error: existingError } = await adminClient
+            .from('salesdetail')
+            .select('transno,prodcode,is_deleted')
+            .eq('transno', transactionNo)
+            .eq('prodcode', input.productCode)
+            .maybeSingle();
+        if (existingError) {
+            console.error('SALE DETAIL CREATE EXISTING ITEM LOOKUP ERROR:', existingError.message);
+            return res.status(503).json({ success: false, message: 'Could not add the sale item. Please try again.' });
+        }
+        if (existing && !existing.is_deleted) {
+            return res.status(409).json({ success: false, message: 'This product is already on the sale.' });
+        }
+
+        let data;
+        let error;
+        if (existing) {
+            ({ data, error } = await adminClient
+                .from('salesdetail')
+                .update({ quantity: input.quantity, unitprice: price, is_deleted: false, deleted_at: null })
+                .eq('transno', transactionNo)
+                .eq('prodcode', input.productCode)
+                .eq('is_deleted', true)
+                .select('transno,prodcode,quantity,unitprice,is_deleted')
+                .maybeSingle());
+        } else {
+            ({ data, error } = await adminClient
+                .from('salesdetail')
+                .insert({
+                    transno: transactionNo,
+                    prodcode: input.productCode,
+                    quantity: input.quantity,
+                    unitprice: price,
+                    is_deleted: false,
+                    deleted_at: null
+                })
+                .select('transno,prodcode,quantity,unitprice,is_deleted')
+                .single());
+        }
+        if (error) {
+            if (error.code === '23505') {
+                return res.status(409).json({ success: false, message: 'This product is already on the sale.' });
+            }
+            if (error.code === 'P0001' &&
+                error.message === 'Sale items cannot be changed after a payment has been recorded.') {
+                return res.status(409).json({ success: false, message: error.message });
+            }
+            console.error('SALE DETAIL CREATE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not add the sale item. Please try again.' });
+        }
+        if (!data || data.prodcode !== input.productCode) {
+            console.error('SALE DETAIL CREATE ERROR: Insert returned an invalid response.');
+            return res.status(503).json({ success: false, message: 'Could not confirm the sale item was added.' });
+        }
+        return res.status(201).json({
+            success: true,
+            item: saleDetailResponse(data, product, price)
+        });
+    } catch (error) {
+        console.error('SALE DETAIL CREATE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not add the sale item. Please try again.' });
+    }
+});
+
+app.patch('/api/sales/:transactionNo/details/:productCode', requireSalesPermission('edit'), async (req, res) => {
+    const transactionNo = typeof req.params.transactionNo === 'string'
+        ? req.params.transactionNo.trim().toUpperCase()
+        : '';
+    const productCode = typeof req.params.productCode === 'string'
+        ? req.params.productCode.trim().toUpperCase()
+        : '';
+    const input = parseSaleDetailInput(req.body);
+    if (!/^TR\d{6}$/.test(transactionNo) || !/^[A-Z0-9]{1,6}$/.test(productCode) || !input) {
+        return res.status(400).json({ success: false, message: 'Choose a valid product and quantity.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data: sale, error: saleError } = await findActiveSale(adminClient, transactionNo);
+        if (saleError) {
+            console.error('SALE DETAIL UPDATE HEADER LOOKUP ERROR:', saleError.message);
+            return res.status(503).json({ success: false, message: 'Could not update the sale item. Please try again.' });
+        }
+        if (!sale) {
+            return res.status(404).json({ success: false, message: 'Sale not found.' });
+        }
+
+        const { data: existing, error: existingError } = await adminClient
+            .from('salesdetail')
+            .select('transno,prodcode,quantity,unitprice,is_deleted')
+            .eq('transno', transactionNo)
+            .eq('prodcode', productCode)
+            .eq('is_deleted', false)
+            .maybeSingle();
+        if (existingError) {
+            console.error('SALE DETAIL UPDATE ITEM LOOKUP ERROR:', existingError.message);
+            return res.status(503).json({ success: false, message: 'Could not update the sale item. Please try again.' });
+        }
+        if (!existing) {
+            return res.status(404).json({ success: false, message: 'Sale item not found.' });
+        }
+
+        let unitPrice = input.productCode === productCode ? Number(existing.unitprice) : null;
+        let product = null;
+        if (input.productCode !== productCode) {
+            const productResult = await findActiveProduct(adminClient, input.productCode);
+            if (productResult.error) {
+                console.error('SALE DETAIL UPDATE PRODUCT LOOKUP ERROR:', productResult.error.message);
+                return res.status(503).json({ success: false, message: 'Could not update the sale item. Please try again.' });
+            }
+            product = productResult.data;
+            if (!product) {
+                return res.status(400).json({ success: false, message: 'Choose an active product.' });
+            }
+        }
+        if (!Number.isFinite(unitPrice) || unitPrice <= 0) {
+            const priceResult = await findSaleDateUnitPrice(adminClient, input.productCode, sale.salesdate);
+            if (priceResult.error) {
+                console.error('SALE DETAIL UPDATE PRICE LOOKUP ERROR:', priceResult.error.message);
+                return res.status(503).json({ success: false, message: 'Could not determine the sale-date price. Please try again.' });
+            }
+            unitPrice = priceResult.price;
+        }
+        if (unitPrice === null) {
+            return res.status(409).json({ success: false, message: 'No unit price exists on or before this sale date.' });
+        }
+
+        const { data, error } = await adminClient
+            .from('salesdetail')
+            .update({
+                prodcode: input.productCode,
+                quantity: input.quantity,
+                unitprice: unitPrice
+            })
+            .eq('transno', transactionNo)
+            .eq('prodcode', productCode)
+            .eq('is_deleted', false)
+            .select('transno,prodcode,quantity,unitprice,is_deleted')
+            .maybeSingle();
+        if (error) {
+            if (error.code === '23505') {
+                return res.status(409).json({ success: false, message: 'This product is already on the sale.' });
+            }
+            if (error.code === 'P0001' &&
+                error.message === 'Sale items cannot be changed after a payment has been recorded.') {
+                return res.status(409).json({ success: false, message: error.message });
+            }
+            console.error('SALE DETAIL UPDATE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not update the sale item. Please try again.' });
+        }
+        if (!data) {
+            return res.status(404).json({ success: false, message: 'Sale item not found.' });
+        }
+        return res.json({
+            success: true,
+            item: saleDetailResponse(data, product, unitPrice)
+        });
+    } catch (error) {
+        console.error('SALE DETAIL UPDATE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not update the sale item. Please try again.' });
+    }
+});
+
+app.delete('/api/sales/:transactionNo/details/:productCode', requireSalesPermission('delete'), async (req, res) => {
+    const transactionNo = typeof req.params.transactionNo === 'string'
+        ? req.params.transactionNo.trim().toUpperCase()
+        : '';
+    const productCode = typeof req.params.productCode === 'string'
+        ? req.params.productCode.trim().toUpperCase()
+        : '';
+    if (!/^TR\d{6}$/.test(transactionNo) || !/^[A-Z0-9]{1,6}$/.test(productCode)) {
+        return res.status(400).json({ success: false, message: 'Provide a valid transaction and product number.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data: sale, error: saleError } = await findActiveSale(adminClient, transactionNo);
+        if (saleError) {
+            console.error('SALE DETAIL DELETE HEADER LOOKUP ERROR:', saleError.message);
+            return res.status(503).json({ success: false, message: 'Could not remove the sale item. Please try again.' });
+        }
+        if (!sale) {
+            return res.status(404).json({ success: false, message: 'Sale not found.' });
+        }
+
+        const { data, error } = await adminClient
+            .from('salesdetail')
+            .update({ is_deleted: true, deleted_at: new Date().toISOString() })
+            .eq('transno', transactionNo)
+            .eq('prodcode', productCode)
+            .eq('is_deleted', false)
+            .select('transno,prodcode')
+            .maybeSingle();
+        if (error) {
+            if (error.code === 'P0001' &&
+                error.message === 'Sale items cannot be changed after a payment has been recorded.') {
+                return res.status(409).json({ success: false, message: error.message });
+            }
+            console.error('SALE DETAIL DELETE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not remove the sale item. Please try again.' });
+        }
+        if (!data) {
+            return res.status(404).json({ success: false, message: 'Sale item not found.' });
+        }
+        return res.json({ success: true });
+    } catch (error) {
+        console.error('SALE DETAIL DELETE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not remove the sale item. Please try again.' });
+    }
+});
+
+app.get('/api/sales/:transactionNo/payments', requireSalesPermission('view'), async (req, res) => {
+    const transactionNo = typeof req.params.transactionNo === 'string'
+        ? req.params.transactionNo.trim().toUpperCase()
+        : '';
+    if (!/^TR\d{6}$/.test(transactionNo)) {
+        return res.status(400).json({ success: false, message: 'Provide a valid transaction number.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient.rpc('get_sale_payment_summary', {
+            p_transno: transactionNo
+        });
+        if (error) {
+            if (error.code === 'P0002') {
+                return res.status(404).json({ success: false, message: 'Sale not found.' });
+            }
+            if (error.code === 'P0001') {
+                return res.status(409).json({ success: false, message: error.message });
+            }
+            console.error('SALE PAYMENT SUMMARY ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not load sale payments. Please try again.' });
+        }
+
+        const summary = salePaymentSummaryResponse(data, transactionNo);
+        if (!summary) {
+            console.error('SALE PAYMENT SUMMARY ERROR: Payment summary returned an invalid response.');
+            return res.status(503).json({ success: false, message: 'Could not load sale payments. Please try again.' });
+        }
+        return res.json({ success: true, summary });
+    } catch (error) {
+        console.error('SALE PAYMENT SUMMARY ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not load sale payments. Please try again.' });
+    }
+});
+
+app.post('/api/sales/:transactionNo/payments', requireSalesPermission('create'), async (req, res) => {
+    const transactionNo = typeof req.params.transactionNo === 'string'
+        ? req.params.transactionNo.trim().toUpperCase()
+        : '';
+    const input = parseSalePaymentInput(req.body);
+    if (!/^TR\d{6}$/.test(transactionNo) || !input) {
+        return res.status(400).json({ success: false, message: 'Provide a valid payment date and amount.' });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data, error } = await adminClient.rpc('record_sale_payment', {
+            p_transno: transactionNo,
+            p_pay_date: input.paymentDate,
+            p_amount: input.amount
+        });
+        if (error) {
+            if (error.code === 'P0002') {
+                return res.status(404).json({ success: false, message: 'Sale not found.' });
+            }
+            if (error.code === 'P0001') {
+                return res.status(409).json({ success: false, message: error.message });
+            }
+            if (error.code === '22003') {
+                return res.status(409).json({ success: false, message: 'No more receipt numbers are available.' });
+            }
+            console.error('SALE PAYMENT CREATE ERROR:', error.message);
+            return res.status(503).json({ success: false, message: 'Could not record the payment. Please try again.' });
+        }
+
+        const payment = data && typeof data === 'object' && !Array.isArray(data) ? data : null;
+        const summary = salePaymentSummaryResponse(payment?.summary, transactionNo);
+        const amount = Number(payment?.amount);
+        if (!payment || typeof payment.receiptNo !== 'string' ||
+            !/^OR\d{6}$/.test(payment.receiptNo) ||
+            !validEmployeeDate(payment.paymentDate) ||
+            !Number.isFinite(amount) || amount <= 0 ||
+            !summary ||
+            !summary.payments.some((record) => record.receiptNo === payment.receiptNo)) {
+            console.error('SALE PAYMENT CREATE ERROR: Payment RPC returned an invalid response.');
+            return res.status(503).json({ success: false, message: 'Could not confirm the payment was recorded.' });
+        }
+
+        return res.status(201).json({
+            success: true,
+            payment: {
+                receiptNo: payment.receiptNo,
+                paymentDate: payment.paymentDate,
+                amount
+            },
+            summary
+        });
+    } catch (error) {
+        console.error('SALE PAYMENT CREATE ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not record the payment. Please try again.' });
+    }
+});
+
 app.post('/api/modules/:module/authorize/:action', async (req, res) => {
-    const token = getBearerToken(req);
-    if (!token) return res.status(401).json({ success: false, message: 'Please sign in to continue.' });
+    const accessToken = getBearerToken(req);
+    if (!accessToken) {
+        return res.status(401).json({ success: false, message: 'Please sign in to continue.' });
+    }
     const { module, action } = req.params;
-    if (!permissionModules.includes(module) || !permissionActions.includes(action)) {
+    if (!permissionModules.includes(module) ||
+        (!permissionActions.includes(action) &&
+            !(module === 'hr' && action === 'view_job_history') &&
+            !(module === 'reports' && reportPermissionActions.includes(action)))) {
         return res.status(404).json({ success: false, message: 'Module action not found.' });
     }
+
     try {
         const client = createSupabaseClient();
-        const { data, error } = await client.auth.getUser(token);
-        if (error || !data.user) return res.status(401).json({ success: false, message: 'Your session has expired. Please sign in again.' });
-        if (isBlocked(data.user) || isPending(data.user)) return res.status(403).json({ success: false, message: 'Account access is not active.' });
         const { data, error } = await client.auth.getUser(accessToken);
         if (error || !data.user) {
             return res.status(401).json({ success: false, message: 'Your session has expired. Please sign in again.' });
@@ -2422,14 +3460,772 @@ app.post('/api/modules/:module/authorize/:action', async (req, res) => {
                 message: 'Your account has been blocked. Contact an administrator.'
             });
         }
-        if (!normalizePermissions(data.user.app_metadata?.permissions)[module][action]) {
-            return res.status(403).json({ success: false, message: `You do not have permission to ${action} this module.` });
+        const permissions = normalizePermissions(data.user.app_metadata?.permissions);
+        const hasPermission = action === 'view'
+            ? canViewModule(permissions, module)
+            : permissions[module][action];
+        if (!hasPermission && !(action === 'view_job_history' && isAdmin(data.user))) {
+            return res.status(403).json({
+                success: false,
+                message: action === 'view_job_history'
+                    ? 'You do not have permission to view job history.'
+                    : `You do not have permission to ${action} this module.`
+            });
         }
         return res.json({ success: true, module, action });
     } catch (error) {
-        return res.status(503).json({ success: false, message: 'Could not verify module permissions.' });
         console.error('MODULE ACTION AUTHORIZATION ERROR:', error.message);
         return res.status(503).json({ success: false, message: 'Could not verify module permissions. Please try again.' });
+    }
+});
+
+async function fetchReportRows(adminClient, table, columns, orderFields, filters = []) {
+    const rows = [];
+    for (let offset = 0; ; offset += reportFetchPageSize) {
+        let query = adminClient.from(table).select(columns);
+        filters.forEach(({ field, value, operator }) => {
+            if (operator === 'in') {
+                query = query.in(field, value);
+            } else if (operator === 'gte') {
+                query = query.gte(field, value);
+            } else if (operator === 'lte') {
+                query = query.lte(field, value);
+            } else {
+                query = query.eq(field, value);
+            }
+        });
+        orderFields.forEach((field) => {
+            query = query.order(field, { ascending: true });
+        });
+        const { data, error } = await query.range(offset, offset + reportFetchPageSize - 1);
+        if (error || !Array.isArray(data)) {
+            return { data: null, error: error || new Error(`${table} report query returned an invalid response.`) };
+        }
+
+        rows.push(...data);
+        if (data.length < reportFetchPageSize) {
+            break;
+        }
+    }
+    return { data: rows, error: null };
+}
+
+function parseTopReportFilters(query) {
+    const { startDate, endDate, topN } = query;
+    if (!validEmployeeDate(startDate) || !validEmployeeDate(endDate) ||
+        startDate > endDate || typeof topN !== 'string' || !/^\d{1,3}$/.test(topN)) {
+        return null;
+    }
+
+    const parsedTopN = Number(topN);
+    if (!Number.isInteger(parsedTopN) || parsedTopN < 1 || parsedTopN > 100) {
+        return null;
+    }
+
+    return { startDate, endDate, topN: parsedTopN };
+}
+
+async function fetchReportRowsByValues(adminClient, table, columns, orderFields, filters, field, values) {
+    const uniqueValues = [...new Set(values)];
+    const rows = [];
+    for (let start = 0; start < uniqueValues.length; start += productFetchPageSize) {
+        const result = await fetchReportRows(
+            adminClient,
+            table,
+            columns,
+            orderFields,
+            [...filters, { field, operator: 'in', value: uniqueValues.slice(start, start + productFetchPageSize) }]
+        );
+        if (result.error) {
+            return result;
+        }
+        rows.push(...result.data);
+    }
+    return { data: rows, error: null };
+}
+
+function calculateTopSalesReport(reportId, sales, details, customers, products, employees, topN) {
+    const salesByNumber = new Map(sales.map((sale) => [sale.transno, {
+        sale,
+        totalCents: 0,
+        lineCount: 0
+    }]));
+    const customersByNumber = new Map(customers.map((customer) => [customer.custno, customer]));
+    const productsByCode = new Map(products.map((product) => [product.prodcode, product]));
+    const employeesByNumber = new Map(employees.map((employee) => [employee.empno, employee]));
+    const productTotals = new Map();
+
+    for (const detail of details) {
+        const transaction = salesByNumber.get(detail.transno);
+        const quantity = Number(detail.quantity);
+        const unitPrice = Number(detail.unitprice);
+        const lineCents = Math.round(quantity * unitPrice * 100);
+        if (!transaction || typeof detail.prodcode !== 'string' ||
+            !Number.isFinite(quantity) || quantity <= 0 ||
+            !Number.isFinite(unitPrice) || unitPrice <= 0 ||
+            !Number.isSafeInteger(lineCents) || lineCents <= 0) {
+            return { rows: null, error: new Error('Top sales report returned an invalid sale detail.') };
+        }
+        transaction.totalCents += lineCents;
+        transaction.lineCount += 1;
+        const productTotal = productTotals.get(detail.prodcode) || { quantity: 0, totalCents: 0 };
+        productTotal.quantity += quantity;
+        productTotal.totalCents += lineCents;
+        if (!Number.isSafeInteger(transaction.totalCents) ||
+            !Number.isFinite(productTotal.quantity) ||
+            !Number.isSafeInteger(productTotal.totalCents)) {
+            return { rows: null, error: new Error('Top sales report total exceeds the supported range.') };
+        }
+        productTotals.set(detail.prodcode, productTotal);
+    }
+
+    const customerTotals = new Map();
+    const completedSales = [...salesByNumber.values()].filter((transaction) => transaction.lineCount > 0);
+    for (const { sale, totalCents } of completedSales) {
+        const customerTotal = customerTotals.get(sale.custno) || { totalCents: 0, transactionCount: 0 };
+        customerTotal.totalCents += totalCents;
+        customerTotal.transactionCount += 1;
+        if (!Number.isSafeInteger(customerTotal.totalCents)) {
+            return { rows: null, error: new Error('Top customers report total exceeds the supported range.') };
+        }
+        customerTotals.set(sale.custno, customerTotal);
+    }
+
+    if (reportId === 'top_customers') {
+        return {
+            rows: [...customerTotals.entries()]
+                .map(([customerNo, total]) => {
+                    const customer = customersByNumber.get(customerNo);
+                    return {
+                        customerNo,
+                        customerName: customer.custname || customerNo,
+                        transactionCount: total.transactionCount,
+                        salesTotal: total.totalCents / 100
+                    };
+                })
+                .sort((left, right) =>
+                    right.salesTotal - left.salesTotal || left.customerNo.localeCompare(right.customerNo)
+                )
+                .slice(0, topN)
+                .map((row, index) => ({ rank: index + 1, ...row })),
+            error: null
+        };
+    }
+
+    if (reportId === 'top_products') {
+        return {
+            rows: [...productTotals.entries()]
+                .map(([productCode, total]) => {
+                    const product = productsByCode.get(productCode);
+                    return {
+                        productCode,
+                        description: product.description || productCode,
+                        quantitySold: Math.round(total.quantity * 100) / 100,
+                        salesTotal: total.totalCents / 100
+                    };
+                })
+                .sort((left, right) =>
+                    right.salesTotal - left.salesTotal || left.productCode.localeCompare(right.productCode)
+                )
+                .slice(0, topN)
+                .map((row, index) => ({ rank: index + 1, ...row })),
+            error: null
+        };
+    }
+
+    return {
+        rows: completedSales
+            .map(({ sale, totalCents }) => {
+                const customer = customersByNumber.get(sale.custno);
+                const employee = employeesByNumber.get(sale.empno);
+                return {
+                    transactionNo: sale.transno,
+                    saleDate: sale.salesdate,
+                    customerName: customer.custname || sale.custno,
+                    salespersonName: [employee.firstname, employee.lastname].filter(Boolean).join(' ') || sale.empno,
+                    salesTotal: totalCents / 100
+                };
+            })
+            .sort((left, right) =>
+                right.salesTotal - left.salesTotal ||
+                right.saleDate.localeCompare(left.saleDate) ||
+                left.transactionNo.localeCompare(right.transactionNo)
+            )
+            .slice(0, topN)
+            .map((row, index) => ({ rank: index + 1, ...row })),
+        error: null
+    };
+}
+
+function reportDecimalCents(value) {
+    const text = typeof value === 'string'
+        ? value.trim()
+        : typeof value === 'number' && Number.isFinite(value) ? String(value) : '';
+    const match = text.match(/^(\d+)(?:\.(\d{1,2}))?$/);
+    if (!match) return null;
+
+    const cents = Number(match[1]) * 100 + Number((match[2] || '').padEnd(2, '0') || 0);
+    return Number.isSafeInteger(cents) ? cents : null;
+}
+
+function calculateSalesBalanceReports(sales, details, payments, customers) {
+    const salesByNumber = new Map(sales.map((sale) => [sale.transno, {
+        sale,
+        totalSubCents: 0,
+        paidCents: 0,
+        lineCount: 0
+    }]));
+    const customersByNumber = new Map(customers.map((customer) => [customer.custno, customer]));
+
+    for (const detail of details) {
+        const transaction = salesByNumber.get(detail.transno);
+        const quantityCents = reportDecimalCents(detail.quantity);
+        const unitPriceCents = reportDecimalCents(detail.unitprice);
+        const lineSubCents = quantityCents * unitPriceCents;
+        if (!transaction || typeof detail.prodcode !== 'string' ||
+            !Number.isSafeInteger(quantityCents) || quantityCents <= 0 ||
+            !Number.isSafeInteger(unitPriceCents) || unitPriceCents <= 0 ||
+            !Number.isSafeInteger(lineSubCents) || lineSubCents <= 0) {
+            return { transactionRows: null, customerRows: null, error: new Error('Balance report returned an invalid sale detail.') };
+        }
+        transaction.totalSubCents += lineSubCents;
+        transaction.lineCount += 1;
+        if (!Number.isSafeInteger(transaction.totalSubCents)) {
+            return { transactionRows: null, customerRows: null, error: new Error('Balance report total exceeds the supported range.') };
+        }
+    }
+
+    for (const payment of payments) {
+        const transaction = salesByNumber.get(payment.transno);
+        const amountCents = reportDecimalCents(payment.amount);
+        if (!transaction || !Number.isSafeInteger(amountCents) || amountCents <= 0) {
+            return { transactionRows: null, customerRows: null, error: new Error('Balance report returned an invalid payment.') };
+        }
+        transaction.paidCents += amountCents;
+        if (!Number.isSafeInteger(transaction.paidCents)) {
+            return { transactionRows: null, customerRows: null, error: new Error('Balance report paid total exceeds the supported range.') };
+        }
+    }
+
+    const transactionRows = [];
+    const customerTotals = new Map();
+    for (const { sale, totalSubCents, paidCents, lineCount } of salesByNumber.values()) {
+        if (!lineCount) continue;
+        const customer = customersByNumber.get(sale.custno);
+        if (!customer) {
+            return { transactionRows: null, customerRows: null, error: new Error('Balance report could not resolve a sale customer.') };
+        }
+        const totalCents = Number.isSafeInteger(totalSubCents + 50)
+            ? Math.floor((totalSubCents + 50) / 100)
+            : null;
+        if (!Number.isSafeInteger(totalCents)) {
+            return { transactionRows: null, customerRows: null, error: new Error('Balance report total exceeds the supported range.') };
+        }
+        const balanceCents = Math.max(totalCents - paidCents, 0);
+        const overpaidCents = Math.max(paidCents - totalCents, 0);
+        transactionRows.push({
+            transactionNo: sale.transno,
+            saleDate: sale.salesdate,
+            customerNo: sale.custno,
+            customerName: customer.custname || sale.custno,
+            saleTotal: totalCents / 100,
+            totalPaid: paidCents / 100,
+            balance: balanceCents / 100,
+            overpaid: overpaidCents / 100
+        });
+
+        const customerTotal = customerTotals.get(sale.custno) || {
+            transactionCount: 0,
+            salesCents: 0,
+            paidCents: 0
+        };
+        customerTotal.transactionCount += 1;
+        customerTotal.salesCents += totalCents;
+        customerTotal.paidCents += paidCents;
+        if ([
+            customerTotal.salesCents,
+            customerTotal.paidCents
+        ].some((amount) => !Number.isSafeInteger(amount))) {
+            return { transactionRows: null, customerRows: null, error: new Error('Customer balance total exceeds the supported range.') };
+        }
+        customerTotals.set(sale.custno, customerTotal);
+    }
+
+    const customerRows = [...customerTotals.entries()]
+        .map(([customerNo, total]) => {
+            const customer = customersByNumber.get(customerNo);
+            return {
+                customerNo,
+                customerName: customer.custname || customerNo,
+                transactionCount: total.transactionCount,
+                salesTotal: total.salesCents / 100,
+                totalPaid: total.paidCents / 100,
+                balance: Math.max(total.salesCents - total.paidCents, 0) / 100,
+                overpaid: Math.max(total.paidCents - total.salesCents, 0) / 100
+            };
+        })
+        .sort((left, right) => left.customerNo.localeCompare(right.customerNo));
+
+    transactionRows.sort((left, right) =>
+        left.saleDate.localeCompare(right.saleDate) || left.transactionNo.localeCompare(right.transactionNo)
+    );
+    return { transactionRows, customerRows, error: null };
+}
+
+async function fetchReportCurrentPrices(adminClient, productCodes, today) {
+    const currentPrices = new Map();
+    for (let start = 0; start < productCodes.length; start += productFetchPageSize) {
+        const codes = productCodes.slice(start, start + productFetchPageSize);
+        for (let offset = 0; ; offset += priceHistoryFetchPageSize) {
+            const { data, error } = await adminClient
+                .from('pricehist')
+                .select('prodcode,effdate,unitprice')
+                .in('prodcode', codes)
+                .eq('is_deleted', false)
+                .lte('effdate', today)
+                .order('effdate', { ascending: false })
+                .order('prodcode', { ascending: true })
+                .range(offset, offset + priceHistoryFetchPageSize - 1);
+            if (error || !Array.isArray(data)) {
+                return {
+                    data: null,
+                    error: error || new Error('Current product price query returned an invalid response.')
+                };
+            }
+
+            for (const price of data) {
+                const unitPrice = Number(price.unitprice);
+                if (!codes.includes(price.prodcode) || typeof price.effdate !== 'string' ||
+                    !Number.isFinite(unitPrice) || unitPrice <= 0) {
+                    return { data: null, error: new Error('Current product price query returned an invalid record.') };
+                }
+                if (!currentPrices.has(price.prodcode)) {
+                    currentPrices.set(price.prodcode, {
+                        unitPrice,
+                        effectiveDate: price.effdate
+                    });
+                }
+            }
+
+            const allCodesHavePrices = codes.every((code) => currentPrices.has(code));
+            if (data.length < priceHistoryFetchPageSize || allCodesHavePrices) {
+                break;
+            }
+        }
+    }
+    return { data: currentPrices, error: null };
+}
+
+app.get('/api/reports/:reportId', async (req, res) => {
+    const reportId = req.params.reportId;
+    const report = Object.prototype.hasOwnProperty.call(reportDefinitions, reportId)
+        ? reportDefinitions[reportId]
+        : null;
+    if (!report) {
+        return res.status(404).json({ success: false, message: 'Report not found.' });
+    }
+
+    const accessToken = getBearerToken(req);
+    if (!accessToken) {
+        return res.status(401).json({ success: false, message: 'Please sign in to continue.' });
+    }
+
+    let user;
+    try {
+        const client = createSupabaseClient();
+        const { data, error } = await client.auth.getUser(accessToken);
+        if (error || !data.user) {
+            return res.status(401).json({ success: false, message: 'Your session has expired. Please sign in again.' });
+        }
+        user = data.user;
+    } catch (error) {
+        console.error('REPORT AUTHORIZATION ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not verify report permissions. Please try again.' });
+    }
+
+    if (isBlocked(user) || isPending(user)) {
+        return res.status(403).json({
+            success: false,
+            message: isBlocked(user)
+                ? 'Your account has been blocked. Contact an administrator.'
+                : 'Your account is pending approval.'
+        });
+    }
+    const permissions = normalizePermissions(user.app_metadata?.permissions);
+    if (!permissions.reports[report.permission] && !isAdmin(user)) {
+        return res.status(403).json({ success: false, message: 'You do not have permission to view this report.' });
+    }
+    if (reportId === 'employee_job_history' &&
+        !permissions.hr.view_job_history && !isAdmin(user)) {
+        return res.status(403).json({ success: false, message: 'You do not have permission to view job history.' });
+    }
+
+    const reportFilters = report.requiresFilters ? parseTopReportFilters(req.query) : null;
+    if (report.requiresFilters && !reportFilters) {
+        return res.status(400).json({
+            success: false,
+            message: 'Provide a valid start date, end date, and Top N from 1 to 100.'
+        });
+    }
+
+    try {
+        const adminClient = createSupabaseAdminClient();
+        let rows;
+
+        if (reportId === 'product_master_list') {
+            const productsResult = await fetchReportRows(
+                adminClient,
+                'product',
+                'prodcode,description,unit,status',
+                ['prodcode'],
+                [{ field: 'is_deleted', value: false }]
+            );
+            if (productsResult.error) {
+                console.error('PRODUCT MASTER REPORT ERROR:', productsResult.error.message);
+                return res.status(503).json({ success: false, message: 'Could not load the Product Master List. Please try again.' });
+            }
+            if (productsResult.data.some((product) =>
+                typeof product.prodcode !== 'string' ||
+                (product.description !== null && typeof product.description !== 'string') ||
+                (product.unit !== null && typeof product.unit !== 'string') ||
+                (product.status !== null && typeof product.status !== 'string'))) {
+                console.error('PRODUCT MASTER REPORT ERROR: Product query returned invalid records.');
+                return res.status(503).json({ success: false, message: 'Could not load the Product Master List. Please try again.' });
+            }
+            const pricesResult = await fetchReportCurrentPrices(
+                adminClient,
+                productsResult.data.map((product) => product.prodcode),
+                new Date().toISOString().slice(0, 10)
+            );
+            if (pricesResult.error) {
+                console.error('PRODUCT MASTER REPORT PRICE ERROR:', pricesResult.error.message);
+                return res.status(503).json({ success: false, message: 'Could not load current product prices. Please try again.' });
+            }
+            rows = productsResult.data.map((product) => {
+                const price = pricesResult.data.get(product.prodcode);
+                return {
+                    code: product.prodcode,
+                    description: product.description || '',
+                    unit: product.unit || '',
+                    status: product.status || '',
+                    currentPrice: price?.unitPrice ?? null,
+                    currentPriceEffectiveDate: price?.effectiveDate ?? null
+                };
+            });
+        } else if (reportId === 'active_employees' || reportId === 'all_employees') {
+            const employeesResult = await fetchReportRows(
+                adminClient,
+                'employee',
+                'empno,firstname,lastname,hiredate,sepdate',
+                ['lastname', 'firstname', 'empno'],
+                [{ field: 'is_deleted', value: false }]
+            );
+            if (employeesResult.error || employeesResult.data.some((employee) =>
+                typeof employee.empno !== 'string' ||
+                (employee.firstname !== null && typeof employee.firstname !== 'string') ||
+                (employee.lastname !== null && typeof employee.lastname !== 'string') ||
+                (employee.hiredate !== null && typeof employee.hiredate !== 'string') ||
+                (employee.sepdate !== null && typeof employee.sepdate !== 'string'))) {
+                console.error('EMPLOYEE REPORT ERROR:', employeesResult.error?.message || 'Employee query returned invalid records.');
+                return res.status(503).json({ success: false, message: 'Could not load the employee report. Please try again.' });
+            }
+            rows = employeesResult.data
+                .filter((employee) => reportId === 'all_employees' || employee.sepdate === null)
+                .map(employeeResponse);
+        } else if (reportId === 'balance_per_transaction' || reportId === 'balance_per_customer') {
+            const salesResult = await fetchReportRows(
+                adminClient,
+                'sales',
+                'transno,salesdate,custno,empno',
+                ['salesdate', 'transno'],
+                [{ field: 'is_deleted', value: false }]
+            );
+            if (salesResult.error || salesResult.data.some((sale) =>
+                typeof sale.transno !== 'string' || !/^TR\d{6}$/.test(sale.transno) ||
+                !validEmployeeDate(sale.salesdate) ||
+                typeof sale.custno !== 'string' ||
+                typeof sale.empno !== 'string')) {
+                console.error('SALES BALANCE REPORT ERROR:', salesResult.error?.message || 'Sales query returned invalid records.');
+                return res.status(503).json({ success: false, message: 'Could not load the sales balance report. Please try again.' });
+            }
+
+            if (!salesResult.data.length) {
+                rows = [];
+            } else {
+                const salesNumbers = salesResult.data.map((sale) => sale.transno);
+                const [detailsResult, paymentsResult, customersResult] = await Promise.all([
+                    fetchReportRowsByValues(
+                        adminClient,
+                        'salesdetail',
+                        'transno,prodcode,quantity,unitprice',
+                        ['transno', 'prodcode'],
+                        [{ field: 'is_deleted', value: false }],
+                        'transno',
+                        salesNumbers
+                    ),
+                    fetchReportRowsByValues(
+                        adminClient,
+                        'payment',
+                        'transno,amount',
+                        ['transno'],
+                        [{ field: 'is_deleted', value: false }],
+                        'transno',
+                        salesNumbers
+                    ),
+                    fetchReportRowsByValues(
+                        adminClient,
+                        'customer',
+                        'custno,custname',
+                        ['custno'],
+                        [],
+                        'custno',
+                        [...new Set(salesResult.data.map((sale) => sale.custno))]
+                    )
+                ]);
+                if (detailsResult.error || paymentsResult.error || customersResult.error) {
+                    console.error(
+                        'SALES BALANCE REPORT LOOKUP ERROR:',
+                        detailsResult.error?.message || paymentsResult.error?.message || customersResult.error?.message
+                    );
+                    return res.status(503).json({ success: false, message: 'Could not load the sales balance report. Please try again.' });
+                }
+                if (detailsResult.data.some((detail) =>
+                        typeof detail.transno !== 'string' ||
+                        typeof detail.prodcode !== 'string' ||
+                        !Number.isFinite(Number(detail.quantity)) ||
+                        Number(detail.quantity) <= 0 ||
+                        !Number.isFinite(Number(detail.unitprice)) ||
+                        Number(detail.unitprice) <= 0) ||
+                    paymentsResult.data.some((payment) =>
+                        typeof payment.transno !== 'string' ||
+                        !Number.isFinite(Number(payment.amount)) ||
+                        Number(payment.amount) <= 0) ||
+                    customersResult.data.some((customer) =>
+                        typeof customer.custno !== 'string' ||
+                        (customer.custname !== null && typeof customer.custname !== 'string'))) {
+                    console.error('SALES BALANCE REPORT ERROR: Report query returned invalid records.');
+                    return res.status(503).json({ success: false, message: 'Could not load the sales balance report. Please try again.' });
+                }
+
+                const customerNumbers = new Set(customersResult.data.map((customer) => customer.custno));
+                if (salesResult.data.some((sale) => !customerNumbers.has(sale.custno))) {
+                    console.error('SALES BALANCE REPORT ERROR: A sale customer could not be resolved.');
+                    return res.status(503).json({ success: false, message: 'Could not load the sales balance report. Please try again.' });
+                }
+                const result = calculateSalesBalanceReports(
+                    salesResult.data,
+                    detailsResult.data,
+                    paymentsResult.data,
+                    customersResult.data
+                );
+                if (result.error) {
+                    console.error('SALES BALANCE REPORT ERROR:', result.error.message);
+                    return res.status(503).json({ success: false, message: 'Could not generate the sales balance report. Please try again.' });
+                }
+                rows = reportId === 'balance_per_transaction' ? result.transactionRows : result.customerRows;
+            }
+        } else if (report.requiresFilters) {
+            const salesResult = await fetchReportRows(
+                adminClient,
+                'sales',
+                'transno,salesdate,custno,empno',
+                ['salesdate', 'transno'],
+                [
+                    { field: 'is_deleted', value: false },
+                    { field: 'salesdate', operator: 'gte', value: reportFilters.startDate },
+                    { field: 'salesdate', operator: 'lte', value: reportFilters.endDate }
+                ]
+            );
+            if (salesResult.error || salesResult.data.some((sale) =>
+                typeof sale.transno !== 'string' || !/^TR\d{6}$/.test(sale.transno) ||
+                !validEmployeeDate(sale.salesdate) ||
+                typeof sale.custno !== 'string' ||
+                typeof sale.empno !== 'string')) {
+                console.error('TOP SALES REPORT ERROR:', salesResult.error?.message || 'Sales query returned invalid records.');
+                return res.status(503).json({ success: false, message: 'Could not load the sales report. Please try again.' });
+            }
+
+            if (!salesResult.data.length) {
+                rows = [];
+            } else {
+                const salesNumbers = salesResult.data.map((sale) => sale.transno);
+                const [detailsResult, customersResult, employeesResult] = await Promise.all([
+                    fetchReportRowsByValues(
+                        adminClient,
+                        'salesdetail',
+                        'transno,prodcode,quantity,unitprice',
+                        ['transno', 'prodcode'],
+                        [{ field: 'is_deleted', value: false }],
+                        'transno',
+                        salesNumbers
+                    ),
+                    fetchReportRowsByValues(
+                        adminClient,
+                        'customer',
+                        'custno,custname',
+                        ['custno'],
+                        [],
+                        'custno',
+                        [...new Set(salesResult.data.map((sale) => sale.custno))]
+                    ),
+                    fetchReportRowsByValues(
+                        adminClient,
+                        'employee',
+                        'empno,firstname,lastname',
+                        ['empno'],
+                        [],
+                        'empno',
+                        [...new Set(salesResult.data.map((sale) => sale.empno))]
+                    )
+                ]);
+                if (detailsResult.error || customersResult.error || employeesResult.error) {
+                    console.error(
+                        'TOP SALES REPORT LOOKUP ERROR:',
+                        detailsResult.error?.message || customersResult.error?.message || employeesResult.error?.message
+                    );
+                    return res.status(503).json({ success: false, message: 'Could not load the sales report. Please try again.' });
+                }
+                if (detailsResult.data.some((detail) =>
+                        typeof detail.transno !== 'string' ||
+                        typeof detail.prodcode !== 'string' ||
+                        !Number.isFinite(Number(detail.quantity)) ||
+                        Number(detail.quantity) <= 0 ||
+                        !Number.isFinite(Number(detail.unitprice)) ||
+                        Number(detail.unitprice) <= 0) ||
+                    customersResult.data.some((customer) =>
+                        typeof customer.custno !== 'string' ||
+                        (customer.custname !== null && typeof customer.custname !== 'string')) ||
+                    employeesResult.data.some((employee) =>
+                        typeof employee.empno !== 'string' ||
+                        (employee.firstname !== null && typeof employee.firstname !== 'string') ||
+                        (employee.lastname !== null && typeof employee.lastname !== 'string'))) {
+                    console.error('TOP SALES REPORT LOOKUP ERROR: Report query returned invalid records.');
+                    return res.status(503).json({ success: false, message: 'Could not load the sales report. Please try again.' });
+                }
+
+                const productsResult = await fetchReportRowsByValues(
+                    adminClient,
+                    'product',
+                    'prodcode,description',
+                    ['prodcode'],
+                    [],
+                    'prodcode',
+                    [...new Set(detailsResult.data.map((detail) => detail.prodcode))]
+                );
+                if (productsResult.error) {
+                    console.error('TOP SALES REPORT PRODUCT LOOKUP ERROR:', productsResult.error.message);
+                    return res.status(503).json({ success: false, message: 'Could not load the sales report. Please try again.' });
+                }
+                const customerNumbers = new Set(customersResult.data.map((customer) => customer.custno));
+                const employeeNumbers = new Set(employeesResult.data.map((employee) => employee.empno));
+                const productCodes = new Set(productsResult.data.map((product) => product.prodcode));
+                if (productsResult.data.some((product) =>
+                    typeof product.prodcode !== 'string' ||
+                    (product.description !== null && typeof product.description !== 'string')) ||
+                    salesResult.data.some((sale) =>
+                        !customerNumbers.has(sale.custno) || !employeeNumbers.has(sale.empno)) ||
+                    detailsResult.data.some((detail) =>
+                        !productCodes.has(detail.prodcode))) {
+                    console.error('TOP SALES REPORT LOOKUP ERROR: A referenced sales record could not be resolved.');
+                    return res.status(503).json({ success: false, message: 'Could not load the sales report. Please try again.' });
+                }
+
+                const result = calculateTopSalesReport(
+                    reportId,
+                    salesResult.data,
+                    detailsResult.data,
+                    customersResult.data,
+                    productsResult.data,
+                    employeesResult.data,
+                    reportFilters.topN
+                );
+                if (result.error) {
+                    console.error('TOP SALES REPORT ERROR:', result.error.message);
+                    return res.status(503).json({ success: false, message: 'Could not generate the sales report. Please try again.' });
+                }
+                rows = result.rows;
+            }
+        } else {
+            const [employeesResult, historyResult, jobsResult, departmentsResult] = await Promise.all([
+                fetchReportRows(
+                    adminClient,
+                    'employee',
+                    'empno,firstname,lastname',
+                    ['lastname', 'firstname', 'empno'],
+                    [{ field: 'is_deleted', value: false }]
+                ),
+                fetchReportRows(
+                    adminClient,
+                    'jobhistory',
+                    'empno,jobcode,effdate,salary,deptcode',
+                    ['empno', 'effdate'],
+                    [{ field: 'is_deleted', value: false }]
+                ),
+                fetchReportRows(adminClient, 'job', 'jobcode,jobdesc', ['jobcode']),
+                fetchReportRows(adminClient, 'department', 'deptcode,deptname', ['deptcode'])
+            ]);
+            const queryError = employeesResult.error || historyResult.error ||
+                jobsResult.error || departmentsResult.error;
+            if (queryError) {
+                console.error('EMPLOYEE JOB HISTORY REPORT ERROR:', queryError.message);
+                return res.status(503).json({ success: false, message: 'Could not load the Employee Job History report. Please try again.' });
+            }
+            if (employeesResult.data.some((employee) =>
+                typeof employee.empno !== 'string' ||
+                (employee.firstname !== null && typeof employee.firstname !== 'string') ||
+                (employee.lastname !== null && typeof employee.lastname !== 'string')) ||
+                historyResult.data.some((record) =>
+                    typeof record.empno !== 'string' ||
+                    typeof record.jobcode !== 'string' ||
+                    typeof record.effdate !== 'string' ||
+                    (record.salary !== null && !Number.isFinite(Number(record.salary))) ||
+                    (record.deptcode !== null && typeof record.deptcode !== 'string')) ||
+                jobsResult.data.some((job) =>
+                    typeof job.jobcode !== 'string' ||
+                    (job.jobdesc !== null && typeof job.jobdesc !== 'string')) ||
+                departmentsResult.data.some((department) =>
+                    typeof department.deptcode !== 'string' ||
+                    (department.deptname !== null && typeof department.deptname !== 'string'))) {
+                console.error('EMPLOYEE JOB HISTORY REPORT ERROR: Report query returned invalid records.');
+                return res.status(503).json({ success: false, message: 'Could not load the Employee Job History report. Please try again.' });
+            }
+
+            const employeeByNumber = new Map(employeesResult.data.map((employee) => [
+                employee.empno,
+                employeeResponse({ ...employee, hiredate: null, sepdate: null }).fullName
+            ]));
+            const jobByCode = new Map(jobsResult.data.map((job) => [job.jobcode, job.jobdesc || job.jobcode]));
+            const departmentByCode = new Map(departmentsResult.data.map((department) => [
+                department.deptcode,
+                department.deptname || department.deptcode
+            ]));
+            rows = historyResult.data
+                .filter((record) => employeeByNumber.has(record.empno))
+                .map((record) => ({
+                    employeeNo: record.empno,
+                    fullName: employeeByNumber.get(record.empno),
+                    effectiveDate: record.effdate,
+                    jobCode: record.jobcode,
+                    jobDescription: jobByCode.get(record.jobcode) || record.jobcode,
+                    departmentCode: record.deptcode,
+                    departmentName: record.deptcode
+                        ? departmentByCode.get(record.deptcode) || record.deptcode
+                        : '',
+                    salary: record.salary === null ? null : Number(record.salary)
+                }));
+        }
+
+        return res.json({
+            success: true,
+            reportId,
+            title: report.title,
+            generatedAt: new Date().toISOString(),
+            rows,
+            ...(reportFilters ? { filters: reportFilters } : {})
+        });
+    } catch (error) {
+        console.error('REPORT GENERATION ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not generate the report. Please try again.' });
     }
 });
 
@@ -2495,14 +4291,29 @@ app.post('/api/admin/users', requireAdmin, async (req, res) => {
     const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
     const role = typeof req.body?.role === 'string' ? req.body.role : 'User';
-    if (!fullName || fullName.length > 100) return res.status(400).json({ success: false, message: 'Enter a valid name.' });
-    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ success: false, message: 'Enter a valid email.' });
-    if (password.length < 8 || password.length > 128) return res.status(400).json({ success: false, message: 'The temporary password must be 8-128 characters.' });
-    if (!['Admin', 'User'].includes(role)) return res.status(400).json({ success: false, message: 'Choose a valid role.' });
-    if ([...configuredEmails('ADMIN_EMAILS'), ...configuredEmails('SUPERADMIN_EMAILS')].includes(email)) {
-        return res.status(409).json({ success: false, message: 'Administrator emails are reserved.' });
+
+    if (!fullName || fullName.length > 100) {
+        return res.status(400).json({ success: false, message: 'Enter a name up to 100 characters long.' });
     }
-    if (role === 'Admin' && !isSuperAdmin(req.adminUser)) return res.status(403).json({ success: false, message: 'Only a Superadmin can designate administrators.' });
+    if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return res.status(400).json({ success: false, message: 'Enter a valid email address.' });
+    }
+    if ([...configuredEmails('ADMIN_EMAILS'), ...configuredEmails('SUPERADMIN_EMAILS')].includes(email)) {
+        return res.status(409).json({
+            success: false,
+            message: 'Administrator emails are reserved and cannot be assigned to another account.'
+        });
+    }
+    if (password.length < 8 || password.length > 128) {
+        return res.status(400).json({ success: false, message: 'The temporary password must be between 8 and 128 characters.' });
+    }
+    if (!['Admin', 'User'].includes(role)) {
+        return res.status(400).json({ success: false, message: 'Choose a valid user role.' });
+    }
+    if (role === 'Admin' && !isSuperAdmin(req.adminUser)) {
+        return res.status(403).json({ success: false, message: 'Only a Superadmin can designate administrators.' });
+    }
+
     try {
         const adminClient = createSupabaseAdminClient();
         const { data, error } = await adminClient.auth.admin.createUser({
@@ -2512,121 +4323,271 @@ app.post('/api/admin/users', requireAdmin, async (req, res) => {
             user_metadata: { full_name: fullName },
             app_metadata: { status: 'approved', role: 'User', blocked: false, permissions: emptyPermissions() }
         });
-        if (error || !data.user) return res.status(400).json({ success: false, message: error?.message || 'Could not add this user.' });
-        if (role !== 'Admin') return res.status(201).json({ success: true, user: publicUser(data.user) });
 
-        const audit = await writeAuditEntry(adminClient, req.adminUser, data.user, 'role_changed',
-            { role: 'User' }, { role: 'Admin' });
-        if (audit.error) return res.status(503).json({ success: false, message: 'Could not write the required audit log.' });
-        const { data: updated, error: roleError } = await adminClient.auth.admin.updateUserById(data.user.id, {
-            app_metadata: { ...data.user.app_metadata, role: 'Admin' }
-        });
-        if (roleError || !updated.user) {
-            await updateAuditStatus(adminClient, audit.id, 'failed');
-            return res.status(503).json({ success: false, message: 'Could not assign the administrator role.' });
+        if (error) {
+            console.error('ADD USER ERROR:', { message: error.message, status: error.status, code: error.code });
+            return res.status(400).json({
+                success: false,
+                message: error.message || 'Could not add this user.'
+            });
         }
-        const auditStatusError = await updateAuditStatus(adminClient, audit.id, 'succeeded');
-        if (auditStatusError) return res.status(503).json({ success: false, message: 'Role assigned, but audit status could not be updated.' });
-        return res.status(201).json({ success: true, user: publicUser(updated.user) });
+
+        if (role === 'Admin') {
+            const target = data.user;
+            const beforeState = { role: publicUser(target).role };
+            const afterState = { role: 'Admin' };
+            const audit = await writeAuditEntry(adminClient, req.adminUser, target, 'role_changed', beforeState, afterState);
+            if (audit.error) {
+                return res.status(503).json({
+                    success: false,
+                    message: 'Could not write the required audit log. The account was created without administrator privileges.'
+                });
+            }
+
+            const { data: updated, error: roleError } = await adminClient.auth.admin.updateUserById(target.id, {
+                app_metadata: { ...target.app_metadata, role: 'Admin' }
+            });
+            if (roleError || !updated.user) {
+                await updateAuditStatus(adminClient, audit.id, 'failed');
+                console.error('DESIGNATE ADMIN ERROR:', roleError?.message || 'Updated user was not returned.');
+                return res.status(503).json({
+                    success: false,
+                    message: 'Could not assign the administrator role. The account remains a regular user.'
+                });
+            }
+
+            const auditStatusError = await updateAuditStatus(adminClient, audit.id, 'succeeded');
+            if (auditStatusError) {
+                return res.status(503).json({
+                    success: false,
+                    message: 'Administrator role was assigned, but the audit status could not be updated. Check the audit log.'
+                });
+            }
+            return res.status(201).json({ success: true, user: publicUser(updated.user) });
+        }
+
+        return res.status(201).json({ success: true, user: publicUser(data.user) });
     } catch (error) {
         console.error('ADD USER SERVER ERROR:', error.message);
-        return res.status(503).json({ success: false, message: 'Could not add this user.' });
+        return res.status(503).json({
+            success: false,
+            message: 'Could not add this user. Check the server configuration and try again.'
+        });
+    }
+});
+
+app.patch('/api/admin/users/:id', requireAdmin, async (req, res) => {
+    const fullName = typeof req.body?.fullName === 'string' ? req.body.fullName.trim() : '';
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+
+    if (!fullName || fullName.length > 100) {
+        return res.status(400).json({ success: false, message: 'Enter a name up to 100 characters long.' });
+    }
+    if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return res.status(400).json({ success: false, message: 'Enter a valid email address.' });
+    }
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data: existing, error: findError } = await adminClient.auth.admin.getUserById(req.params.id);
+        if (findError || !existing.user) {
+            return res.status(404).json({ success: false, message: 'User not found.' });
+        }
+        if (email !== (existing.user.email || '').toLowerCase() &&
+            [...configuredEmails('ADMIN_EMAILS'), ...configuredEmails('SUPERADMIN_EMAILS')].includes(email)) {
+            return res.status(409).json({
+                success: false,
+                message: 'Administrator emails are reserved and cannot be assigned to another account.'
+            });
+        }
+
+        const { data, error } = await adminClient.auth.admin.updateUserById(req.params.id, {
+            email,
+            email_confirm: true,
+            user_metadata: {
+                ...existing.user.user_metadata,
+                full_name: fullName
+            }
+        });
+        if (error) {
+            console.error('EDIT USER ERROR:', { message: error.message, status: error.status, code: error.code });
+            return res.status(400).json({ success: false, message: error.message || 'Could not update this user.' });
+        }
+
+        return res.json({ success: true, user: publicUser(data.user) });
+    } catch (error) {
+        console.error('EDIT USER SERVER ERROR:', error.message);
+        return res.status(503).json({
+            success: false,
+            message: 'Could not update this user. Please try again.'
+        });
     }
 });
 
 app.patch('/api/admin/users/:id/rights', requireAdmin, async (req, res) => {
-    if (!validPermissions(req.body?.permissions)) return res.status(400).json({ success: false, message: 'Provide a complete permissions matrix.' });
+    if (!validPermissions(req.body?.permissions)) {
+        return res.status(400).json({ success: false, message: 'Provide a complete and valid permissions matrix.' });
+    }
+
     try {
         const adminClient = createSupabaseAdminClient();
         const { data: existing, error: findError } = await adminClient.auth.admin.getUserById(req.params.id);
-        if (findError || !existing.user) return res.status(404).json({ success: false, message: 'User not found.' });
-        if (isAdmin(existing.user)) return res.status(403).json({ success: false, message: 'Module rights cannot be assigned to administrator accounts.' });
+        if (findError || !existing.user) {
+            return res.status(404).json({ success: false, message: 'User not found.' });
+        }
+        if (isAdmin(existing.user)) {
+            return res.status(403).json({ success: false, message: 'Module rights cannot be assigned to administrator accounts.' });
+        }
+
         const beforeState = normalizePermissions(existing.user.app_metadata?.permissions);
         const afterState = normalizePermissions(req.body.permissions);
-        const audit = await writeAuditEntry(adminClient, req.adminUser, existing.user, 'module_rights_changed', beforeState, afterState);
-        if (audit.error) return res.status(503).json({ success: false, message: 'Could not write the required audit log.' });
-        const { data, error } = await adminClient.auth.admin.updateUserById(existing.user.id, {
+        const audit = await writeAuditEntry(
+            adminClient,
+            req.adminUser,
+            existing.user,
+            'module_rights_changed',
+            beforeState,
+            afterState
+        );
+        if (audit.error) {
+            return res.status(503).json({
+                success: false,
+                message: 'Could not write the required audit log. No changes were saved.'
+            });
+        }
+
+        const { data, error } = await adminClient.auth.admin.updateUserById(req.params.id, {
             app_metadata: { ...existing.user.app_metadata, permissions: afterState }
         });
         if (error || !data.user) {
             await updateAuditStatus(adminClient, audit.id, 'failed');
-            return res.status(400).json({ success: false, message: 'Could not update module rights.' });
+            console.error('UPDATE USER RIGHTS ERROR:', error?.message || 'Updated user was not returned.');
+            return res.status(400).json({
+                success: false,
+                message: error?.message || 'Could not update module rights.'
+            });
         }
+
         const auditStatusError = await updateAuditStatus(adminClient, audit.id, 'succeeded');
-        if (auditStatusError) return res.status(503).json({ success: false, message: 'Rights changed, but audit status could not be updated.' });
+        if (auditStatusError) {
+            return res.status(503).json({
+                success: false,
+                message: 'Module rights were saved, but the audit status could not be updated. Check the audit log.'
+            });
+        }
         return res.json({ success: true, user: publicUser(data.user) });
     } catch (error) {
         console.error('UPDATE USER RIGHTS SERVER ERROR:', error.message);
-        return res.status(503).json({ success: false, message: 'Could not update module rights.' });
+        return res.status(503).json({
+            success: false,
+            message: 'Could not update module rights. Please try again.'
+        });
     }
 });
 
 app.patch('/api/admin/users/:id/role', requireSuperAdmin, async (req, res) => {
     const role = typeof req.body?.role === 'string' ? req.body.role : '';
-    if (!['Admin', 'User'].includes(role)) return res.status(400).json({ success: false, message: 'Choose a valid role.' });
-    if (req.params.id === req.adminUser.id) return res.status(400).json({ success: false, message: 'You cannot change your own role.' });
+    if (!['Admin', 'User'].includes(role)) {
+        return res.status(400).json({ success: false, message: 'Choose a valid user role.' });
+    }
+    if (req.params.id === req.adminUser.id) {
+        return res.status(400).json({ success: false, message: 'You cannot change your own administrator role.' });
+    }
+
     try {
         const adminClient = createSupabaseAdminClient();
         const { data: existing, error: findError } = await adminClient.auth.admin.getUserById(req.params.id);
-        if (findError || !existing.user) return res.status(404).json({ success: false, message: 'User not found.' });
-        if (isSuperAdmin(existing.user)) return res.status(400).json({ success: false, message: 'Superadmin access is controlled by configuration.' });
+        if (findError || !existing.user) {
+            return res.status(404).json({ success: false, message: 'User not found.' });
+        }
+        if (isSuperAdmin(existing.user)) {
+            return res.status(400).json({ success: false, message: 'Superadmin access is controlled by SUPERADMIN_EMAILS.' });
+        }
         if (configuredEmails('ADMIN_EMAILS').includes((existing.user.email || '').toLowerCase())) {
             return res.status(400).json({ success: false, message: 'This configured administrator cannot be changed here.' });
         }
-        const audit = await writeAuditEntry(adminClient, req.adminUser, existing.user, 'role_changed',
-            { role: publicUser(existing.user).role }, { role });
-        if (audit.error) return res.status(503).json({ success: false, message: 'Could not write the required audit log.' });
-        const { data, error } = await adminClient.auth.admin.updateUserById(existing.user.id, {
+
+        const currentRole = publicUser(existing.user).role;
+        if (currentRole === role) {
+            return res.json({ success: true, user: publicUser(existing.user) });
+        }
+        const audit = await writeAuditEntry(
+            adminClient,
+            req.adminUser,
+            existing.user,
+            'role_changed',
+            { role: currentRole },
+            { role }
+        );
+        if (audit.error) {
+            return res.status(503).json({
+                success: false,
+                message: 'Could not write the required audit log. No changes were saved.'
+            });
+        }
+
+        const { data, error } = await adminClient.auth.admin.updateUserById(req.params.id, {
             app_metadata: { ...existing.user.app_metadata, role }
         });
         if (error || !data.user) {
             await updateAuditStatus(adminClient, audit.id, 'failed');
-            return res.status(400).json({ success: false, message: 'Could not change this user role.' });
+            console.error('DESIGNATE ADMIN ERROR:', {
+                message: error?.message || 'Updated user was not returned.',
+                status: error?.status,
+                code: error?.code
+            });
+            return res.status(400).json({
+                success: false,
+                message: error?.message || 'Could not change this user role.'
+            });
         }
+
         const auditStatusError = await updateAuditStatus(adminClient, audit.id, 'succeeded');
-        if (auditStatusError) return res.status(503).json({ success: false, message: 'Role changed, but audit status could not be updated.' });
+        if (auditStatusError) {
+            return res.status(503).json({
+                success: false,
+                message: 'User role was changed, but the audit status could not be updated. Check the audit log.'
+            });
+        }
+
         return res.json({ success: true, user: publicUser(data.user) });
     } catch (error) {
-        return res.status(503).json({ success: false, message: 'Could not change this user role.' });
+        console.error('DESIGNATE ADMIN SERVER ERROR:', error.message);
+        return res.status(503).json({
+            success: false,
+            message: 'Could not change this user role. Please try again.'
+        });
     }
 });
 
 app.patch('/api/admin/users/:id/block', requireAdmin, async (req, res) => {
     const blocked = req.body?.blocked;
-    if (typeof blocked !== 'boolean') return res.status(400).json({ success: false, message: 'Choose whether to block or unblock this user.' });
-    if (req.params.id === req.adminUser.id && blocked) return res.status(400).json({ success: false, message: 'You cannot block your own account.' });
+    if (typeof blocked !== 'boolean') {
+        return res.status(400).json({ success: false, message: 'Choose whether to block or unblock this user.' });
+    }
+    if (req.params.id === req.adminUser.id && blocked) {
+        return res.status(400).json({ success: false, message: 'You cannot block your own administrator account.' });
+    }
+
     try {
         const adminClient = createSupabaseAdminClient();
         const { data: existing, error: findError } = await adminClient.auth.admin.getUserById(req.params.id);
-        if (findError || !existing.user) return res.status(404).json({ success: false, message: 'User not found.' });
-        if (isSuperAdmin(existing.user) && blocked && !isSuperAdmin(req.adminUser)) {
+        if (findError || !existing.user) {
+            return res.status(404).json({ success: false, message: 'User not found.' });
+        }
+        if (isSuperAdmin(existing.user) && !isSuperAdmin(req.adminUser)) {
             return res.status(403).json({ success: false, message: 'Only a Superadmin can block another Superadmin.' });
         }
-        if (blocked && isSuperAdmin(existing.user)) {
-            const { data: allUsers } = await adminClient.auth.admin.listUsers({ page: 1, perPage: 1000 });
-            const activeSuperadmins = (allUsers?.users || []).filter(user =>
-                isSuperAdmin(user) && user.app_metadata?.blocked !== true
-            );
-            if (activeSuperadmins.length <= 1) return res.status(400).json({ success: false, message: 'The last active Superadmin cannot be blocked.' });
-        }
-        const { data, error } = await adminClient.auth.admin.updateUserById(existing.user.id, {
+
+        const { data, error } = await adminClient.auth.admin.updateUserById(req.params.id, {
             app_metadata: { ...existing.user.app_metadata, blocked }
         });
-        if (error || !data.user) return res.status(400).json({ success: false, message: 'Could not update this user.' });
+        if (error) {
+            console.error('BLOCK USER ERROR:', { message: error.message, status: error.status, code: error.code });
+            return res.status(400).json({ success: false, message: error.message || 'Could not update this user.' });
+        }
+
         return res.json({ success: true, user: publicUser(data.user) });
     } catch (error) {
-        return res.status(503).json({ success: false, message: 'Could not update this user.' });
-    }
-});
-
-app.patch('/api/admin/users/:id/approve', requireSuperAdmin, async (req, res) => {
-    try {
-        const adminClient = createSupabaseAdminClient();
-        const { data: existing, error: findError } = await adminClient.auth.admin.getUserById(req.params.id);
-        if (findError || !existing.user) return res.status(404).json({ success: false, message: 'User not found.' });
-        if (isBlocked(existing.user)) return res.status(400).json({ success: false, message: 'Unblock this account before approving it.' });
-        const { data, error } = await adminClient.auth.admin.updateUserById(existing.user.id, {
-            app_metadata: { ...existing.user.app_metadata, status: 'approved' }
         console.error('BLOCK USER SERVER ERROR:', error.message);
         return res.status(503).json({
             success: false,
@@ -2778,25 +4739,28 @@ app.post('/api/auth/password-reset/verify', async (req, res) => {
             success: true,
             message: 'Your password has been updated. You can now sign in.'
         });
-        if (error || !data.user) return res.status(400).json({ success: false, message: 'Could not approve this user.' });
-        return res.json({ success: true, user: publicUser(data.user) });
     } catch (error) {
-        return res.status(503).json({ success: false, message: 'Could not approve this user.' });
+        console.error('PASSWORD RESET CONFIRM SERVER ERROR:', error.message);
+        return res.status(503).json({
+            success: false,
+            message: 'Password reset is temporarily unavailable. Please try again later.'
+        });
     }
 });
 
-app.patch('/api/admin/users/:id', requireAdmin, async (req, res) => {
-    const fullName = typeof req.body?.fullName === 'string' ? req.body.fullName.trim() : '';
+app.post('/api/auth/login', async (req, res) => {
     const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
-    if (!fullName || !email) return res.status(400).json({ success: false, message: 'Enter a name and email.' });
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+
+    if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+        !password || password.length > 128) {
+        return res.status(400).json({
+            success: false,
+            message: 'Enter a valid email address and password.'
+        });
+    }
+
     try {
-        const adminClient = createSupabaseAdminClient();
-        const { data: existing, error: findError } = await adminClient.auth.admin.getUserById(req.params.id);
-        if (findError || !existing.user) return res.status(404).json({ success: false, message: 'User not found.' });
-        const { data, error } = await adminClient.auth.admin.updateUserById(existing.user.id, {
-            email,
-            email_confirm: true,
-            user_metadata: { ...existing.user.user_metadata, full_name: fullName }
         const client = createSupabaseClient();
         const { data, error } = await client.auth.signInWithPassword({ email, password });
 
@@ -2842,24 +4806,23 @@ app.patch('/api/admin/users/:id', requireAdmin, async (req, res) => {
             session: sessionResponse(data.session),
             user: publicUser(data.user)
         });
-        if (error || !data.user) return res.status(400).json({ success: false, message: 'Could not update this user.' });
-        return res.json({ success: true, user: publicUser(data.user) });
     } catch (error) {
-        return res.status(503).json({ success: false, message: 'Could not update this user.' });
+        console.error('LOGIN SERVER ERROR:', error.message);
+        return res.status(503).json({
+            success: false,
+            message: 'Login is temporarily unavailable. Please try again.'
+        });
     }
 });
 
 app.get('/api/auth/session', async (req, res) => {
-    const token = getBearerToken(req);
-    if (!token) return res.status(401).json({ success: false, message: 'No active session.' });
+    const accessToken = getBearerToken(req);
+    if (!accessToken) {
+        return res.status(401).json({ success: false, message: 'No active session.' });
+    }
+
     try {
         const client = createSupabaseClient();
-        const { data, error } = await client.auth.getUser(token);
-        if (error || !data.user) return res.status(401).json({ success: false, message: 'Your session has expired.' });
-        if (isBlocked(data.user) || isPending(data.user)) return res.status(403).json({ success: false, message: 'Account access is not active.' });
-        return res.json({ success: true, user: publicUser(data.user) });
-    } catch (error) {
-        return res.status(503).json({ success: false, message: 'Could not verify the session.' });
         const { data, error } = await client.auth.getUser(accessToken);
 
         if (error || !data.user) {
@@ -2888,13 +4851,13 @@ app.get('/api/auth/session', async (req, res) => {
 
 app.post('/api/auth/refresh', async (req, res) => {
     const refreshToken = typeof req.body?.refreshToken === 'string' ? req.body.refreshToken : '';
-    if (!refreshToken) return res.status(400).json({ success: false, message: 'A refresh token is required.' });
+    if (!refreshToken) {
+        return res.status(400).json({ success: false, message: 'A refresh token is required.' });
+    }
+
     try {
         const client = createSupabaseClient();
         const { data, error } = await client.auth.refreshSession({ refresh_token: refreshToken });
-        if (error || !data.user || !data.session) return res.status(401).json({ success: false, message: 'Your session has expired.' });
-        if (isBlocked(data.user) || isPending(data.user)) return res.status(403).json({ success: false, message: 'Account access is not active.' });
-        return res.json({ success: true, session: sessionResponse(data.session), user: publicUser(data.user) });
 
         if (error || !data.user || !data.session) {
             return res.status(401).json({
@@ -2920,18 +4883,15 @@ app.post('/api/auth/refresh', async (req, res) => {
             user: publicUser(data.user)
         });
     } catch (error) {
-        return res.status(503).json({ success: false, message: 'Could not refresh the session.' });
+        console.error('SESSION REFRESH ERROR:', error.message);
+        return res.status(503).json({
+            success: false,
+            message: 'Could not refresh your session. Please sign in again.'
+        });
     }
 });
 
 app.post('/api/auth/logout', async (req, res) => {
-    const token = getBearerToken(req);
-    if (!token) return res.status(400).json({ success: false, message: 'An active session is required.' });
-    try {
-        const client = createSupabaseClient();
-        const { data, error } = await client.auth.getUser(token);
-        if (error || !data.user) return res.json({ success: true });
-        await client.auth.signOut({ scope: 'local' });
     const accessToken = getBearerToken(req);
     const refreshToken = typeof req.body?.refreshToken === 'string' ? req.body.refreshToken : '';
     if (!accessToken || !refreshToken) {
@@ -2963,18 +4923,26 @@ app.post('/api/auth/logout', async (req, res) => {
 
         return res.json({ success: true });
     } catch (error) {
-        return res.status(503).json({ success: false, message: 'Could not log out.' });
+        console.error('LOGOUT SERVER ERROR:', error.message);
+        return res.status(503).json({
+            success: false,
+            message: 'Could not log out. Please try again.'
+        });
     }
 });
 
 app.use((error, req, res, next) => {
-    if (error instanceof SyntaxError) return res.status(400).json({ success: false, message: 'Invalid JSON.' });
+    if (error instanceof SyntaxError && 'body' in error) {
+        return res.status(400).json({ success: false, message: 'Request body must be valid JSON.' });
+    }
     console.error('SERVER ERROR:', error.message);
     return res.status(500).json({ success: false, message: 'Unexpected server error.' });
 });
 
 if (require.main === module) {
-    app.listen(PORT, () => console.log(`HOPE ERP Backend running on port ${PORT}`));
+    app.listen(PORT, () => {
+        console.log(`HOPE ERP Backend running on port ${PORT}`);
+    });
 }
 
-module.exports = { app };
+module.exports = app;
