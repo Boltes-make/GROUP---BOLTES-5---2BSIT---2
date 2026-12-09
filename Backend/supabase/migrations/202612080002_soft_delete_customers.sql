@@ -32,6 +32,9 @@ create index if not exists customers_deleted_created_at_idx
     on public.customers (created_at desc)
     where deleted_at is not null;
 
+drop function if exists public.search_customers(text, text, integer, integer);
+drop function if exists public.search_deleted_customers(text, text, integer, integer);
+
 create or replace function public.search_customers(
     p_search text default '',
     p_status text default null,
