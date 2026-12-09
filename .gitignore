@@ -3,7 +3,6 @@
 !.env.example
 node_modules/
 /public/
-/Backend/public/
 /database/backups/
 node_modules/
 node_modules/
