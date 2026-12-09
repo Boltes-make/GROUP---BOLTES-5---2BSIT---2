@@ -274,7 +274,7 @@ async function writeAuditEntry(adminClient, actor, target, eventType, beforeStat
 
 async function updateAuditStatus(adminClient, auditId, status) {
     const { error } = await adminClient
-        .from('audit_log')
+        .from('application_audit_log')
         .update({ status })
         .eq('id', auditId);
     if (error) {
