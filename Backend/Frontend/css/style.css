@@ -754,6 +754,17 @@ input {
   color: #555762;
 }
 
+.activity-stamp {
+  display: inline-block;
+  max-width: 245px;
+  overflow: hidden;
+  color: #555762;
+  font-size: 10px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .row-actions {
   display: flex;
   flex-wrap: wrap;
