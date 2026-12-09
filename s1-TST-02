@@ -1,57 +1,70 @@
-Test Cases: Register, Login and Logout, Set and Reset Password (Expired and Reused Token)
+Test Cases & Acceptance Criteria
+Module 1: Registration
+TC-REG-01: Successful User Registration
 
-Register
+Given an unauthenticated user is on the Registration page,
+When they fill in all required fields (e.g., name, valid email, strong password) with valid information and submit,
+Then the account is created, a verification email is dispatched, and the user is redirected to the login or confirmation page.
 
-TC-01: Register with valid details
-Precondition: Wala pang account ang gagamiting email o username.
-Steps: Buksan ang registration form, ilagay ang valid na name, email/username, at password, pagkatapos ay i-submit.
-Expected Result: Nalikha ang bagong account sa system at database, walang error, at nailipat sa login o authenticated view.
+TC-REG-02: Registration with Duplicate Email
+Given an account already exists for user@example.com,
+When a new user attempts to register using user@example.com,
+Then the system blocks registration and displays an inline error indicating the email is already registered.
 
-TC-02: Register with duplicate email or username
-Precondition: Mayroon nang naka-save na account na gamit ang parehong email o username.
-Steps: Punan ang registration form gamit ang existing email o username at i-submit.
-Expected Result: Tinanggihan ang registration, walang duplicate account na nalikha, at may malinaw na error message na lumabas.
+TC-REG-03: Input Validation for Weak Password
+Given a user is on the Registration page,
+When they enter a password that does not meet security criteria (e.g., under 8 characters, missing special characters),
+Then submission is blocked and explicit error guidance is displayed under the password field.
 
-TC-03: Register with blank or invalid fields
-Precondition: Nasa registration form.
-Steps: Subukang mag-submit nang may blangkong required fields, maling email format, o password na hindi pasok sa rules.
-Expected Result: Na-block ang submission at may lumabas na validation error message para sa mga may problema o kulang na fields.
+Login & Logout
+TC-LOG-01: Successful Login with Valid Credentials
+Given a registered and active user is on the Login page,
+When they enter their correct email and password and click "Log In",
+Then they are authenticated, an active session/JWT token is created, and they are redirected to their designated landing page.
 
-Login and Logout
+TC-LOG-02: Failed Login with Invalid Credentials
+Given a user is on the Login page,
+When they enter an incorrect email or password,
+Then access is denied and a generic error message (e.g., "Invalid username or password") is shown without revealing which credential was incorrect.
 
-TC-04: Login with valid credentials
-Precondition: Nakarehistro at aktibo na ang user account.
-Steps: Pumunta sa login view, ilagay ang tamang email/username at password, at i-click ang login button.
-Expected Result: Matagumpay na nakapasok sa authenticated o dashboard view at may aktibong session o auth token.
+TC-LOG-03: Login Attempt by Blocked/Deactivated Account
+Given a user account status is set to "Blocked" by an Admin or Superadmin,
+When the user enters valid credentials and submits,
+Then authentication fails and the system displays an "Account is suspended or blocked" notification.
 
-TC-05: Login with invalid credentials
-Precondition: Nasa login view.
-Steps: Mag-enter ng maling password, hindi nag-e-exist na account, o blangkong fields, pagkatapos ay mag-login.
-Expected Result: Hindi nakapasok sa sistema at may malinaw na error message na lumabas nang hindi naglalabas ng sensitibong impormasyon.
+TC-LOG-04: Successful User Logout
+Given an authenticated user is active in the system,
+When they click the "Log Out" button,
+Then their active session/token is invalidated, and they are redirected to the main public landing page.
 
-TC-06: Logout and end session
-Precondition: Naka-login ang user sa protected page.
-Steps: I-click ang logout button, pagkatapos ay subukang mag-refresh, pindutin ang browser Back, o direktang i-access ang protected URL.
-Expected Result: Na-clear ang session o token, bumalik sa login o public view, at hindi na ma-access ang protected content nang naka-log out.
+TC-LOG-05: Back Navigation After Logout
+Given a user has successfully logged out,
+When they click the browser's "Back" button,
+Then they cannot access protected pages,and the browser redirects them or prompts for re-authentication.
 
-Set and Reset Password
+Set & Reset Password
+TC-PWD-01: Request Password Reset Link
+Given a registered user is on the "Forgot Password" page,
+When they enter their registered email address and click "Send Link",
+Then a unique, time-sensitive password reset link/token is generated and sent to their email.
 
-TC-07: Request reset or set password flow
-Precondition: May account sa system at may access sa reset o set-password flow.
-Steps: Piliin ang forgot/reset password o set-password option, ilagay ang account details, at isumite ang request.
-Expected Result: Nakabuo ng reset token o flow at nagpakita ng kumpirmasyon na na-process ang request.
+TC-PWD-02: Successful Password Reset with Valid Token
+Given a user receives a valid reset link and navigates to the Reset Password page,
+When they enter a new password meeting policy requirements and confirm,
+Then the password is updated in the database, the reset token is invalidated, and a success confirmation is displayed.
 
-TC-08: Reset password with valid token
-Precondition: May na-generate na reset token na hindi pa expired at hindi pa nagagamit.
-Steps: Buksan ang reset/set-password page gamit ang valid token, ilagay ang bagong password at kumpirmasyon, i-submit, at subukang mag-login gamit ang bagong password.
-Expected Result: Na-update ang password, gumagana ang login gamit ang bagong password, at hindi na tinatanggap ang lumang password.
+TC-PWD-03: Attempt Password Reset with Expired Token
+Given a password reset token's expiration window (e.g., 15 minutes) has elapsed,
+When the user clicks the link or submits a new password using the expired token,
+Then the system rejects the operation and displays an error stating "Reset link has expired. Please request a new one."
 
-TC-09: Reset password with expired token
-Precondition: May reset token na lumampas na sa itinakdang expiration time.
-Steps: Subukang gamitin ang expired token upang mag-set ng bagong password at i-submit.
-Expected Result: Tinanggihan ang request, nanatili ang kasalukuyang password, at may malinaw na expired token error message na lumabas.
+TC-PWD-04: Attempt Password Reset with Reused / Already Consumed Token
+Given a user has already successfully reset their password using token TOKEN_123,
+When the user attempts to reuse TOKEN_123 via browser history or link re-entry,
+Then the system rejects the token as invalid/consumed and prevents any password modification.
 
-TC-10: Reset password with reused token
-Precondition: Nagamit na ang reset token sa isang matagumpay na password reset.
-Steps: Subukang gamitin ulit ang parehong token upang mag-reset ng password.
-Expected Result: Tinanggihan ang pangalawang paggamit ng token, hindi nabago ang password, at may malinaw na invalid o already-used token error message na lumabas.
+TC-PWD-05: Enforce Password History Rule (Same Password Attempt)
+Given a user is resetting their password using a valid token,
+When they enter their current/old password as the new password,
+
+Then the system blocks the update and displays an error message (e.g., "New password cannot be the same as your previous password").

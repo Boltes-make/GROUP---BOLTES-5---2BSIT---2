@@ -1,56 +1,84 @@
-Sprint 1 Test Plan & Acceptance Criteria
+Sprint 1 Test Plan
+1. Overview & Scope
+The goal of Sprint 1 is to validate core authentication, user management, role-based access control (RBAC), and basic navigation.
 
-1. Overview & Objective
-Project: GROUP---BOLTES-5---2BSIT---2
-Sprint: Sprint 1
-Objective: I-verify ang core functionality, authentication/UI flow, database connectivity, at baseline usability ng Sprint 1 deliverables bago i-merge o i-release.
-Related Artifacts: README.md, USABILITY_REVIEW.md, Backend/, database/, scripts/, auth.html, dashboard.html, index.html
+Scope Items
+Main Page
+Login
+Reset / Set Password
+Register User
+Main Landing Page (post-login)
 
----
+User Roles
+Superadmin: Full administrative control. Can block admins and users; can assign/set rights.
+Admin: Moderate administrative control. Can block regular users; can assign/set user rights.
+User: Standard user access without administrative or management rights.
 
-2. Scope of Testing
+Test Cases & Acceptance Criteria
+Main Page
+TC-01: Main Page Accessibility
+Given an unauthenticated visitor accesses the application URL,
+When the page loads,
+Then the main public landing page displays correctly with options to Log In or Register.
 
-In Scope
-- User authentication flow (auth.html / auth.css / app.js)
-- Main landing & dashboard views (index.html, dashboard.html, styles.css, dashboard.css)
-- Backend API endpoints at database schema/seed scripts (Backend/, database/, scripts/)
-- Basic responsiveness at UI consistency batay sa USABILITY_REVIEW.md
+Login
+TC-02: Successful Login
+Given a registered user enters valid credentials (email/username and password),
+When they submit the login form,
+Then they are authenticated and redirected to the main post-login landing page.
 
-Out of Scope
-- Advanced features na nakalaan para sa susunod na sprints
-- High-volume load/stress testing maliban kung bahagi ng Sprint 1 target
+TC-03:Invalid Login
+Given a user inputs invalid or incorrect credentials,
+When they submit the login form,
+Then an appropriate error message is displayed and access is denied.
 
----
+TC-04:Blocked User Login Attempt
+Given a user account has been blocked by an Admin or Superadmin,
+When the user attempts to log in with valid credentials,
+Then the system prevents access and displays an "Account Blocked" error message.
 
-3. Test Environment & Prerequisites
-Branch: main (o feature/test branch bago i-merge)
-Environment Setup: Kopyahin ang .env.example patungong .env at i-configure ang local/test database at environment variables.
-Test Data: Valid at invalid test accounts, sample records mula sa database/ at scripts/.
+Reset / Set Password
+TC-05: Request Password Reset Link
+Given a user requests a password reset on the login page,
+When they provide a registered email address,
+Then a secure password reset link/token is sent to their email.
 
----
+Set New Password
+TC-06: Set New Password
+Given a user clicks a valid password reset link,
+When they enter a new password meeting system complexity guidelines and submit,
+Then the password updates successfully, and they can log in using the new password.
 
-4. Test Cases (Sprint 1)
+Register User
+TC-07: Successful User Registration
+Given a new user fills out the registration form with valid required details,
+When they submit the form,
+Then the account is created, assignable default role permissions are set, and a confirmation email/message is generated.
 
-| Test ID | Module / Feature | Scenario / Steps | Expected Result | Priority | Status |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| TC-01 | Authentication (auth.html) | Mag-login gamit ang valid credentials. | Matagumpay na ma-authenticate at ma-redirect sa dashboard.html (o target home view). | High | Pending |
-| TC-02 | Authentication (auth.html) | Mag-login gamit ang maling password o blangkong fields. | Hindi makakapasok at may malinaw na error message na lalabas. | High | Pending |
-| TC-03 | Navigation & Views (index.html, dashboard.html) | Mag-navigate sa pagitan ng mga pangunahing pahina at i-check ang app.js interactions. | Walang console errors; gumagana nang tama ang buttons, forms, at navigation links. | High | Pending |
-| TC-04 | Backend & Database (Backend/, database/) | Magpadala ng request / patakbuhin ang database scripts at i-verify ang CRUD operations. | Tama ang HTTP status codes/responses at nase-save/nababasa nang tama ang data sa DB. | High | Pending |
-| TC-05 | UI & Usability (styles.css, dashboard.css, USABILITY_REVIEW.md) | Suriin ang layout sa desktop at mobile/narrow viewports. | Walang broken layout, readable ang text, at tugma sa mga usability improvements. | Medium | Pending |
+TC-08: Registration Validation
+Given a user submits the registration form with existing email addresses or missing mandatory fields,
+When validation executes,
+Then inline field errors prevent form submission.
 
----
+Main Landing Page After Successful Login
+TC-09: Post-Login Landing Page Navigation
+Given an authenticated user successfully logs in,
+When redirected to the post-login landing page,
+Then the page loads correctly displaying user-specific options, user profile details, and navigation controls.
 
-5. Acceptance Criteria (Definition of Done for Sprint 1)
-Ituturing na PASSED / ACCEPTED ang Sprint 1 kung matutugunan ang lahat ng sumusunod:
-1. Functional Completeness: 100% ng mga High-priority test cases (TC-01 hanggang TC-04) ay pumasa nang walang blocking defects.
-2. Zero Critical/Blocker Bugs: Walang unresolved critical o blocker issues na pumipigil sa core user flows.
-3. Clean Console & Logs: Walang unhandled runtime errors sa browser console o server logs habang ginagamit ang core features.
-4. Database & Config Integrity: Gumagana nang maayos ang database setup/scripts at malinaw ang configuration sa .env.example.
-5. Documentation & Review: Na-update ang kaugnay na documentation (README.md / USABILITY_REVIEW.md) at na-review ang changes bago i-commit/merge sa main.
+Role-Based Access Control (RBAC) & Rights Management
+TC-10: Superadmin Permissions
+Given a Superadmin user is logged in,
+When managing accounts,
+Then they can block/unblock both Admins and standard Users, as well as set/modify permissions for all roles.
 
----
+TC-11: Admin Permissions & Constraints
+Given an Admin user is logged in,
+When managing accounts,
+Then they can block/unblock standard Users and assign user rights, but CANNOT block or modify rights for Superadmin accounts.
 
-6. Sign-Off
-QA / Tester: ______________________ | Date: ____________
-Developer / Lead: ___________________ | Date: ____________
+TC-12: Standard User Access Restrictions
+Given a standard User is logged in,
+When attempting to access administrative endpoints or settings,
+
+Then access is denied, and administrative controls (blocking users, changing rights) are hidden.

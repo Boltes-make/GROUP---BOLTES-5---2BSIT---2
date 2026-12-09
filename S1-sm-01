@@ -1,29 +1,65 @@
-S1-sm-01
+FILE 1: .github/PULL_REQUEST_TEMPLATE.md
 
-Overview
-- Branch: S1-sm-01
-- Repository: GROUP---BOLTES-5---2BSIT---2
-- Target Branch: main
-- Status: In progress / Ready for review
+Summary of Changes
+Briefly describe the features, fixes, or updates included in this PR.
+Related Task / Issue
+Task ID: #
+Issue Link: 
 
-Purpose and Scope
-This file documents the work and updates for task/branch S1-sm-01 in the GROUP---BOLTES-5---2BSIT---2 project. It outlines what has been changed, what needs to be checked against existing project files, and what to look out for during Pull Request review.
+Testing & Verification
+Code builds without errors.
+Unit / Integration tests pass.
+Self-reviewed the changes.
 
-Changes Made
-- Added structured documentation for S1-sm-01.
-- Prepared the branch with clean changes so a Pull Request can be opened against main.
+Reviewers
+Assigned Scrum Master / Lead Reviewer: @
 
-Related Project Files to Check
-- README.md and USABILITY_REVIEW.md for general project context and guidelines.
-- Related task or test files in the repository (such as S1-SM-01 through S1-SM-05 or S1-TST-*, depending on your team's workflow).
-- Application files (index.html, app.js, auth.html, dashboard.html, styles.css, Backend/, database/) if your task connects to existing features.
+FILE 2: .github/ISSUE_TEMPLATE/bug_report.md
 
-Testing and Verification Checklist
-- [ ] Reviewed the content in Preview mode for formatting and clarity.
-- [ ] Confirmed no unintended files were modified or added.
-- [ ] Verified the branch is S1-sm-01 before committing.
+name: Bug Report
+about: Create a report to help us fix an issue
+title: '[BUG] '
+labels: bug
+assignees: ''
 
-Next Steps / Review Notes
-1. Commit the changes directly to the S1-sm-01 branch.
-2. Open a Pull Request into main via the Pull requests tab and include a clear summary of what this branch covers.
-3. Address any feedback or review comments from teammates before merging.
+Description
+A clear and concise description of what the bug is.
+
+Steps to Reproduce
+1. Go to '...'
+2. Click on '....'
+3. Scroll down to '....'
+4. See error
+
+Expected Behavior
+A clear description of what you expected to happen.
+
+Screenshots / Logs
+If applicable, attach screenshots or error logs to help explain your problem.
+
+FILE 3: .github/ISSUE_TEMPLATE/feature_request.md
+
+name: Feature Request
+about: Suggest an idea for this project
+title: '[FEATURE] '
+labels: enhancement
+assignees: ''
+
+Feature Description
+A clear and concise description of what you want to happen.
+
+Value / User Story
+As a [user role], I want [feature] so that [benefit].
+
+Acceptance Criteria
+Requirement 1
+Requirement 2
+
+SETTINGS: Branch Protection Rules (GitHub Web UI)
+Location: Settings > Branches > Add branch protection rule
+Branch name pattern: main
+Checkboxes to enable:
+Require a pull request before merging
+Require approvals (Set to 1)
+Require status checks to pass before merging
+[✓] Do not allow bypassing the above settings
