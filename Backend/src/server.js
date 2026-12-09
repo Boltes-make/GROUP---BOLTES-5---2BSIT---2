@@ -71,12 +71,8 @@ const jobHistoryFetchPageSize = 500;
 const salesPageSize = 25;
 const reportFetchPageSize = 500;
 
-app.use(cors());
-app.use(express.json({ limit: '16kb' }));
-app.use(express.static(frontendPath, { index: false }));
-
 function emptyPermissions() {
-    return Object.fromEntries(permissionModules.map(module => [
+    return Object.fromEntries(permissionModules.map((module) => [
         module,
         Object.fromEntries(permissionActionsFor(module).map((action) => [action, false]))
     ]));
@@ -90,7 +86,10 @@ function permissionActionsFor(module) {
 
 function normalizePermissions(value) {
     const permissions = emptyPermissions();
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return permissions;
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+        return permissions;
+    }
+
     for (const module of permissionModules) {
         const modulePermissions = value[module];
         if (!modulePermissions || typeof modulePermissions !== 'object' || Array.isArray(modulePermissions)) {
@@ -137,7 +136,10 @@ function getBearerToken(req) {
 }
 
 function configuredEmails(name) {
-    return (process.env[name] || '').split(',').map(value => value.trim().toLowerCase()).filter(Boolean);
+    return (process.env[name] || '')
+        .split(',')
+        .map((value) => value.trim().toLowerCase())
+        .filter(Boolean);
 }
 
 function hashPasswordResetOtp(userId, otp) {
@@ -161,12 +163,8 @@ async function findUserByEmail(adminClient, email) {
 
 function isSuperAdmin(user) {
     const configured = configuredEmails('SUPERADMIN_EMAILS');
-    const bootstrap = configured.length ? configured : configuredEmails('ADMIN_EMAILS').slice(0, 1);
-    return bootstrap.includes((user.email || '').toLowerCase());
-}
-
-function isPending(user) {
-    return user.app_metadata?.status !== 'approved' && !isSuperAdmin(user);
+    const bootstrapSuperAdmin = configured.length ? configured : configuredEmails('ADMIN_EMAILS').slice(0, 1);
+    return bootstrapSuperAdmin.includes((user.email || '').toLowerCase());
 }
 
 function publicUser(user) {
@@ -184,7 +182,7 @@ function publicUser(user) {
         role,
         permissions: role === 'User'
             ? normalizePermissions(user.app_metadata?.permissions)
-            : Object.fromEntries(permissionModules.map(module => [
+            : Object.fromEntries(permissionModules.map((module) => [
                 module,
                 Object.fromEntries(permissionActionsFor(module).map((action) => [action, true]))
             ])),
@@ -209,16 +207,18 @@ function isPending(user) {
 
 function requireRole(requiredRole) {
     return (req, res, next) => {
-        const token = getBearerToken(req);
-        if (!token) return res.status(401).json({ success: false, message: 'Please sign in to continue.' });
+        const accessToken = getBearerToken(req);
+        if (!accessToken) {
+            return res.status(401).json({ success: false, message: 'Please sign in to continue.' });
+        }
 
         (async () => {
             const client = createSupabaseClient();
-            const { data, error } = await client.auth.getUser(token);
+            const { data, error } = await client.auth.getUser(accessToken);
+
             if (error || !data.user) {
                 return res.status(401).json({ success: false, message: 'Your session has expired. Please sign in again.' });
             }
-            if (isBlocked(data.user) || isPending(data.user)) {
 
             if (isBlocked(data.user)) {
                 return res.status(403).json({
@@ -226,17 +226,22 @@ function requireRole(requiredRole) {
                     message: 'Your account has been blocked. Contact an administrator.'
                 });
             }
+
             if (requiredRole === 'Superadmin' && !isSuperAdmin(data.user)) {
                 return res.status(403).json({ success: false, message: 'Superadmin access is required.' });
             }
             if (requiredRole === 'Admin' && !isAdmin(data.user)) {
                 return res.status(403).json({ success: false, message: 'Administrator access is required.' });
             }
+
             req.adminUser = data.user;
             return next();
-        })().catch(error => {
+        })().catch((error) => {
             console.error('ADMIN AUTHORIZATION ERROR:', error.message);
-            return res.status(503).json({ success: false, message: 'Could not verify administrator access. Please try again.' });
+            return res.status(503).json({
+                success: false,
+                message: 'Could not verify administrator access. Please try again.'
+            });
         });
     };
 }
@@ -245,42 +250,52 @@ const requireAdmin = requireRole('Admin');
 const requireSuperAdmin = requireRole('Superadmin');
 
 async function writeAuditEntry(adminClient, actor, target, eventType, beforeState, afterState) {
-    const { data, error } = await adminClient.from('application_audit_log').insert({
-        actor_user_id: actor.id,
-        actor_email: actor.email || '',
-        target_user_id: target.id,
-        target_email: target.email || '',
-        event_type: eventType,
-        before_state: beforeState,
-        after_state: afterState,
-        status: 'pending'
-    }).select('id').single();
+    const { data, error } = await adminClient
+        .from('audit_log')
+        .insert({
+            actor_user_id: actor.id,
+            actor_email: actor.email || '',
+            target_user_id: target.id,
+            target_email: target.email || '',
+            event_type: eventType,
+            before_state: beforeState,
+            after_state: afterState,
+            status: 'pending'
+        })
+        .select('id')
+        .single();
 
     if (error || !data?.id) {
+        console.error('AUDIT LOG WRITE ERROR:', error?.message || 'Audit entry was not returned.');
         return { error: error || new Error('Audit entry was not returned.') };
     }
     return { id: data.id };
 }
 
 async function updateAuditStatus(adminClient, auditId, status) {
-    const { error } = await adminClient.from('application_audit_log').update({ status }).eq('id', auditId);
-    return error;
+    const { error } = await adminClient
+        .from('audit_log')
+        .update({ status })
+        .eq('id', auditId);
+    if (error) {
+        console.error('AUDIT LOG STATUS ERROR:', error.message);
+        return error;
+    }
+    return null;
 }
 
 function sessionResponse(session) {
-    return { accessToken: session.access_token, refreshToken: session.refresh_token, expiresAt: session.expires_at };
+    return {
+        accessToken: session.access_token,
+        refreshToken: session.refresh_token,
+        expiresAt: session.expires_at
+    };
 }
-
-app.get('/api/health', (req, res) => res.json({ success: true, service: 'HOPE ERP Backend' }));
-app.get('/', (req, res) => res.sendFile(path.join(frontendPath, 'index.html')));
 
 app.post('/api/register', async (req, res) => {
     const fullName = typeof req.body?.fullName === 'string' ? req.body.fullName.trim() : '';
     const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
-    if (!fullName || fullName.length > 100) return res.status(400).json({ success: false, message: 'Enter a name up to 100 characters.' });
-    if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ success: false, message: 'Enter a valid email address.' });
-    if (password.length < 8 || password.length > 128) return res.status(400).json({ success: false, message: 'Password must be between 8 and 128 characters.' });
 
     if (!fullName || fullName.length > 100) {
         return res.status(400).json({
@@ -296,7 +311,17 @@ app.post('/api/register', async (req, res) => {
         });
     }
     if ([...configuredEmails('ADMIN_EMAILS'), ...configuredEmails('SUPERADMIN_EMAILS')].includes(email)) {
-        return res.status(409).json({ success: false, message: 'This administrator email is reserved.' });
+        return res.status(409).json({
+            success: false,
+            message: 'This administrator email is reserved. Contact the Superadmin to set up its account.'
+        });
+    }
+
+    if (password.length < 8 || password.length > 128) {
+        return res.status(400).json({
+            success: false,
+            message: 'Your password must be between 8 and 128 characters.'
+        });
     }
 
     let createdUser;
@@ -306,80 +331,13 @@ app.post('/api/register', async (req, res) => {
         const { data, error } = await adminClient.auth.admin.createUser({
             email,
             password,
-            email_confirm: true,
-            user_metadata: { full_name: fullName },
-            app_metadata: { status: 'pending', role: 'User', blocked: false, permissions: emptyPermissions() }
             email_confirm: false,
             user_metadata: {
                 full_name: fullName,
                 registration_request_status: 'pending'
             }
         });
-        if (error) return res.status(400).json({ success: false, message: error.message || 'Could not register this account.' });
-        return res.status(201).json({ success: true, status: 'pending', message: 'Your account request is pending approval.' });
-    } catch (error) {
-        console.error('REGISTRATION SERVER ERROR:', error.message);
-        return res.status(503).json({ success: false, message: 'Registration is temporarily unavailable.' });
-    }
-});
 
-app.post('/api/auth/login', async (req, res) => {
-    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
-    const password = typeof req.body?.password === 'string' ? req.body.password : '';
-    if (!email || !password) return res.status(400).json({ success: false, message: 'Enter your email and password.' });
-    try {
-        const client = createSupabaseClient();
-        const { data, error } = await client.auth.signInWithPassword({ email, password });
-        if (error || !data.user || !data.session) return res.status(401).json({ success: false, message: 'Email or password is incorrect.' });
-        if (isBlocked(data.user) || isPending(data.user)) {
-            await client.auth.signOut({ scope: 'global' });
-            return res.status(403).json({
-                success: false,
-                message: isBlocked(data.user) ? 'Your account has been blocked. Contact an administrator.' : 'Your account is pending approval.'
-            });
-        }
-        return res.json({ success: true, session: sessionResponse(data.session), user: publicUser(data.user) });
-    } catch (error) {
-        console.error('LOGIN SERVER ERROR:', error.message);
-        return res.status(503).json({ success: false, message: 'Login is temporarily unavailable.' });
-    }
-});
-
-app.post('/api/auth/password-reset/request', async (req, res) => {
-    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
-    if (!email) return res.status(400).json({ success: false, message: 'Enter a valid email address.' });
-    try {
-        const client = createSupabaseClient();
-        const redirectTo = process.env.AUTH_REDIRECT_URL?.trim() || `http://localhost:${PORT}/`;
-        const { error } = await client.auth.resetPasswordForEmail(email, { redirectTo });
-        if (error) return res.status(error.status === 429 ? 429 : 400).json({
-            success: false,
-            message: 'Could not request a password reset.'
-        });
-        return res.json({ success: true, message: 'If an account exists for that email, a reset link has been sent.' });
-    } catch (error) {
-        console.error('PASSWORD RESET REQUEST ERROR:', error.message);
-        return res.status(503).json({ success: false, message: 'Password reset is temporarily unavailable.' });
-    }
-});
-
-app.post('/api/auth/password-reset/confirm', async (req, res) => {
-    const accessToken = typeof req.body?.accessToken === 'string' ? req.body.accessToken : '';
-    const refreshToken = typeof req.body?.refreshToken === 'string' ? req.body.refreshToken : '';
-    const password = typeof req.body?.password === 'string' ? req.body.password : '';
-    if (!accessToken || !refreshToken) return res.status(400).json({ success: false, message: 'The reset link is invalid or expired.' });
-    if (password.length < 8 || password.length > 128) return res.status(400).json({ success: false, message: 'Password must be between 8 and 128 characters.' });
-    try {
-        const client = createSupabaseClient();
-        const { data: sessionData, error: sessionError } = await client.auth.setSession({ access_token: accessToken, refresh_token: refreshToken });
-        if (sessionError || !sessionData.user) return res.status(401).json({ success: false, message: 'The reset link is invalid or expired.' });
-        const { error } = await client.auth.updateUser({ password });
-        if (error) return res.status(400).json({ success: false, message: 'Could not update the password.' });
-        await client.auth.signOut({ scope: 'local' });
-        return res.json({ success: true, message: 'Your password has been updated.' });
-    } catch (error) {
-        console.error('PASSWORD RESET CONFIRM ERROR:', error.message);
-        return res.status(503).json({ success: false, message: 'Password reset is temporarily unavailable.' });
         if (error) {
             console.error('REGISTRATION ERROR:', {
                 message: error.message,
@@ -433,17 +391,32 @@ app.get('/api/admin/users', requireAdmin, async (req, res) => {
         const adminClient = createSupabaseAdminClient();
         const users = [];
         let page = 1;
+        const perPage = 1000;
+
         while (true) {
-            const { data, error } = await adminClient.auth.admin.listUsers({ page, perPage: 1000 });
-            if (error) return res.status(503).json({ success: false, message: 'Could not load users.' });
+            const { data, error } = await adminClient.auth.admin.listUsers({ page, perPage });
+            if (error) {
+                console.error('USER LIST ERROR:', error.message);
+                return res.status(503).json({
+                    success: false,
+                    message: 'Could not load users. Please try again.'
+                });
+            }
+
             users.push(...data.users);
-            if (data.users.length < 1000) break;
+            if (data.users.length < perPage) {
+                break;
+            }
             page += 1;
         }
+
         return res.json({ success: true, users: users.map(publicUser) });
     } catch (error) {
         console.error('USER LIST SERVER ERROR:', error.message);
-        return res.status(503).json({ success: false, message: 'User management is temporarily unavailable.' });
+        return res.status(503).json({
+            success: false,
+            message: 'User management is temporarily unavailable.'
+        });
     }
 });
 
@@ -509,19 +482,17 @@ app.get('/api/admin/audit-log', requireSuperAdmin, async (req, res) => {
 });
 
 app.get('/api/modules/:module', async (req, res) => {
-    const token = getBearerToken(req);
-    if (!token) return res.status(401).json({ success: false, message: 'Please sign in to continue.' });
+    const accessToken = getBearerToken(req);
+    if (!accessToken) {
+        return res.status(401).json({ success: false, message: 'Please sign in to continue.' });
+    }
     const module = req.params.module;
     if (!['dashboard', 'users', 'audit-log', 'settings', ...permissionModules].includes(module)) {
         return res.status(404).json({ success: false, message: 'Module not found.' });
     }
+
     try {
         const client = createSupabaseClient();
-        const { data, error } = await client.auth.getUser(token);
-        if (error || !data.user) return res.status(401).json({ success: false, message: 'Your session has expired. Please sign in again.' });
-        if (isBlocked(data.user) || isPending(data.user)) return res.status(403).json({ success: false, message: 'Account access is not active.' });
-        if (module === 'users' && !isAdmin(data.user)) return res.status(403).json({ success: false, message: 'Administrator access is required.' });
-        if (permissionModules.includes(module) && !normalizePermissions(data.user.app_metadata?.permissions)[module].view) {
         const { data, error } = await client.auth.getUser(accessToken);
         if (error || !data.user) {
             return res.status(401).json({ success: false, message: 'Your session has expired. Please sign in again.' });
@@ -546,7 +517,8 @@ app.get('/api/modules/:module', async (req, res) => {
         }
         return res.json({ success: true, module });
     } catch (error) {
-        return res.status(503).json({ success: false, message: 'Could not verify module permissions.' });
+        console.error('MODULE ACCESS ERROR:', error.message);
+        return res.status(503).json({ success: false, message: 'Could not verify module access. Please try again.' });
     }
 });
 
@@ -3464,8 +3436,10 @@ app.post('/api/sales/:transactionNo/payments', requireSalesPermission('create'),
 });
 
 app.post('/api/modules/:module/authorize/:action', async (req, res) => {
-    const token = getBearerToken(req);
-    if (!token) return res.status(401).json({ success: false, message: 'Please sign in to continue.' });
+    const accessToken = getBearerToken(req);
+    if (!accessToken) {
+        return res.status(401).json({ success: false, message: 'Please sign in to continue.' });
+    }
     const { module, action } = req.params;
     if (!permissionModules.includes(module) ||
         (!permissionActions.includes(action) &&
@@ -3473,11 +3447,19 @@ app.post('/api/modules/:module/authorize/:action', async (req, res) => {
             !(module === 'reports' && reportPermissionActions.includes(action)))) {
         return res.status(404).json({ success: false, message: 'Module action not found.' });
     }
+
     try {
         const client = createSupabaseClient();
-        const { data, error } = await client.auth.getUser(token);
-        if (error || !data.user) return res.status(401).json({ success: false, message: 'Your session has expired. Please sign in again.' });
-        if (isBlocked(data.user) || isPending(data.user)) return res.status(403).json({ success: false, message: 'Account access is not active.' });
+        const { data, error } = await client.auth.getUser(accessToken);
+        if (error || !data.user) {
+            return res.status(401).json({ success: false, message: 'Your session has expired. Please sign in again.' });
+        }
+        if (isBlocked(data.user)) {
+            return res.status(403).json({
+                success: false,
+                message: 'Your account has been blocked. Contact an administrator.'
+            });
+        }
         const permissions = normalizePermissions(data.user.app_metadata?.permissions);
         const hasPermission = action === 'view'
             ? canViewModule(permissions, module)
@@ -4309,14 +4291,29 @@ app.post('/api/admin/users', requireAdmin, async (req, res) => {
     const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
     const role = typeof req.body?.role === 'string' ? req.body.role : 'User';
-    if (!fullName || fullName.length > 100) return res.status(400).json({ success: false, message: 'Enter a valid name.' });
-    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ success: false, message: 'Enter a valid email.' });
-    if (password.length < 8 || password.length > 128) return res.status(400).json({ success: false, message: 'The temporary password must be 8-128 characters.' });
-    if (!['Admin', 'User'].includes(role)) return res.status(400).json({ success: false, message: 'Choose a valid role.' });
-    if ([...configuredEmails('ADMIN_EMAILS'), ...configuredEmails('SUPERADMIN_EMAILS')].includes(email)) {
-        return res.status(409).json({ success: false, message: 'Administrator emails are reserved.' });
+
+    if (!fullName || fullName.length > 100) {
+        return res.status(400).json({ success: false, message: 'Enter a name up to 100 characters long.' });
     }
-    if (role === 'Admin' && !isSuperAdmin(req.adminUser)) return res.status(403).json({ success: false, message: 'Only a Superadmin can designate administrators.' });
+    if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return res.status(400).json({ success: false, message: 'Enter a valid email address.' });
+    }
+    if ([...configuredEmails('ADMIN_EMAILS'), ...configuredEmails('SUPERADMIN_EMAILS')].includes(email)) {
+        return res.status(409).json({
+            success: false,
+            message: 'Administrator emails are reserved and cannot be assigned to another account.'
+        });
+    }
+    if (password.length < 8 || password.length > 128) {
+        return res.status(400).json({ success: false, message: 'The temporary password must be between 8 and 128 characters.' });
+    }
+    if (!['Admin', 'User'].includes(role)) {
+        return res.status(400).json({ success: false, message: 'Choose a valid user role.' });
+    }
+    if (role === 'Admin' && !isSuperAdmin(req.adminUser)) {
+        return res.status(403).json({ success: false, message: 'Only a Superadmin can designate administrators.' });
+    }
+
     try {
         const adminClient = createSupabaseAdminClient();
         const { data, error } = await adminClient.auth.admin.createUser({
@@ -4326,121 +4323,271 @@ app.post('/api/admin/users', requireAdmin, async (req, res) => {
             user_metadata: { full_name: fullName },
             app_metadata: { status: 'approved', role: 'User', blocked: false, permissions: emptyPermissions() }
         });
-        if (error || !data.user) return res.status(400).json({ success: false, message: error?.message || 'Could not add this user.' });
-        if (role !== 'Admin') return res.status(201).json({ success: true, user: publicUser(data.user) });
 
-        const audit = await writeAuditEntry(adminClient, req.adminUser, data.user, 'role_changed',
-            { role: 'User' }, { role: 'Admin' });
-        if (audit.error) return res.status(503).json({ success: false, message: 'Could not write the required audit log.' });
-        const { data: updated, error: roleError } = await adminClient.auth.admin.updateUserById(data.user.id, {
-            app_metadata: { ...data.user.app_metadata, role: 'Admin' }
-        });
-        if (roleError || !updated.user) {
-            await updateAuditStatus(adminClient, audit.id, 'failed');
-            return res.status(503).json({ success: false, message: 'Could not assign the administrator role.' });
+        if (error) {
+            console.error('ADD USER ERROR:', { message: error.message, status: error.status, code: error.code });
+            return res.status(400).json({
+                success: false,
+                message: error.message || 'Could not add this user.'
+            });
         }
-        const auditStatusError = await updateAuditStatus(adminClient, audit.id, 'succeeded');
-        if (auditStatusError) return res.status(503).json({ success: false, message: 'Role assigned, but audit status could not be updated.' });
-        return res.status(201).json({ success: true, user: publicUser(updated.user) });
+
+        if (role === 'Admin') {
+            const target = data.user;
+            const beforeState = { role: publicUser(target).role };
+            const afterState = { role: 'Admin' };
+            const audit = await writeAuditEntry(adminClient, req.adminUser, target, 'role_changed', beforeState, afterState);
+            if (audit.error) {
+                return res.status(503).json({
+                    success: false,
+                    message: 'Could not write the required audit log. The account was created without administrator privileges.'
+                });
+            }
+
+            const { data: updated, error: roleError } = await adminClient.auth.admin.updateUserById(target.id, {
+                app_metadata: { ...target.app_metadata, role: 'Admin' }
+            });
+            if (roleError || !updated.user) {
+                await updateAuditStatus(adminClient, audit.id, 'failed');
+                console.error('DESIGNATE ADMIN ERROR:', roleError?.message || 'Updated user was not returned.');
+                return res.status(503).json({
+                    success: false,
+                    message: 'Could not assign the administrator role. The account remains a regular user.'
+                });
+            }
+
+            const auditStatusError = await updateAuditStatus(adminClient, audit.id, 'succeeded');
+            if (auditStatusError) {
+                return res.status(503).json({
+                    success: false,
+                    message: 'Administrator role was assigned, but the audit status could not be updated. Check the audit log.'
+                });
+            }
+            return res.status(201).json({ success: true, user: publicUser(updated.user) });
+        }
+
+        return res.status(201).json({ success: true, user: publicUser(data.user) });
     } catch (error) {
         console.error('ADD USER SERVER ERROR:', error.message);
-        return res.status(503).json({ success: false, message: 'Could not add this user.' });
+        return res.status(503).json({
+            success: false,
+            message: 'Could not add this user. Check the server configuration and try again.'
+        });
+    }
+});
+
+app.patch('/api/admin/users/:id', requireAdmin, async (req, res) => {
+    const fullName = typeof req.body?.fullName === 'string' ? req.body.fullName.trim() : '';
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+
+    if (!fullName || fullName.length > 100) {
+        return res.status(400).json({ success: false, message: 'Enter a name up to 100 characters long.' });
+    }
+    if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return res.status(400).json({ success: false, message: 'Enter a valid email address.' });
+    }
+    try {
+        const adminClient = createSupabaseAdminClient();
+        const { data: existing, error: findError } = await adminClient.auth.admin.getUserById(req.params.id);
+        if (findError || !existing.user) {
+            return res.status(404).json({ success: false, message: 'User not found.' });
+        }
+        if (email !== (existing.user.email || '').toLowerCase() &&
+            [...configuredEmails('ADMIN_EMAILS'), ...configuredEmails('SUPERADMIN_EMAILS')].includes(email)) {
+            return res.status(409).json({
+                success: false,
+                message: 'Administrator emails are reserved and cannot be assigned to another account.'
+            });
+        }
+
+        const { data, error } = await adminClient.auth.admin.updateUserById(req.params.id, {
+            email,
+            email_confirm: true,
+            user_metadata: {
+                ...existing.user.user_metadata,
+                full_name: fullName
+            }
+        });
+        if (error) {
+            console.error('EDIT USER ERROR:', { message: error.message, status: error.status, code: error.code });
+            return res.status(400).json({ success: false, message: error.message || 'Could not update this user.' });
+        }
+
+        return res.json({ success: true, user: publicUser(data.user) });
+    } catch (error) {
+        console.error('EDIT USER SERVER ERROR:', error.message);
+        return res.status(503).json({
+            success: false,
+            message: 'Could not update this user. Please try again.'
+        });
     }
 });
 
 app.patch('/api/admin/users/:id/rights', requireAdmin, async (req, res) => {
-    if (!validPermissions(req.body?.permissions)) return res.status(400).json({ success: false, message: 'Provide a complete permissions matrix.' });
+    if (!validPermissions(req.body?.permissions)) {
+        return res.status(400).json({ success: false, message: 'Provide a complete and valid permissions matrix.' });
+    }
+
     try {
         const adminClient = createSupabaseAdminClient();
         const { data: existing, error: findError } = await adminClient.auth.admin.getUserById(req.params.id);
-        if (findError || !existing.user) return res.status(404).json({ success: false, message: 'User not found.' });
-        if (isAdmin(existing.user)) return res.status(403).json({ success: false, message: 'Module rights cannot be assigned to administrator accounts.' });
+        if (findError || !existing.user) {
+            return res.status(404).json({ success: false, message: 'User not found.' });
+        }
+        if (isAdmin(existing.user)) {
+            return res.status(403).json({ success: false, message: 'Module rights cannot be assigned to administrator accounts.' });
+        }
+
         const beforeState = normalizePermissions(existing.user.app_metadata?.permissions);
         const afterState = normalizePermissions(req.body.permissions);
-        const audit = await writeAuditEntry(adminClient, req.adminUser, existing.user, 'module_rights_changed', beforeState, afterState);
-        if (audit.error) return res.status(503).json({ success: false, message: 'Could not write the required audit log.' });
-        const { data, error } = await adminClient.auth.admin.updateUserById(existing.user.id, {
+        const audit = await writeAuditEntry(
+            adminClient,
+            req.adminUser,
+            existing.user,
+            'module_rights_changed',
+            beforeState,
+            afterState
+        );
+        if (audit.error) {
+            return res.status(503).json({
+                success: false,
+                message: 'Could not write the required audit log. No changes were saved.'
+            });
+        }
+
+        const { data, error } = await adminClient.auth.admin.updateUserById(req.params.id, {
             app_metadata: { ...existing.user.app_metadata, permissions: afterState }
         });
         if (error || !data.user) {
             await updateAuditStatus(adminClient, audit.id, 'failed');
-            return res.status(400).json({ success: false, message: 'Could not update module rights.' });
+            console.error('UPDATE USER RIGHTS ERROR:', error?.message || 'Updated user was not returned.');
+            return res.status(400).json({
+                success: false,
+                message: error?.message || 'Could not update module rights.'
+            });
         }
+
         const auditStatusError = await updateAuditStatus(adminClient, audit.id, 'succeeded');
-        if (auditStatusError) return res.status(503).json({ success: false, message: 'Rights changed, but audit status could not be updated.' });
+        if (auditStatusError) {
+            return res.status(503).json({
+                success: false,
+                message: 'Module rights were saved, but the audit status could not be updated. Check the audit log.'
+            });
+        }
         return res.json({ success: true, user: publicUser(data.user) });
     } catch (error) {
         console.error('UPDATE USER RIGHTS SERVER ERROR:', error.message);
-        return res.status(503).json({ success: false, message: 'Could not update module rights.' });
+        return res.status(503).json({
+            success: false,
+            message: 'Could not update module rights. Please try again.'
+        });
     }
 });
 
 app.patch('/api/admin/users/:id/role', requireSuperAdmin, async (req, res) => {
     const role = typeof req.body?.role === 'string' ? req.body.role : '';
-    if (!['Admin', 'User'].includes(role)) return res.status(400).json({ success: false, message: 'Choose a valid role.' });
-    if (req.params.id === req.adminUser.id) return res.status(400).json({ success: false, message: 'You cannot change your own role.' });
+    if (!['Admin', 'User'].includes(role)) {
+        return res.status(400).json({ success: false, message: 'Choose a valid user role.' });
+    }
+    if (req.params.id === req.adminUser.id) {
+        return res.status(400).json({ success: false, message: 'You cannot change your own administrator role.' });
+    }
+
     try {
         const adminClient = createSupabaseAdminClient();
         const { data: existing, error: findError } = await adminClient.auth.admin.getUserById(req.params.id);
-        if (findError || !existing.user) return res.status(404).json({ success: false, message: 'User not found.' });
-        if (isSuperAdmin(existing.user)) return res.status(400).json({ success: false, message: 'Superadmin access is controlled by configuration.' });
+        if (findError || !existing.user) {
+            return res.status(404).json({ success: false, message: 'User not found.' });
+        }
+        if (isSuperAdmin(existing.user)) {
+            return res.status(400).json({ success: false, message: 'Superadmin access is controlled by SUPERADMIN_EMAILS.' });
+        }
         if (configuredEmails('ADMIN_EMAILS').includes((existing.user.email || '').toLowerCase())) {
             return res.status(400).json({ success: false, message: 'This configured administrator cannot be changed here.' });
         }
-        const audit = await writeAuditEntry(adminClient, req.adminUser, existing.user, 'role_changed',
-            { role: publicUser(existing.user).role }, { role });
-        if (audit.error) return res.status(503).json({ success: false, message: 'Could not write the required audit log.' });
-        const { data, error } = await adminClient.auth.admin.updateUserById(existing.user.id, {
+
+        const currentRole = publicUser(existing.user).role;
+        if (currentRole === role) {
+            return res.json({ success: true, user: publicUser(existing.user) });
+        }
+        const audit = await writeAuditEntry(
+            adminClient,
+            req.adminUser,
+            existing.user,
+            'role_changed',
+            { role: currentRole },
+            { role }
+        );
+        if (audit.error) {
+            return res.status(503).json({
+                success: false,
+                message: 'Could not write the required audit log. No changes were saved.'
+            });
+        }
+
+        const { data, error } = await adminClient.auth.admin.updateUserById(req.params.id, {
             app_metadata: { ...existing.user.app_metadata, role }
         });
         if (error || !data.user) {
             await updateAuditStatus(adminClient, audit.id, 'failed');
-            return res.status(400).json({ success: false, message: 'Could not change this user role.' });
+            console.error('DESIGNATE ADMIN ERROR:', {
+                message: error?.message || 'Updated user was not returned.',
+                status: error?.status,
+                code: error?.code
+            });
+            return res.status(400).json({
+                success: false,
+                message: error?.message || 'Could not change this user role.'
+            });
         }
+
         const auditStatusError = await updateAuditStatus(adminClient, audit.id, 'succeeded');
-        if (auditStatusError) return res.status(503).json({ success: false, message: 'Role changed, but audit status could not be updated.' });
+        if (auditStatusError) {
+            return res.status(503).json({
+                success: false,
+                message: 'User role was changed, but the audit status could not be updated. Check the audit log.'
+            });
+        }
+
         return res.json({ success: true, user: publicUser(data.user) });
     } catch (error) {
-        return res.status(503).json({ success: false, message: 'Could not change this user role.' });
+        console.error('DESIGNATE ADMIN SERVER ERROR:', error.message);
+        return res.status(503).json({
+            success: false,
+            message: 'Could not change this user role. Please try again.'
+        });
     }
 });
 
 app.patch('/api/admin/users/:id/block', requireAdmin, async (req, res) => {
     const blocked = req.body?.blocked;
-    if (typeof blocked !== 'boolean') return res.status(400).json({ success: false, message: 'Choose whether to block or unblock this user.' });
-    if (req.params.id === req.adminUser.id && blocked) return res.status(400).json({ success: false, message: 'You cannot block your own account.' });
+    if (typeof blocked !== 'boolean') {
+        return res.status(400).json({ success: false, message: 'Choose whether to block or unblock this user.' });
+    }
+    if (req.params.id === req.adminUser.id && blocked) {
+        return res.status(400).json({ success: false, message: 'You cannot block your own administrator account.' });
+    }
+
     try {
         const adminClient = createSupabaseAdminClient();
         const { data: existing, error: findError } = await adminClient.auth.admin.getUserById(req.params.id);
-        if (findError || !existing.user) return res.status(404).json({ success: false, message: 'User not found.' });
-        if (isSuperAdmin(existing.user) && blocked && !isSuperAdmin(req.adminUser)) {
+        if (findError || !existing.user) {
+            return res.status(404).json({ success: false, message: 'User not found.' });
+        }
+        if (isSuperAdmin(existing.user) && !isSuperAdmin(req.adminUser)) {
             return res.status(403).json({ success: false, message: 'Only a Superadmin can block another Superadmin.' });
         }
-        if (blocked && isSuperAdmin(existing.user)) {
-            const { data: allUsers } = await adminClient.auth.admin.listUsers({ page: 1, perPage: 1000 });
-            const activeSuperadmins = (allUsers?.users || []).filter(user =>
-                isSuperAdmin(user) && user.app_metadata?.blocked !== true
-            );
-            if (activeSuperadmins.length <= 1) return res.status(400).json({ success: false, message: 'The last active Superadmin cannot be blocked.' });
-        }
-        const { data, error } = await adminClient.auth.admin.updateUserById(existing.user.id, {
+
+        const { data, error } = await adminClient.auth.admin.updateUserById(req.params.id, {
             app_metadata: { ...existing.user.app_metadata, blocked }
         });
-        if (error || !data.user) return res.status(400).json({ success: false, message: 'Could not update this user.' });
+        if (error) {
+            console.error('BLOCK USER ERROR:', { message: error.message, status: error.status, code: error.code });
+            return res.status(400).json({ success: false, message: error.message || 'Could not update this user.' });
+        }
+
         return res.json({ success: true, user: publicUser(data.user) });
     } catch (error) {
-        return res.status(503).json({ success: false, message: 'Could not update this user.' });
-    }
-});
-
-app.patch('/api/admin/users/:id/approve', requireSuperAdmin, async (req, res) => {
-    try {
-        const adminClient = createSupabaseAdminClient();
-        const { data: existing, error: findError } = await adminClient.auth.admin.getUserById(req.params.id);
-        if (findError || !existing.user) return res.status(404).json({ success: false, message: 'User not found.' });
-        if (isBlocked(existing.user)) return res.status(400).json({ success: false, message: 'Unblock this account before approving it.' });
-        const { data, error } = await adminClient.auth.admin.updateUserById(existing.user.id, {
-            app_metadata: { ...existing.user.app_metadata, status: 'approved' }
         console.error('BLOCK USER SERVER ERROR:', error.message);
         return res.status(503).json({
             success: false,
@@ -4592,25 +4739,28 @@ app.post('/api/auth/password-reset/verify', async (req, res) => {
             success: true,
             message: 'Your password has been updated. You can now sign in.'
         });
-        if (error || !data.user) return res.status(400).json({ success: false, message: 'Could not approve this user.' });
-        return res.json({ success: true, user: publicUser(data.user) });
     } catch (error) {
-        return res.status(503).json({ success: false, message: 'Could not approve this user.' });
+        console.error('PASSWORD RESET CONFIRM SERVER ERROR:', error.message);
+        return res.status(503).json({
+            success: false,
+            message: 'Password reset is temporarily unavailable. Please try again later.'
+        });
     }
 });
 
-app.patch('/api/admin/users/:id', requireAdmin, async (req, res) => {
-    const fullName = typeof req.body?.fullName === 'string' ? req.body.fullName.trim() : '';
+app.post('/api/auth/login', async (req, res) => {
     const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
-    if (!fullName || !email) return res.status(400).json({ success: false, message: 'Enter a name and email.' });
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+
+    if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+        !password || password.length > 128) {
+        return res.status(400).json({
+            success: false,
+            message: 'Enter a valid email address and password.'
+        });
+    }
+
     try {
-        const adminClient = createSupabaseAdminClient();
-        const { data: existing, error: findError } = await adminClient.auth.admin.getUserById(req.params.id);
-        if (findError || !existing.user) return res.status(404).json({ success: false, message: 'User not found.' });
-        const { data, error } = await adminClient.auth.admin.updateUserById(existing.user.id, {
-            email,
-            email_confirm: true,
-            user_metadata: { ...existing.user.user_metadata, full_name: fullName }
         const client = createSupabaseClient();
         const { data, error } = await client.auth.signInWithPassword({ email, password });
 
@@ -4656,24 +4806,23 @@ app.patch('/api/admin/users/:id', requireAdmin, async (req, res) => {
             session: sessionResponse(data.session),
             user: publicUser(data.user)
         });
-        if (error || !data.user) return res.status(400).json({ success: false, message: 'Could not update this user.' });
-        return res.json({ success: true, user: publicUser(data.user) });
     } catch (error) {
-        return res.status(503).json({ success: false, message: 'Could not update this user.' });
+        console.error('LOGIN SERVER ERROR:', error.message);
+        return res.status(503).json({
+            success: false,
+            message: 'Login is temporarily unavailable. Please try again.'
+        });
     }
 });
 
 app.get('/api/auth/session', async (req, res) => {
-    const token = getBearerToken(req);
-    if (!token) return res.status(401).json({ success: false, message: 'No active session.' });
+    const accessToken = getBearerToken(req);
+    if (!accessToken) {
+        return res.status(401).json({ success: false, message: 'No active session.' });
+    }
+
     try {
         const client = createSupabaseClient();
-        const { data, error } = await client.auth.getUser(token);
-        if (error || !data.user) return res.status(401).json({ success: false, message: 'Your session has expired.' });
-        if (isBlocked(data.user) || isPending(data.user)) return res.status(403).json({ success: false, message: 'Account access is not active.' });
-        return res.json({ success: true, user: publicUser(data.user) });
-    } catch (error) {
-        return res.status(503).json({ success: false, message: 'Could not verify the session.' });
         const { data, error } = await client.auth.getUser(accessToken);
 
         if (error || !data.user) {
@@ -4702,13 +4851,13 @@ app.get('/api/auth/session', async (req, res) => {
 
 app.post('/api/auth/refresh', async (req, res) => {
     const refreshToken = typeof req.body?.refreshToken === 'string' ? req.body.refreshToken : '';
-    if (!refreshToken) return res.status(400).json({ success: false, message: 'A refresh token is required.' });
+    if (!refreshToken) {
+        return res.status(400).json({ success: false, message: 'A refresh token is required.' });
+    }
+
     try {
         const client = createSupabaseClient();
         const { data, error } = await client.auth.refreshSession({ refresh_token: refreshToken });
-        if (error || !data.user || !data.session) return res.status(401).json({ success: false, message: 'Your session has expired.' });
-        if (isBlocked(data.user) || isPending(data.user)) return res.status(403).json({ success: false, message: 'Account access is not active.' });
-        return res.json({ success: true, session: sessionResponse(data.session), user: publicUser(data.user) });
 
         if (error || !data.user || !data.session) {
             return res.status(401).json({
@@ -4734,18 +4883,15 @@ app.post('/api/auth/refresh', async (req, res) => {
             user: publicUser(data.user)
         });
     } catch (error) {
-        return res.status(503).json({ success: false, message: 'Could not refresh the session.' });
+        console.error('SESSION REFRESH ERROR:', error.message);
+        return res.status(503).json({
+            success: false,
+            message: 'Could not refresh your session. Please sign in again.'
+        });
     }
 });
 
 app.post('/api/auth/logout', async (req, res) => {
-    const token = getBearerToken(req);
-    if (!token) return res.status(400).json({ success: false, message: 'An active session is required.' });
-    try {
-        const client = createSupabaseClient();
-        const { data, error } = await client.auth.getUser(token);
-        if (error || !data.user) return res.json({ success: true });
-        await client.auth.signOut({ scope: 'local' });
     const accessToken = getBearerToken(req);
     const refreshToken = typeof req.body?.refreshToken === 'string' ? req.body.refreshToken : '';
     if (!accessToken || !refreshToken) {
@@ -4777,18 +4923,26 @@ app.post('/api/auth/logout', async (req, res) => {
 
         return res.json({ success: true });
     } catch (error) {
-        return res.status(503).json({ success: false, message: 'Could not log out.' });
+        console.error('LOGOUT SERVER ERROR:', error.message);
+        return res.status(503).json({
+            success: false,
+            message: 'Could not log out. Please try again.'
+        });
     }
 });
 
 app.use((error, req, res, next) => {
-    if (error instanceof SyntaxError) return res.status(400).json({ success: false, message: 'Invalid JSON.' });
+    if (error instanceof SyntaxError && 'body' in error) {
+        return res.status(400).json({ success: false, message: 'Request body must be valid JSON.' });
+    }
     console.error('SERVER ERROR:', error.message);
     return res.status(500).json({ success: false, message: 'Unexpected server error.' });
 });
 
 if (require.main === module) {
-    app.listen(PORT, () => console.log(`HOPE ERP Backend running on port ${PORT}`));
+    app.listen(PORT, () => {
+        console.log(`HOPE ERP Backend running on port ${PORT}`);
+    });
 }
 
 module.exports = { app };

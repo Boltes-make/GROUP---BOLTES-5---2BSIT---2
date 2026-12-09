@@ -704,7 +704,6 @@ require.cache[require.resolve('../src/config/supabaseAdmin')] = {
                     }
                 };
             }
-            assert.equal(table, 'application_audit_log');
             if (table === 'auth_email_tokens') {
                 return {
                     insert: async (entry) => {
