@@ -16,10 +16,13 @@ const resetRequestMessage = document.querySelector('#reset-request-message');
 const resetPasswordMessage = document.querySelector('#reset-password-message');
 const sessionMessage = document.querySelector('#session-message');
 const usersMessage = document.querySelector('#users-message');
+const auditLogMessage = document.querySelector('#audit-log-message');
 const userFormMessage = document.querySelector('#user-form-message');
 const rightsMessage = document.querySelector('#rights-message');
 const customersMessage = document.querySelector('#customers-message');
 const productsMessage = document.querySelector('#products-message');
+const salesMessage = document.querySelector('#sales-message');
+const reportsMessage = document.querySelector('#reports-message');
 const departmentsMessage = document.querySelector('#departments-message');
 const jobsMessage = document.querySelector('#jobs-message');
 const employeesMessage = document.querySelector('#employees-message');
@@ -28,6 +31,8 @@ const employeeForm = document.querySelector('#employee-form');
 const employeeFormMessage = document.querySelector('#employee-form-message');
 const employeeJobHistoryDialog = document.querySelector('#employee-job-history-dialog');
 const employeeJobHistoryMessage = document.querySelector('#employee-job-history-message');
+const employeeProfileDialog = document.querySelector('#employee-profile-dialog');
+const employeeProfileMessage = document.querySelector('#employee-profile-message');
 const jobHistoryForm = document.querySelector('#job-history-form');
 const jobHistoryFormMessage = document.querySelector('#job-history-form-message');
 const departmentViewFilter = document.querySelector('#department-view-filter');
@@ -36,9 +41,22 @@ const employeeStatusFilter = document.querySelector('#employee-status-filter');
 const employeeViewFilter = document.querySelector('#employee-view-filter');
 const customerViewFilter = document.querySelector('#customer-view-filter');
 const productViewFilter = document.querySelector('#product-view-filter');
+const salesViewFilter = document.querySelector('#sales-view-filter');
+const reportOutput = document.querySelector('#report-output');
 const customerDialog = document.querySelector('#customer-dialog');
 const customerForm = document.querySelector('#customer-form');
 const customerFormMessage = document.querySelector('#customer-form-message');
+const saleDialog = document.querySelector('#sale-dialog');
+const saleForm = document.querySelector('#sale-form');
+const saleFormMessage = document.querySelector('#sale-form-message');
+const saleDetailsDialog = document.querySelector('#sale-details-dialog');
+const saleDetailsMessage = document.querySelector('#sale-details-message');
+const saleItemForm = document.querySelector('#sale-item-form');
+const saleItemFormMessage = document.querySelector('#sale-item-form-message');
+const salePaymentsDialog = document.querySelector('#sale-payments-dialog');
+const salePaymentsMessage = document.querySelector('#sale-payments-message');
+const salePaymentForm = document.querySelector('#sale-payment-form');
+const salePaymentFormMessage = document.querySelector('#sale-payment-form-message');
 const productDialog = document.querySelector('#product-dialog');
 const productForm = document.querySelector('#product-form');
 const productFormMessage = document.querySelector('#product-form-message');
@@ -61,6 +79,9 @@ const logoutButton = document.querySelector('#logout-button');
 const saveUserButton = document.querySelector('#save-user-button');
 const saveCustomerButton = document.querySelector('#save-customer-button');
 const saveProductButton = document.querySelector('#save-product-button');
+const saveSaleButton = document.querySelector('#save-sale-button');
+const saveSaleItemButton = document.querySelector('#save-sale-item-button');
+const saveSalePaymentButton = document.querySelector('#save-sale-payment-button');
 const saveDepartmentButton = document.querySelector('#save-department-button');
 const saveJobButton = document.querySelector('#save-job-button');
 const saveEmployeeButton = document.querySelector('#save-employee-button');
@@ -75,13 +96,162 @@ const moduleDefinitions = [
   { id: 'reports', title: 'Reports', description: 'Reports workspace.' }
 ];
 const permissionActions = ['view', 'create', 'edit', 'delete'];
+const hrPermissionActions = [...permissionActions, 'view_job_history'];
+const reportPermissionActions = [
+  'view_product_master_list',
+  'view_active_employees',
+  'view_all_employees',
+  'view_employee_job_history',
+  'view_top_customers',
+  'view_top_products',
+  'view_top_sales',
+  'view_balance_per_transaction',
+  'view_balance_per_customer'
+];
+const permissionActionColumns = [...permissionActions, 'view_job_history', ...reportPermissionActions];
+const reportDefinitions = [
+  {
+    id: 'product_master_list',
+    permission: 'view_product_master_list',
+    title: 'Product Master List',
+    description: 'Current and inactive products with their latest effective prices.',
+    columns: [
+      ['Product code', 'code'],
+      ['Description', 'description'],
+      ['Unit', 'unit'],
+      ['Current price', 'currentPrice'],
+      ['Price effective date', 'currentPriceEffectiveDate'],
+      ['Status', 'status']
+    ]
+  },
+  {
+    id: 'active_employees',
+    permission: 'view_active_employees',
+    title: 'Active Employees',
+    description: 'Employees who have not been separated.',
+    columns: [
+      ['Employee no.', 'employeeNo'],
+      ['Employee name', 'fullName'],
+      ['Hire date', 'hireDate'],
+      ['Status', 'status']
+    ]
+  },
+  {
+    id: 'all_employees',
+    permission: 'view_all_employees',
+    title: 'All Employees',
+    description: 'Active and separated employees, excluding archived records.',
+    columns: [
+      ['Employee no.', 'employeeNo'],
+      ['Employee name', 'fullName'],
+      ['Hire date', 'hireDate'],
+      ['Separation date', 'separationDate'],
+      ['Status', 'status']
+    ]
+  },
+  {
+    id: 'employee_job_history',
+    permission: 'view_employee_job_history',
+    title: 'Employee Job History',
+    description: 'Employee assignments, departments, effective dates, and salary.',
+    columns: [
+      ['Employee no.', 'employeeNo'],
+      ['Employee name', 'fullName'],
+      ['Effective date', 'effectiveDate'],
+      ['Job', 'jobDescription'],
+      ['Department', 'departmentName'],
+      ['Salary', 'salary']
+    ]
+  },
+  {
+    id: 'top_customers',
+    permission: 'view_top_customers',
+    title: 'Top Customers',
+    description: 'Customers ranked by sales revenue within a selected date range.',
+    requiresFilters: true,
+    columns: [
+      ['Rank', 'rank'],
+      ['Customer no.', 'customerNo'],
+      ['Customer name', 'customerName'],
+      ['Transactions', 'transactionCount'],
+      ['Sales revenue', 'salesTotal']
+    ]
+  },
+  {
+    id: 'top_products',
+    permission: 'view_top_products',
+    title: 'Top Products',
+    description: 'Products ranked by sales revenue, with quantities sold.',
+    requiresFilters: true,
+    columns: [
+      ['Rank', 'rank'],
+      ['Product code', 'productCode'],
+      ['Product', 'description'],
+      ['Quantity sold', 'quantitySold'],
+      ['Sales revenue', 'salesTotal']
+    ]
+  },
+  {
+    id: 'top_sales',
+    permission: 'view_top_sales',
+    title: 'Top Sales',
+    description: 'Highest-value sales transactions within a selected date range.',
+    requiresFilters: true,
+    columns: [
+      ['Rank', 'rank'],
+      ['Transaction no.', 'transactionNo'],
+      ['Sale date', 'saleDate'],
+      ['Customer', 'customerName'],
+      ['Salesperson', 'salespersonName'],
+      ['Sales total', 'salesTotal']
+    ]
+  },
+  {
+    id: 'balance_per_transaction',
+    permission: 'view_balance_per_transaction',
+    title: 'Balance per Transaction',
+    description: 'Sale total, payments received, outstanding balance, and overpayment for each transaction.',
+    columns: [
+      ['Transaction no.', 'transactionNo'],
+      ['Sale date', 'saleDate'],
+      ['Customer', 'customerName'],
+      ['Sale total', 'saleTotal'],
+      ['Paid', 'totalPaid'],
+      ['Balance', 'balance'],
+      ['Overpaid', 'overpaid']
+    ]
+  },
+  {
+    id: 'balance_per_customer',
+    permission: 'view_balance_per_customer',
+    title: 'Balance per Customer',
+    description: 'All-time sales, payments received, outstanding balance, and overpayment totals by customer.',
+    columns: [
+      ['Customer no.', 'customerNo'],
+      ['Customer name', 'customerName'],
+      ['Transactions', 'transactionCount'],
+      ['Sales total', 'salesTotal'],
+      ['Paid', 'totalPaid'],
+      ['Balance', 'balance'],
+      ['Overpaid', 'overpaid']
+    ]
+  }
+];
 const isLocalPreview = window.location.protocol === 'file:' ||
   ['localhost', '127.0.0.1'].includes(window.location.hostname);
 const apiBaseUrl = window.location.protocol === 'file:' ? 'http://localhost:3000' : window.location.origin;
 let currentUser = null;
 let users = [];
+let auditLogPage = 1;
+let auditLogRequestId = 0;
 let customers = [];
 let products = [];
+let sales = [];
+let saleDetailItems = [];
+let saleDetailProducts = [];
+let selectedSaleDetails = null;
+let selectedPaymentsSale = null;
+let salePaymentSummary = null;
 let departments = [];
 let jobs = [];
 let employees = [];
@@ -89,12 +259,16 @@ let employeeJobHistory = [];
 let employeeJobHistoryJobs = [];
 let employeeJobHistoryDepartments = [];
 let selectedHistoryEmployee = null;
+let employeeProfileRequestId = 0;
 let priceHistory = [];
 let selectedPriceProduct = null;
+let reportRequestId = 0;
 let customerPage = 1;
 const customerPageSize = 25;
 let productPage = 1;
 const productPageSize = 25;
+let salesPage = 1;
+const salesPageSize = 25;
 let departmentPage = 1;
 const departmentPageSize = 25;
 let jobPage = 1;
@@ -105,6 +279,11 @@ let customerSearchTimer = null;
 let customerRequestId = 0;
 let productSearchTimer = null;
 let productRequestId = 0;
+let salesSearchTimer = null;
+let salesRequestId = 0;
+let saleOptionsRequestId = 0;
+let saleDetailsRequestId = 0;
+let salePaymentsRequestId = 0;
 let departmentSearchTimer = null;
 let departmentRequestId = 0;
 let jobSearchTimer = null;
@@ -198,9 +377,225 @@ appPanel.addEventListener('click', async (event) => {
   }
 });
 
+document.querySelector('#report-cards').addEventListener('click', (event) => {
+  const button = event.target.closest('button[data-report-id]');
+  if (button) {
+    void loadReport(button.dataset.reportId);
+  }
+});
+document.querySelector('#report-cards').addEventListener('submit', (event) => {
+  const form = event.target.closest('form[data-report-id]');
+  if (!form) return;
+  event.preventDefault();
+  if (!form.reportValidity()) return;
+  const formData = new FormData(form);
+  void loadReport(form.dataset.reportId, {
+    startDate: formData.get('startDate'),
+    endDate: formData.get('endDate'),
+    topN: formData.get('topN')
+  });
+});
+document.querySelector('#report-print-button').addEventListener('click', () => window.print());
+
 document.querySelector('#add-user-button').addEventListener('click', () => openUserEditor());
 document.querySelector('#cancel-user-button').addEventListener('click', closeUserEditor);
+document.querySelector('#audit-log-previous-button').addEventListener('click', () => {
+  if (auditLogPage > 1) {
+    auditLogPage -= 1;
+    void loadAuditLog();
+  }
+});
+document.querySelector('#audit-log-next-button').addEventListener('click', () => {
+  auditLogPage += 1;
+  void loadAuditLog();
+});
 document.querySelector('#cancel-rights-button').addEventListener('click', () => rightsDialog.close());
+document.querySelector('#add-sale-button').addEventListener('click', () => {
+  void openSaleEditor();
+});
+document.querySelector('#cancel-sale-button').addEventListener('click', closeSaleEditor);
+saleDialog.addEventListener('close', () => {
+  saleOptionsRequestId += 1;
+  saleForm.reset();
+  clearMessage(saleFormMessage);
+});
+document.querySelector('#close-sale-details-button').addEventListener('click', () => {
+  saleDetailsDialog.close();
+});
+document.querySelector('#add-sale-item-button').addEventListener('click', () => {
+  openSaleItemEditor();
+});
+document.querySelector('#cancel-sale-item-button').addEventListener('click', closeSaleItemEditor);
+document.querySelector('#sale-item-product').addEventListener('change', updateSaleItemPricePreview);
+document.querySelector('#sale-details-table-body').addEventListener('click', async (event) => {
+  const button = event.target.closest('[data-sale-item-action]');
+  if (!button || !selectedSaleDetails) {
+    return;
+  }
+  const item = saleDetailItems.find((record) =>
+    record.productCode === button.dataset.productCode
+  );
+  if (!item) {
+    return;
+  }
+  if (button.dataset.saleItemAction === 'edit') {
+    openSaleItemEditor(item);
+    return;
+  }
+  if (button.dataset.saleItemAction !== 'delete' ||
+      !window.confirm(`Remove ${item.description} (${item.productCode}) from this sale?`)) {
+    return;
+  }
+
+  button.disabled = true;
+  try {
+    await apiRequest(
+      `/api/sales/${encodeURIComponent(selectedSaleDetails.transactionNo)}/details/${encodeURIComponent(item.productCode)}`,
+      { method: 'DELETE', accessToken: readSession()?.accessToken }
+    );
+    await loadSaleDetails();
+    if (!saleDetailsMessage.classList.contains('error')) {
+      showMessage(saleDetailsMessage, 'success', 'Sale item removed.');
+    }
+  } catch (error) {
+    showMessage(saleDetailsMessage, 'error', error.message);
+    button.disabled = false;
+  }
+});
+saleItemForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  clearMessage(saleItemFormMessage);
+  if (!selectedSaleDetails) {
+    return;
+  }
+  const originalProductCode = saleItemForm.dataset.productCode;
+  const isEditing = Boolean(originalProductCode);
+  const formData = new FormData(saleItemForm);
+  const body = {
+    productCode: formData.get('productCode'),
+    quantity: formData.get('quantity')
+  };
+  setButtonBusy(saveSaleItemButton, true, isEditing ? 'Saving changes...' : 'Adding item...');
+
+  try {
+    await apiRequest(
+      isEditing
+        ? `/api/sales/${encodeURIComponent(selectedSaleDetails.transactionNo)}/details/${encodeURIComponent(originalProductCode)}`
+        : `/api/sales/${encodeURIComponent(selectedSaleDetails.transactionNo)}/details`,
+      {
+        method: isEditing ? 'PATCH' : 'POST',
+        accessToken: readSession()?.accessToken,
+        body
+      }
+    );
+    closeSaleItemEditor();
+    await loadSaleDetails();
+    if (!saleDetailsMessage.classList.contains('error')) {
+      showMessage(saleDetailsMessage, 'success', isEditing ? 'Sale item updated.' : 'Sale item added.');
+    }
+  } catch (error) {
+    showMessage(saleItemFormMessage, 'error', error.message);
+  } finally {
+    setButtonBusy(saveSaleItemButton, false, isEditing ? 'Save Changes' : 'Add Item');
+  }
+});
+saleDetailsDialog.addEventListener('close', () => {
+  saleDetailsRequestId += 1;
+  selectedSaleDetails = null;
+  saleDetailItems = [];
+  saleDetailProducts = [];
+  closeSaleItemEditor();
+  clearMessage(saleDetailsMessage);
+});
+document.querySelector('#close-sale-payments-button').addEventListener('click', () => {
+  salePaymentsDialog.close();
+});
+document.querySelector('#add-sale-payment-button').addEventListener('click', openSalePaymentEditor);
+document.querySelector('#cancel-sale-payment-button').addEventListener('click', closeSalePaymentEditor);
+salePaymentForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  clearMessage(salePaymentFormMessage);
+  if (!selectedPaymentsSale || !salePaymentSummary) {
+    return;
+  }
+  const formData = new FormData(salePaymentForm);
+  const body = {
+    paymentDate: formData.get('paymentDate'),
+    amount: formData.get('amount')
+  };
+  setButtonBusy(saveSalePaymentButton, true, 'Recording payment...');
+
+  let result;
+  try {
+    result = await apiRequest(
+      `/api/sales/${encodeURIComponent(selectedPaymentsSale.transactionNo)}/payments`,
+      {
+        method: 'POST',
+        accessToken: readSession()?.accessToken,
+        body
+      }
+    );
+  } catch (error) {
+    if (error.message === 'Payment exceeds the outstanding balance.') {
+      closeSalePaymentEditor();
+      showMessage(salePaymentsMessage, 'error', error.message);
+      void loadSalePayments(true);
+    } else {
+      showMessage(salePaymentFormMessage, 'error', error.message);
+    }
+    return;
+  } finally {
+    setButtonBusy(saveSalePaymentButton, false, 'Record Payment');
+  }
+
+  closeSalePaymentEditor();
+  showMessage(salePaymentsMessage, 'success', `Payment ${result.payment.receiptNo} recorded.`);
+  void loadSalePayments(true);
+});
+salePaymentsDialog.addEventListener('close', () => {
+  salePaymentsRequestId += 1;
+  selectedPaymentsSale = null;
+  salePaymentSummary = null;
+  closeSalePaymentEditor();
+  clearMessage(salePaymentsMessage);
+});
+document.querySelector('#sales-table-body').addEventListener('click', (event) => {
+  const button = event.target.closest('[data-sale-action]');
+  if (!button) {
+    return;
+  }
+  const sale = sales.find((record) => record.transactionNo === button.dataset.transactionNo);
+  if (sale && button.dataset.saleAction === 'details') {
+    void openSaleDetails(sale);
+  }
+  if (sale && button.dataset.saleAction === 'payments') {
+    void openSalePayments(sale);
+  }
+  if (sale && ['archive', 'restore'].includes(button.dataset.saleAction)) {
+    void updateSaleArchiveStatus(sale, button.dataset.saleAction, button);
+  }
+});
+document.querySelector('#sales-search').addEventListener('input', () => {
+  clearTimeout(salesSearchTimer);
+  salesSearchTimer = setTimeout(() => {
+    salesPage = 1;
+    loadSales();
+  }, 250);
+});
+document.querySelector('#sales-previous-page').addEventListener('click', () => {
+  if (salesPage > 1) {
+    salesPage -= 1;
+    loadSales();
+  }
+});
+document.querySelector('#sales-next-page').addEventListener('click', () => {
+  salesPage += 1;
+  loadSales();
+});
+salesViewFilter.addEventListener('change', () => {
+  salesPage = 1;
+  loadSales();
+});
 document.querySelector('#user-search').addEventListener('input', renderUsers);
 document.querySelector('#customer-search').addEventListener('input', () => {
   clearTimeout(customerSearchTimer);
@@ -389,6 +784,10 @@ document.querySelector('#employees-table-body').addEventListener('click', async 
     return;
   }
   const action = button.dataset.employeeAction;
+  if (action === 'profile') {
+    openEmployeeProfile(employee);
+    return;
+  }
   if (action === 'history') {
     openEmployeeJobHistory(employee);
     return;
@@ -554,6 +953,15 @@ employeeJobHistoryDialog.addEventListener('close', () => {
   document.querySelector('#employee-job-history-count').textContent = '';
   document.querySelector('#employee-job-history-table-body').replaceChildren();
   clearMessage(employeeJobHistoryMessage);
+});
+document.querySelector('#close-employee-profile-button').addEventListener('click', () => {
+  employeeProfileDialog.close();
+});
+employeeProfileDialog.addEventListener('close', () => {
+  employeeProfileRequestId += 1;
+  document.querySelector('#employee-profile-job-timeline').replaceChildren();
+  document.querySelector('#employee-profile-timeline-count').textContent = '';
+  clearMessage(employeeProfileMessage);
 });
 jobHistoryForm.addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -823,13 +1231,26 @@ document.querySelector('#rights-table-body').addEventListener('change', (event) 
     document.querySelectorAll(`[data-module="${moduleId}"]`).forEach((action) => {
       action.checked = input.checked;
     });
+    if (moduleId === 'hr') {
+      syncReportsModuleView();
+      updateModuleToggle('reports');
+    }
   } else if (input.matches('[data-module-action]')) {
-    const { module: moduleId } = input.dataset;
-    const moduleToggle = document.querySelector(`[data-module-toggle="${moduleId}"]`);
-    const moduleActions = [...document.querySelectorAll(`[data-module="${moduleId}"]`)];
-    moduleToggle.checked = moduleActions.some((action) => action.checked);
-    moduleToggle.indeterminate = moduleActions.some((action) => action.checked) &&
-      moduleActions.some((action) => !action.checked);
+    const { module: moduleId, moduleAction } = input.dataset;
+    if (moduleId === 'reports' && moduleAction === 'view' && !input.checked) {
+      reportPermissionActions.forEach((action) => {
+        document.querySelector(`[data-module="reports"][data-module-action="${action}"]`).checked = false;
+      });
+    } else if (
+      (moduleId === 'reports' && reportPermissionActions.includes(moduleAction)) ||
+      (moduleId === 'hr' && moduleAction === 'view_job_history')
+    ) {
+      syncReportsModuleView();
+    }
+    updateModuleToggle(moduleId);
+    if (moduleId === 'hr' && moduleAction === 'view_job_history') {
+      updateModuleToggle('reports');
+    }
   }
 });
 
@@ -934,26 +1355,48 @@ userForm.addEventListener('submit', async (event) => {
     fullName: formData.get('fullName').trim(),
     email: formData.get('email').trim()
   };
+  const selectedRole = formData.get('role');
+  const shouldChangeRole = Boolean(
+    userId &&
+    currentUser?.role === 'Superadmin' &&
+    selectedRole !== userForm.dataset.originalRole
+  );
   if (!userId) {
     body.password = formData.get('password');
-  }
-  if (currentUser?.role === 'Superadmin' && userId !== currentUser?.id) {
-    body.role = formData.get('role');
+    if (currentUser?.role === 'Superadmin') {
+      body.role = selectedRole;
+    }
   }
 
   try {
-    const result = await apiRequest(
-      userId ? `/api/admin/users/${encodeURIComponent(userId)}` : '/api/admin/users',
-      {
-        method: userId ? 'PATCH' : 'POST',
+    let result;
+    if (userId) {
+      const accessToken = readSession()?.accessToken;
+      result = await apiRequest(`/api/admin/users/${encodeURIComponent(userId)}`, {
+        method: 'PATCH',
+        accessToken,
+        body
+      });
+      if (shouldChangeRole) {
+        await apiRequest(`/api/admin/users/${encodeURIComponent(userId)}/role`, {
+          method: 'PATCH',
+          accessToken,
+          body: { role: selectedRole }
+        });
+      }
+    } else {
+      result = await apiRequest('/api/admin/users', {
+        method: 'POST',
         accessToken: readSession()?.accessToken,
         body
-      }
-    );
+      });
+    }
     closeUserEditor();
     await loadUsers();
     showMessage(usersMessage, 'success', userId
-      ? 'User details updated successfully.'
+      ? shouldChangeRole
+        ? 'User details and role updated successfully.'
+        : 'User details updated successfully.'
       : `${result.user.fullName || result.user.email} was added successfully.`);
   } catch (error) {
     showMessage(userFormMessage, 'error', error.message);
@@ -1285,9 +1728,13 @@ function showSignedIn(user) {
   document.querySelector('#sidebar-role').textContent = user.role || 'User';
   const isAdministrator = ['Admin', 'Superadmin'].includes(user.role);
   document.querySelector('#users-nav-button').hidden = !isAdministrator;
+  document.querySelector('#audit-log-nav-button').hidden = user.role !== 'Superadmin';
   document.querySelectorAll('.module-nav').forEach((button) => {
     button.hidden = !hasModuleRight(user, button.dataset.appView, 'view');
   });
+  reportRequestId += 1;
+  renderReportCards(user);
+  clearReportOutput();
   renderModuleTiles(user);
   showAppView('dashboard');
   clearMessage(sessionMessage);
@@ -1299,6 +1746,13 @@ function showAuthForms() {
   document.querySelector('.page-shell').classList.remove('signed-in');
   currentUser = null;
   users = [];
+  auditLogPage = 1;
+  auditLogRequestId += 1;
+  document.querySelector('#audit-log-table-body').replaceChildren();
+  document.querySelector('#audit-log-count').textContent = '';
+  document.querySelector('#empty-audit-log').hidden = true;
+  document.querySelector('#audit-log-pagination').hidden = true;
+  clearMessage(auditLogMessage);
   clearTimeout(customerSearchTimer);
   customers = [];
   customerPage = 1;
@@ -1313,6 +1767,13 @@ function showAuthForms() {
   productRequestId += 1;
   document.querySelector('#products-table-body').replaceChildren();
   document.querySelector('#product-count').textContent = '';
+  clearTimeout(salesSearchTimer);
+  sales = [];
+  salesPage = 1;
+  salesRequestId += 1;
+  document.querySelector('#sales-table-body').replaceChildren();
+  document.querySelector('#sales-count').textContent = '';
+  closeSaleEditor();
   clearTimeout(departmentSearchTimer);
   departments = [];
   departmentPage = 1;
@@ -1333,6 +1794,9 @@ function showAuthForms() {
   if (employeeJobHistoryDialog.open) {
     employeeJobHistoryDialog.close();
   }
+  if (employeeProfileDialog.open) {
+    employeeProfileDialog.close();
+  }
   clearTimeout(employeeSearchTimer);
   employees = [];
   employeePage = 1;
@@ -1341,6 +1805,9 @@ function showAuthForms() {
   employeeViewFilter.value = 'active';
   document.querySelector('#employees-table-body').replaceChildren();
   document.querySelector('#employee-count').textContent = '';
+  reportRequestId += 1;
+  document.querySelector('#report-cards').replaceChildren();
+  clearReportOutput();
   closeUserEditor();
 }
 
@@ -1370,6 +1837,10 @@ async function setAppView(viewName) {
   if (viewName === 'users') {
     loadUsers();
   }
+  if (viewName === 'audit-log') {
+    auditLogPage = 1;
+    loadAuditLog();
+  }
   if (viewName === 'customer') {
     customerPage = 1;
     loadCustomers();
@@ -1377,6 +1848,10 @@ async function setAppView(viewName) {
   if (viewName === 'product') {
     productPage = 1;
     loadProducts();
+  }
+  if (viewName === 'sales') {
+    salesPage = 1;
+    loadSales();
   }
   if (viewName === 'hr') {
     departmentPage = 1;
@@ -1405,6 +1880,9 @@ function renderModuleTiles(user) {
     ...moduleDefinitions.filter((module) => hasModuleRight(user, module.id, 'view')),
     ...(['Admin', 'Superadmin'].includes(user.role)
       ? [{ id: 'users', title: 'User Management', description: 'Manage community accounts.' }]
+      : []),
+    ...(user.role === 'Superadmin'
+      ? [{ id: 'audit-log', title: 'Audit Log', description: 'Review administrative and account activity.' }]
       : []),
     { id: 'settings', title: 'Settings', description: 'View your account details.' }
   ];
@@ -1438,6 +1916,91 @@ async function loadUsers() {
     document.querySelector('#user-count').textContent = '';
     showMessage(usersMessage, 'error', error.message);
   }
+}
+
+async function loadAuditLog() {
+  const requestId = ++auditLogRequestId;
+  clearMessage(auditLogMessage);
+  document.querySelector('#audit-log-count').textContent = 'Loading...';
+  document.querySelector('#audit-log-table-body').replaceChildren();
+  document.querySelector('#empty-audit-log').hidden = true;
+  document.querySelector('#audit-log-pagination').hidden = true;
+
+  const params = new URLSearchParams({ page: String(auditLogPage) });
+  try {
+    const result = await apiRequest(`/api/admin/audit-log?${params}`, {
+      accessToken: readSession()?.accessToken
+    });
+    if (requestId !== auditLogRequestId) {
+      return;
+    }
+    if (!Array.isArray(result.entries) || !Number.isInteger(result.total) ||
+        !Number.isInteger(result.page) || !Number.isInteger(result.pageSize)) {
+      throw new Error('The server returned an invalid audit log response.');
+    }
+    renderAuditLog(result);
+  } catch (error) {
+    if (requestId !== auditLogRequestId) {
+      return;
+    }
+    document.querySelector('#audit-log-count').textContent = '';
+    document.querySelector('#audit-log-table-body').replaceChildren();
+    document.querySelector('#empty-audit-log').hidden = true;
+    showMessage(auditLogMessage, 'error', error.message);
+  }
+}
+
+function renderAuditLog({ entries, total, page, pageSize }) {
+  const tableBody = document.querySelector('#audit-log-table-body');
+  tableBody.replaceChildren();
+
+  entries.forEach((entry) => {
+    const row = document.createElement('tr');
+    const createdAt = new Date(entry.created_at);
+    appendTextCell(row, Number.isNaN(createdAt.getTime()) ? entry.created_at : createdAt.toLocaleString());
+    appendTextCell(row, entry.actor_email);
+    appendTextCell(row, String(entry.event_type || '').replace(/_/g, ' '));
+    appendTextCell(row, entry.target_email);
+
+    const statusCell = document.createElement('td');
+    const statusBadge = document.createElement('span');
+    const status = ['pending', 'succeeded', 'failed'].includes(entry.status) ? entry.status : 'unknown';
+    statusBadge.className = `user-status audit-log-status ${status}`;
+    statusBadge.textContent = status;
+    statusCell.append(statusBadge);
+    row.append(statusCell);
+
+    const changesCell = document.createElement('td');
+    const details = document.createElement('details');
+    details.className = 'audit-log-details';
+    const summary = document.createElement('summary');
+    summary.textContent = 'View details';
+    details.append(summary);
+
+    for (const [label, state] of [
+      ['Before', entry.before_state],
+      ['After', entry.after_state]
+    ]) {
+      const stateLabel = document.createElement('strong');
+      stateLabel.textContent = label;
+      const stateContent = document.createElement('pre');
+      stateContent.textContent = JSON.stringify(state, null, 2);
+      details.append(stateLabel, stateContent);
+    }
+
+    changesCell.append(details);
+    row.append(changesCell);
+    tableBody.append(row);
+  });
+
+  document.querySelector('#audit-log-count').textContent = `${total.toLocaleString()} audit entries`;
+  document.querySelector('#empty-audit-log').hidden = entries.length > 0;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const pagination = document.querySelector('#audit-log-pagination');
+  pagination.hidden = totalPages <= 1;
+  document.querySelector('#audit-log-page-label').textContent = `Page ${page} of ${totalPages}`;
+  document.querySelector('#audit-log-previous-button').disabled = page <= 1;
+  document.querySelector('#audit-log-next-button').disabled = page >= totalPages;
 }
 
 async function loadDepartments() {
@@ -1593,6 +2156,38 @@ async function loadProducts() {
   }
 }
 
+async function loadSales() {
+  const requestId = ++salesRequestId;
+  clearMessage(salesMessage);
+  document.querySelector('#sales-count').textContent = 'Loading...';
+
+  const params = new URLSearchParams({
+    page: String(salesPage),
+    search: document.querySelector('#sales-search').value.trim(),
+    deleted: String(salesViewFilter.value === 'deleted')
+  });
+
+  try {
+    const result = await apiRequest(`/api/sales?${params}`, {
+      accessToken: readSession()?.accessToken
+    });
+    if (requestId !== salesRequestId) {
+      return false;
+    }
+    sales = result.sales;
+    renderSales(result.total);
+    return true;
+  } catch (error) {
+    if (requestId !== salesRequestId) {
+      return false;
+    }
+    sales = [];
+    renderSales(0);
+    showMessage(salesMessage, 'error', error.message);
+    return false;
+  }
+}
+
 function updateProductFilterOptions(selector, values, allLabel, formatValue = (value) => value) {
   const filter = document.querySelector(selector);
   const selectedValue = filter.value;
@@ -1697,6 +2292,412 @@ function renderProducts(total) {
   document.querySelector('#product-previous-page').disabled = productPage <= 1;
   document.querySelector('#product-next-page').disabled = productPage >= pageCount;
   document.querySelector('#product-page-label').textContent = `Page ${productPage} of ${pageCount}`;
+}
+
+function renderSales(total) {
+  const tableBody = document.querySelector('#sales-table-body');
+  const showingDeleted = salesViewFilter.value === 'deleted';
+  tableBody.replaceChildren();
+
+  sales.forEach((sale) => {
+    const row = document.createElement('tr');
+    appendTextCell(row, sale.transactionNo);
+    appendTextCell(row, sale.saleDate || '—');
+    appendTextCell(row, `${sale.customerName} (${sale.customerNo})`);
+    appendTextCell(row, `${sale.salespersonName} (${sale.salespersonNo})`);
+    appendTextCell(row, showingDeleted ? 'Archived' : 'Active');
+    appendTextCell(row, sale.deletedAt ? new Date(sale.deletedAt).toLocaleString() : '—');
+    const actionsCell = document.createElement('td');
+    const actions = document.createElement('div');
+    actions.className = 'row-actions';
+    if (showingDeleted) {
+      if (canManageSales('delete')) {
+        const restoreButton = document.createElement('button');
+        restoreButton.type = 'button';
+        restoreButton.className = 'row-action';
+        restoreButton.dataset.saleAction = 'restore';
+        restoreButton.dataset.transactionNo = sale.transactionNo;
+        restoreButton.textContent = 'Restore';
+        actions.append(restoreButton);
+      }
+    } else {
+      const detailsButton = document.createElement('button');
+      detailsButton.type = 'button';
+      detailsButton.className = 'row-action';
+      detailsButton.dataset.saleAction = 'details';
+      detailsButton.dataset.transactionNo = sale.transactionNo;
+      detailsButton.textContent = 'Items';
+      const paymentsButton = document.createElement('button');
+      paymentsButton.type = 'button';
+      paymentsButton.className = 'row-action';
+      paymentsButton.dataset.saleAction = 'payments';
+      paymentsButton.dataset.transactionNo = sale.transactionNo;
+      paymentsButton.textContent = 'Payments';
+      actions.append(detailsButton);
+      actions.append(paymentsButton);
+      if (canManageSales('delete')) {
+        const archiveButton = document.createElement('button');
+        archiveButton.type = 'button';
+        archiveButton.className = 'row-action';
+        archiveButton.dataset.saleAction = 'archive';
+        archiveButton.dataset.transactionNo = sale.transactionNo;
+        archiveButton.textContent = 'Archive';
+        actions.append(archiveButton);
+      }
+    }
+    actionsCell.append(actions);
+    row.append(actionsCell);
+    tableBody.append(row);
+  });
+
+  document.querySelector('#add-sale-button').hidden =
+    showingDeleted || !canManageSales('create');
+  salesViewFilter.hidden = !canManageSales('delete');
+  document.querySelector('#sales-list-heading').textContent =
+    showingDeleted ? 'Archived Sales' : 'Sales List';
+  const pageCount = Math.max(1, Math.ceil(total / salesPageSize));
+  document.querySelector('#sales-count').textContent =
+    `${total} ${total === 1 ? 'sale' : 'sales'}`;
+  document.querySelector('#empty-sales').textContent = showingDeleted
+    ? 'No archived sales found.'
+    : 'No sales found. Try changing your search or filter.';
+  document.querySelector('#empty-sales').hidden = sales.length !== 0;
+  document.querySelector('#sales-pagination').hidden = total <= salesPageSize;
+  document.querySelector('#sales-previous-page').disabled = salesPage <= 1;
+  document.querySelector('#sales-next-page').disabled = salesPage >= pageCount;
+  document.querySelector('#sales-page-label').textContent = `Page ${salesPage} of ${pageCount}`;
+}
+
+async function updateSaleArchiveStatus(sale, action, button) {
+  const restoring = action === 'restore';
+  if ((!restoring && action !== 'archive') ||
+      !window.confirm(`${restoring ? 'Restore' : 'Archive'} sale ${sale.transactionNo}?`)) {
+    return;
+  }
+
+  if (button) button.disabled = true;
+  try {
+    await apiRequest(
+      `/api/sales/${encodeURIComponent(sale.transactionNo)}${restoring ? '/restore' : ''}`,
+      {
+        method: restoring ? 'POST' : 'DELETE',
+        accessToken: readSession()?.accessToken
+      }
+    );
+    if (await loadSales()) {
+      showMessage(
+        salesMessage,
+        'success',
+        `Sale ${sale.transactionNo} ${restoring ? 'restored' : 'archived'}.`
+      );
+    }
+  } catch (error) {
+    if (button) button.disabled = false;
+    showMessage(salesMessage, 'error', error.message);
+  }
+}
+
+function localDateInputValue() {
+  const today = new Date();
+  const offset = today.getTimezoneOffset();
+  return new Date(today.getTime() - offset * 60000).toISOString().slice(0, 10);
+}
+
+async function openSalePayments(sale) {
+  if (salePaymentsDialog.open) {
+    return;
+  }
+  selectedPaymentsSale = sale;
+  salePaymentSummary = null;
+  clearMessage(salePaymentsMessage);
+  closeSalePaymentEditor();
+  document.querySelector('#sale-payments-dialog-title').textContent = `Payments - ${sale.transactionNo}`;
+  document.querySelector('#sale-payments-sale-label').textContent =
+    `Sale date: ${sale.saleDate || 'Unavailable'}`;
+  document.querySelector('#sale-payment-total').textContent = '—';
+  document.querySelector('#sale-payment-paid').textContent = '—';
+  document.querySelector('#sale-payment-balance').textContent = '—';
+  document.querySelector('#sale-payments-table-body').replaceChildren();
+  document.querySelector('#empty-sale-payments').hidden = true;
+  const addPaymentButton = document.querySelector('#add-sale-payment-button');
+  addPaymentButton.hidden = !canManageSales('create');
+  addPaymentButton.disabled = true;
+  addPaymentButton.textContent = 'Loading payments...';
+  salePaymentsDialog.showModal();
+  await loadSalePayments();
+}
+
+async function loadSalePayments(preserveMessage = false) {
+  if (!selectedPaymentsSale || !salePaymentsDialog.open) {
+    return;
+  }
+  const requestId = ++salePaymentsRequestId;
+  if (!preserveMessage) {
+    clearMessage(salePaymentsMessage);
+  }
+  document.querySelector('#add-sale-payment-button').disabled = true;
+  document.querySelector('#sale-payments-sale-label').textContent = 'Loading sale payments...';
+  document.querySelector('#sale-payments-table-body').replaceChildren();
+  document.querySelector('#empty-sale-payments').hidden = true;
+  try {
+    const result = await apiRequest(
+      `/api/sales/${encodeURIComponent(selectedPaymentsSale.transactionNo)}/payments`,
+      { accessToken: readSession()?.accessToken }
+    );
+    if (requestId !== salePaymentsRequestId || !salePaymentsDialog.open) {
+      return;
+    }
+    salePaymentSummary = result.summary;
+    renderSalePayments();
+  } catch (error) {
+    if (requestId !== salePaymentsRequestId || !salePaymentsDialog.open) {
+      return;
+    }
+    salePaymentSummary = null;
+    renderSalePayments();
+    showMessage(salePaymentsMessage, 'error', error.message);
+  }
+}
+
+function renderSalePayments() {
+  const summary = salePaymentSummary;
+  document.querySelector('#sale-payments-sale-label').textContent =
+    `Sale date: ${summary?.saleDate || selectedPaymentsSale?.saleDate || 'Unavailable'}`;
+  document.querySelector('#sale-payment-total').textContent =
+    summary ? formatCurrency(summary.saleTotal) : '—';
+  document.querySelector('#sale-payment-paid').textContent =
+    summary ? formatCurrency(summary.totalPaid) : '—';
+  document.querySelector('#sale-payment-balance').textContent =
+    summary ? formatCurrency(summary.balance) : '—';
+
+  const tableBody = document.querySelector('#sale-payments-table-body');
+  tableBody.replaceChildren();
+  (summary?.payments || []).forEach((payment) => {
+    const row = document.createElement('tr');
+    appendTextCell(row, payment.receiptNo);
+    appendTextCell(row, payment.paymentDate);
+    appendTextCell(row, formatCurrency(payment.amount));
+    tableBody.append(row);
+  });
+  document.querySelector('#empty-sale-payments').hidden = !summary || summary.payments.length !== 0;
+  const addPaymentButton = document.querySelector('#add-sale-payment-button');
+  addPaymentButton.hidden = !canManageSales('create');
+  addPaymentButton.disabled = !summary || summary.saleTotal <= 0 || summary.balance <= 0;
+  if (!summary) {
+    addPaymentButton.textContent = 'Payments unavailable';
+  } else if (summary.saleTotal <= 0) {
+    addPaymentButton.textContent = 'No sale items';
+  } else if (summary.balance <= 0) {
+    addPaymentButton.textContent = summary.overpaid > 0 ? 'Overpaid' : 'Paid in Full';
+  } else {
+    addPaymentButton.textContent = '+ Record Payment';
+  }
+}
+
+function openSalePaymentEditor() {
+  if (!selectedPaymentsSale || !salePaymentSummary || salePaymentSummary.balance <= 0) {
+    return;
+  }
+  salePaymentForm.reset();
+  clearMessage(salePaymentFormMessage);
+  document.querySelector('#sale-payment-date').value = localDateInputValue();
+  const amountLimit = Math.min(salePaymentSummary.balance, 99999999.99);
+  const amountInput = document.querySelector('#sale-payment-amount');
+  amountInput.max = amountLimit.toFixed(2);
+  amountInput.value = amountLimit.toFixed(2);
+  setButtonBusy(saveSalePaymentButton, false, 'Record Payment');
+  salePaymentForm.hidden = false;
+  salePaymentForm.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+function closeSalePaymentEditor() {
+  if (!salePaymentForm) {
+    return;
+  }
+  salePaymentForm.hidden = true;
+  salePaymentForm.reset();
+  clearMessage(salePaymentFormMessage);
+}
+
+async function openSaleDetails(sale) {
+  if (saleDetailsDialog.open) {
+    return;
+  }
+  selectedSaleDetails = sale;
+  saleDetailItems = [];
+  saleDetailProducts = [];
+  clearMessage(saleDetailsMessage);
+  closeSaleItemEditor();
+  document.querySelector('#sale-details-dialog-title').textContent = `Sale ${sale.transactionNo}`;
+  document.querySelector('#sale-details-sale-label').textContent =
+    `Sale date: ${sale.saleDate || 'Unavailable'}`;
+  const addItemButton = document.querySelector('#add-sale-item-button');
+  addItemButton.hidden = !canManageSales('create');
+  addItemButton.disabled = true;
+  document.querySelector('#sale-details-table-body').replaceChildren();
+  document.querySelector('#empty-sale-details').hidden = true;
+  saleDetailsDialog.showModal();
+  await loadSaleDetails();
+}
+
+async function loadSaleDetails() {
+  if (!selectedSaleDetails || !saleDetailsDialog.open) {
+    return;
+  }
+  const requestId = ++saleDetailsRequestId;
+  clearMessage(saleDetailsMessage);
+  document.querySelector('#add-sale-item-button').disabled = true;
+  document.querySelector('#sale-details-sale-label').textContent = 'Loading sale items...';
+  document.querySelector('#sale-details-table-body').replaceChildren();
+  document.querySelector('#empty-sale-details').hidden = true;
+  try {
+    const result = await apiRequest(
+      `/api/sales/${encodeURIComponent(selectedSaleDetails.transactionNo)}/details`,
+      { accessToken: readSession()?.accessToken }
+    );
+    if (requestId !== saleDetailsRequestId || !saleDetailsDialog.open) {
+      return;
+    }
+    selectedSaleDetails = { ...selectedSaleDetails, saleDate: result.sale.saleDate };
+    saleDetailItems = result.items;
+    saleDetailProducts = result.products;
+    document.querySelector('#sale-details-sale-label').textContent =
+      `Sale date: ${result.sale.saleDate || 'Unavailable'}`;
+    renderSaleDetails();
+  } catch (error) {
+    if (requestId !== saleDetailsRequestId || !saleDetailsDialog.open) {
+      return;
+    }
+    saleDetailItems = [];
+    saleDetailProducts = [];
+    renderSaleDetails();
+    document.querySelector('#add-sale-item-button').disabled = true;
+    showMessage(saleDetailsMessage, 'error', error.message);
+  }
+}
+
+function renderSaleDetails() {
+  const tableBody = document.querySelector('#sale-details-table-body');
+  tableBody.replaceChildren();
+  saleDetailItems.forEach((item) => {
+    const row = document.createElement('tr');
+    appendTextCell(
+      row,
+      `${item.description} (${item.productCode})${item.unit ? ` - ${item.unit}` : ''}`
+    );
+    appendTextCell(row, Number(item.quantity).toLocaleString(undefined, { maximumFractionDigits: 2 }));
+    appendTextCell(row, formatUnitPrice(item.unitPrice));
+    appendTextCell(row, item.lineTotal === null ? 'Not set' : formatUnitPrice(item.lineTotal));
+
+    const actionsCell = document.createElement('td');
+    const actions = document.createElement('div');
+    actions.className = 'row-actions';
+    if (canManageSales('edit')) {
+      const editButton = document.createElement('button');
+      editButton.type = 'button';
+      editButton.className = 'row-action';
+      editButton.dataset.saleItemAction = 'edit';
+      editButton.dataset.productCode = item.productCode;
+      editButton.textContent = 'Edit';
+      actions.append(editButton);
+    }
+    if (canManageSales('delete')) {
+      const deleteButton = document.createElement('button');
+      deleteButton.type = 'button';
+      deleteButton.className = 'row-action';
+      deleteButton.dataset.saleItemAction = 'delete';
+      deleteButton.dataset.productCode = item.productCode;
+      deleteButton.textContent = 'Remove';
+      actions.append(deleteButton);
+    }
+    if (!actions.childElementCount) {
+      actions.textContent = '—';
+    }
+    actionsCell.append(actions);
+    row.append(actionsCell);
+    tableBody.append(row);
+  });
+  document.querySelector('#empty-sale-details').hidden = saleDetailItems.length !== 0;
+  const addItemButton = document.querySelector('#add-sale-item-button');
+  addItemButton.hidden = !canManageSales('create');
+  addItemButton.disabled = saleDetailProducts.length === 0;
+}
+
+function openSaleItemEditor(item = null) {
+  if (!selectedSaleDetails) {
+    return;
+  }
+  saleItemForm.reset();
+  clearMessage(saleItemFormMessage);
+  if (!saleDetailProducts.length) {
+    showMessage(saleDetailsMessage, 'error', 'No active products are available for this sale.');
+    return;
+  }
+  const isEditing = Boolean(item);
+  const productSelect = document.querySelector('#sale-item-product');
+  productSelect.replaceChildren(new Option('Select a product', ''));
+  saleDetailProducts.forEach((product) => {
+    const isCurrent = item?.productCode === product.productCode;
+    const price = isCurrent && item.unitPrice !== null
+      ? item.unitPrice
+      : product.effectiveUnitPrice;
+    const option = new Option(
+      `${product.description} (${product.productCode}) - ${formatUnitPrice(price)}`,
+      product.productCode
+    );
+    option.disabled = price === null;
+    productSelect.append(option);
+  });
+
+  if (item && !saleDetailProducts.some((product) => product.productCode === item.productCode)) {
+    const archivedOption = new Option(
+      `${item.description} (${item.productCode}) - ${formatUnitPrice(item.unitPrice)}`,
+      item.productCode
+    );
+    archivedOption.disabled = false;
+    productSelect.append(archivedOption);
+  }
+
+  saleItemForm.dataset.productCode = item?.productCode || '';
+  saleItemForm.dataset.originalPrice = item?.unitPrice ?? '';
+  document.querySelector('#sale-item-form-title').textContent = isEditing ? 'Edit Sale Item' : 'Add Sale Item';
+  document.querySelector('#sale-item-quantity').value = item ? String(item.quantity) : '1';
+  productSelect.value = item?.productCode || '';
+  updateSaleItemPricePreview();
+  if (!isEditing && saleDetailProducts.every((product) => product.effectiveUnitPrice === null)) {
+    showMessage(
+      saleItemFormMessage,
+      'error',
+      'No product has a price on or before this sale date, so an item cannot be added.'
+    );
+  }
+  setButtonBusy(saveSaleItemButton, false, isEditing ? 'Save Changes' : 'Add Item');
+  saleItemForm.hidden = false;
+  saleItemForm.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+function updateSaleItemPricePreview() {
+  const productCode = document.querySelector('#sale-item-product').value;
+  const originalCode = saleItemForm.dataset.productCode;
+  const originalPrice = Number(saleItemForm.dataset.originalPrice);
+  const product = saleDetailProducts.find((record) => record.productCode === productCode);
+  const price = productCode === originalCode && Number.isFinite(originalPrice) && originalPrice > 0
+    ? originalPrice
+    : product?.effectiveUnitPrice ?? null;
+  document.querySelector('#sale-item-unit-price').value =
+    price === null ? 'No price available' : formatUnitPrice(price);
+}
+
+function closeSaleItemEditor() {
+  if (!saleItemForm) {
+    return;
+  }
+  saleItemForm.hidden = true;
+  saleItemForm.reset();
+  saleItemForm.dataset.productCode = '';
+  saleItemForm.dataset.originalPrice = '';
+  clearMessage(saleItemFormMessage);
+  setButtonBusy(saveSaleItemButton, false, 'Add Item');
 }
 
 function renderDepartments(total) {
@@ -1847,13 +2848,24 @@ function renderEmployees(total) {
     const actionGroup = document.createElement('div');
     actionGroup.className = 'row-actions';
     if (!showingArchived) {
-      const historyButton = document.createElement('button');
-      historyButton.type = 'button';
-      historyButton.className = 'row-action';
-      historyButton.dataset.employeeAction = 'history';
-      historyButton.dataset.employeeNo = employee.employeeNo;
-      historyButton.textContent = 'History';
-      actionGroup.append(historyButton);
+      if (canManageHR('view')) {
+        const profileButton = document.createElement('button');
+        profileButton.type = 'button';
+        profileButton.className = 'row-action';
+        profileButton.dataset.employeeAction = 'profile';
+        profileButton.dataset.employeeNo = employee.employeeNo;
+        profileButton.textContent = 'Profile';
+        actionGroup.append(profileButton);
+      }
+      if (canViewJobHistory()) {
+        const historyButton = document.createElement('button');
+        historyButton.type = 'button';
+        historyButton.className = 'row-action';
+        historyButton.dataset.employeeAction = 'history';
+        historyButton.dataset.employeeNo = employee.employeeNo;
+        historyButton.textContent = 'History';
+        actionGroup.append(historyButton);
+      }
     }
     if (showingArchived && canManageHR('delete')) {
       const restoreButton = document.createElement('button');
@@ -1976,6 +2988,167 @@ function renderCustomers(total) {
   document.querySelector('#customer-page-label').textContent = `Page ${customerPage} of ${pageCount}`;
 }
 
+function renderReportCards(user) {
+  const container = document.querySelector('#report-cards');
+  container.replaceChildren();
+  const availableReports = reportDefinitions.filter((report) =>
+    hasModuleRight(user, 'reports', report.permission) &&
+    (report.id !== 'employee_job_history' || hasModuleRight(user, 'hr', 'view_job_history'))
+  );
+
+  if (!availableReports.length) {
+    const empty = document.createElement('p');
+    empty.className = 'empty-users';
+    empty.textContent = 'No reports are assigned to your account. Ask an administrator to grant report access.';
+    container.append(empty);
+    return;
+  }
+
+  availableReports.forEach((report) => {
+    const card = document.createElement('article');
+    card.className = 'report-card';
+    const title = document.createElement('h2');
+    title.textContent = report.title;
+    const description = document.createElement('p');
+    description.textContent = report.description;
+    if (report.requiresFilters) {
+      const form = document.createElement('form');
+      form.className = 'report-filter-form';
+      form.dataset.reportId = report.id;
+      [
+        { name: 'startDate', label: 'From', type: 'date' },
+        { name: 'endDate', label: 'To', type: 'date' },
+        { name: 'topN', label: 'Top N (1–100)', type: 'number', min: '1', max: '100', step: '1', value: '10' }
+      ].forEach((field) => {
+        const wrapper = document.createElement('label');
+        wrapper.className = 'report-filter-field';
+        wrapper.textContent = field.label;
+        const input = document.createElement('input');
+        input.type = field.type;
+        input.name = field.name;
+        input.required = true;
+        if (field.min) input.min = field.min;
+        if (field.max) input.max = field.max;
+        if (field.step) input.step = field.step;
+        if (field.value) input.value = field.value;
+        wrapper.append(input);
+        form.append(wrapper);
+      });
+      const button = document.createElement('button');
+      button.type = 'submit';
+      button.className = 'secondary-button';
+      button.textContent = 'Generate report';
+      form.append(button);
+      card.append(title, description, form);
+    } else {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'secondary-button';
+      button.dataset.reportId = report.id;
+      button.textContent = 'Generate report';
+      card.append(title, description, button);
+    }
+    container.append(card);
+  });
+}
+
+async function loadReport(reportId, filters = null) {
+  const report = reportDefinitions.find((item) => item.id === reportId);
+  if (!report || !hasModuleRight(currentUser, 'reports', report.permission) ||
+      (reportId === 'employee_job_history' && !hasModuleRight(currentUser, 'hr', 'view_job_history'))) {
+    showMessage(reportsMessage, 'error', 'You do not have permission to view this report.');
+    return;
+  }
+
+  const requestId = ++reportRequestId;
+  reportOutput.hidden = true;
+  clearMessage(reportsMessage);
+  reportsMessage.textContent = `Loading ${report.title}...`;
+  reportsMessage.hidden = false;
+  document.querySelectorAll('#report-cards button').forEach((button) => {
+    button.disabled = true;
+  });
+
+  try {
+    const query = filters ? `?${new URLSearchParams(filters)}` : '';
+    const result = await apiRequest(`/api/reports/${encodeURIComponent(reportId)}${query}`, {
+      accessToken: readSession()?.accessToken
+    });
+    if (requestId !== reportRequestId) return;
+    if (!Array.isArray(result.rows) || typeof result.generatedAt !== 'string') {
+      throw new Error('The server returned an invalid report.');
+    }
+
+    renderReport(report, result.rows, result.generatedAt, result.filters);
+    clearMessage(reportsMessage);
+  } catch (error) {
+    if (requestId === reportRequestId) {
+      showMessage(reportsMessage, 'error', error.message);
+    }
+  } finally {
+    if (requestId === reportRequestId) {
+      document.querySelectorAll('#report-cards button').forEach((button) => {
+        button.disabled = false;
+      });
+    }
+  }
+}
+
+function renderReport(report, rows, generatedAt, filters = null) {
+  const head = document.querySelector('#report-table-head');
+  const body = document.querySelector('#report-table-body');
+  const headerRow = document.createElement('tr');
+  report.columns.forEach(([label]) => {
+    const cell = document.createElement('th');
+    cell.scope = 'col';
+    cell.textContent = label;
+    headerRow.append(cell);
+  });
+  head.replaceChildren(headerRow);
+  body.replaceChildren();
+
+  rows.forEach((reportRow) => {
+    const row = document.createElement('tr');
+    report.columns.forEach(([, key]) => {
+      const cell = document.createElement('td');
+      const value = reportRow[key];
+      if ([
+        'currentPrice',
+        'salary',
+        'salesTotal',
+        'saleTotal',
+        'totalPaid',
+        'balance',
+        'overpaid'
+      ].includes(key)) {
+        cell.textContent = value === null || value === undefined ? '—' : formatCurrency(value);
+      } else {
+        cell.textContent = value === null || value === undefined || value === '' ? '—' : String(value);
+      }
+      row.append(cell);
+    });
+    body.append(row);
+  });
+
+  document.querySelector('#report-output-title').textContent = report.title;
+  const generatedDate = new Date(generatedAt);
+  document.querySelector('#report-generated-at').textContent =
+    `Generated ${Number.isNaN(generatedDate.getTime()) ? generatedAt : generatedDate.toLocaleString()} · ${rows.length} records` +
+    (filters ? ` · ${filters.startDate} to ${filters.endDate} · Top ${filters.topN}` : '');
+  document.querySelector('#empty-report').hidden = rows.length > 0;
+  reportOutput.hidden = false;
+}
+
+function clearReportOutput() {
+  reportOutput.hidden = true;
+  document.querySelector('#report-table-head').replaceChildren();
+  document.querySelector('#report-table-body').replaceChildren();
+  document.querySelector('#report-output-title').textContent = '';
+  document.querySelector('#report-generated-at').textContent = '';
+  document.querySelector('#empty-report').hidden = true;
+  clearMessage(reportsMessage);
+}
+
 function canManageCustomer(action) {
   return currentUser?.role === 'Admin' ||
     currentUser?.role === 'Superadmin' ||
@@ -1988,10 +3161,116 @@ function canManageProduct(action) {
     hasModuleRight(currentUser, 'product', action);
 }
 
+function canManageSales(action) {
+  return currentUser?.role === 'Admin' ||
+    currentUser?.role === 'Superadmin' ||
+    hasModuleRight(currentUser, 'sales', action);
+}
+
 function canManageHR(action) {
   return currentUser?.role === 'Admin' ||
     currentUser?.role === 'Superadmin' ||
     hasModuleRight(currentUser, 'hr', action);
+}
+
+function canViewJobHistory() {
+  return currentUser?.role === 'Admin' ||
+    currentUser?.role === 'Superadmin' ||
+    hasModuleRight(currentUser, 'hr', 'view_job_history');
+}
+
+function openEmployeeProfile(employee) {
+  employeeProfileRequestId += 1;
+  document.querySelector('#employee-profile-employee-label').textContent =
+    `${employee.employeeNo} - ${employee.fullName || 'Employee'}`;
+  document.querySelector('#employee-profile-number').textContent = employee.employeeNo;
+  document.querySelector('#employee-profile-name').textContent = employee.fullName || '—';
+  document.querySelector('#employee-profile-hire-date').textContent = employee.hireDate || '—';
+  document.querySelector('#employee-profile-separation-date').textContent = employee.separationDate || '—';
+  const status = document.querySelector('#employee-profile-status');
+  status.className = `user-status ${employee.status === 'Active' ? 'active' : 'inactive'}`;
+  status.textContent = employee.status;
+  const canViewHistory = canViewJobHistory();
+  document.querySelector('#employee-profile-timeline-section').hidden = !canViewHistory;
+  document.querySelector('#employee-profile-history-restricted').hidden = canViewHistory;
+  document.querySelector('#employee-profile-timeline-count').textContent =
+    canViewHistory ? 'Loading...' : '';
+  document.querySelector('#employee-profile-job-timeline').replaceChildren();
+  document.querySelector('#empty-employee-profile-timeline').hidden = true;
+  clearMessage(employeeProfileMessage);
+  employeeProfileDialog.showModal();
+  if (canViewHistory) {
+    void loadEmployeeProfileTimeline(employee, employeeProfileRequestId);
+  }
+}
+
+async function loadEmployeeProfileTimeline(employee, requestId) {
+  try {
+    const result = await apiRequest(
+      `/api/employees/${encodeURIComponent(employee.employeeNo)}/job-history`,
+      { accessToken: readSession()?.accessToken }
+    );
+    if (requestId !== employeeProfileRequestId) {
+      return;
+    }
+    if (!Array.isArray(result.records) || !Array.isArray(result.jobs) ||
+        !Array.isArray(result.departments)) {
+      throw new Error('Could not load employee job timeline. Please try again.');
+    }
+    renderEmployeeProfileTimeline(result.records, result.jobs, result.departments);
+    document.querySelector('#employee-profile-timeline-count').textContent =
+      `${result.records.length} ${result.records.length === 1 ? 'record' : 'records'}`;
+  } catch (error) {
+    if (requestId !== employeeProfileRequestId) {
+      return;
+    }
+    document.querySelector('#employee-profile-job-timeline').replaceChildren();
+    document.querySelector('#employee-profile-timeline-count').textContent = '0 records';
+    showMessage(employeeProfileMessage, 'error', error.message);
+  }
+}
+
+function renderEmployeeProfileTimeline(records, jobs, departments) {
+  const timeline = document.querySelector('#employee-profile-job-timeline');
+  timeline.replaceChildren();
+
+  const chronologicalRecords = [...records].sort((first, second) =>
+    first.effectiveDate.localeCompare(second.effectiveDate) ||
+    first.jobCode.localeCompare(second.jobCode)
+  );
+  chronologicalRecords.forEach((record) => {
+    const item = document.createElement('li');
+    item.className = 'employee-job-timeline-item';
+
+    const effectiveDate = document.createElement('time');
+    effectiveDate.dateTime = record.effectiveDate;
+    effectiveDate.textContent = record.effectiveDate;
+    item.append(effectiveDate);
+
+    const job = jobs.find((entry) => entry.code === record.jobCode);
+    const position = document.createElement('h3');
+    position.textContent = job?.description
+      ? `${job.description} (${record.jobCode})`
+      : record.jobCode;
+    item.append(position);
+
+    const department = departments.find((entry) => entry.code === record.departmentCode);
+    const departmentLabel = record.departmentCode
+      ? department?.name
+        ? `${department.name} (${record.departmentCode})`
+        : record.departmentCode
+      : 'No department';
+    const departmentText = document.createElement('p');
+    departmentText.textContent = `Department: ${departmentLabel}`;
+    item.append(departmentText);
+
+    const salaryText = document.createElement('p');
+    salaryText.textContent = `Salary: ${record.salary === null ? '—' : `PHP ${Number(record.salary).toFixed(2)}`}`;
+    item.append(salaryText);
+    timeline.append(item);
+  });
+
+  document.querySelector('#empty-employee-profile-timeline').hidden = records.length !== 0;
 }
 
 function openEmployeeJobHistory(employee) {
@@ -2362,6 +3641,100 @@ function closeCustomerEditor() {
   clearMessage(customerFormMessage);
 }
 
+async function openSaleEditor() {
+  if (saleDialog.open) {
+    return;
+  }
+
+  const requestId = ++saleOptionsRequestId;
+  saleForm.reset();
+  clearMessage(saleFormMessage);
+  const date = new Date();
+  document.querySelector('#sale-form-date').value =
+    `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  const customerSelect = document.querySelector('#sale-form-customer');
+  const salespersonSelect = document.querySelector('#sale-form-salesperson');
+  customerSelect.replaceChildren(new Option('Select a customer', ''));
+  salespersonSelect.replaceChildren(new Option('Select a salesperson', ''));
+  saleDialog.showModal();
+  setButtonBusy(saveSaleButton, true, 'Loading options...');
+
+  try {
+    const result = await apiRequest('/api/sales/options', {
+      accessToken: readSession()?.accessToken
+    });
+    if (requestId !== saleOptionsRequestId || !saleDialog.open) {
+      return;
+    }
+
+    result.customers.forEach((customer) => {
+      const option = new Option(`${customer.name} (${customer.customerNo})`, customer.customerNo);
+      customerSelect.append(option);
+    });
+    result.salespeople.forEach((salesperson) => {
+      const option = new Option(
+        `${salesperson.name} (${salesperson.employeeNo})`,
+        salesperson.employeeNo
+      );
+      salespersonSelect.append(option);
+    });
+    if (!result.customers.length || !result.salespeople.length) {
+      showMessage(
+        saleFormMessage,
+        'error',
+        'An active customer and salesperson are required before you can create a sale.'
+      );
+    }
+  } catch (error) {
+    if (requestId === saleOptionsRequestId && saleDialog.open) {
+      showMessage(saleFormMessage, 'error', error.message);
+    }
+  } finally {
+    if (requestId === saleOptionsRequestId) {
+      setButtonBusy(saveSaleButton, false, 'Create Sale');
+    }
+  }
+}
+
+function closeSaleEditor() {
+  if (saleDialog.open) {
+    saleDialog.close();
+  }
+  saleForm.reset();
+  clearMessage(saleFormMessage);
+  setButtonBusy(saveSaleButton, false, 'Create Sale');
+}
+
+saleForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  clearMessage(saleFormMessage);
+  const formData = new FormData(saleForm);
+  const body = {
+    saleDate: formData.get('saleDate'),
+    customerNo: formData.get('customerNo'),
+    salespersonNo: formData.get('salespersonNo')
+  };
+  setButtonBusy(saveSaleButton, true, 'Creating sale...');
+
+  try {
+    const result = await apiRequest('/api/sales', {
+      method: 'POST',
+      accessToken: readSession()?.accessToken,
+      body
+    });
+    closeSaleEditor();
+    salesPage = 1;
+    await loadSales();
+    if (!salesMessage.classList.contains('error')) {
+      showMessage(salesMessage, 'success', `Sale ${result.sale.transactionNo} created.`);
+    }
+  } catch (error) {
+    showMessage(saleFormMessage, 'error', error.message);
+  } finally {
+    setButtonBusy(saveSaleButton, false, 'Create Sale');
+  }
+});
+
 function openDepartmentEditor(department = null) {
   departmentForm.reset();
   clearMessage(departmentFormMessage);
@@ -2557,7 +3930,7 @@ function canAssignRights(user) {
 function createEmptyPermissions() {
   return Object.fromEntries(moduleDefinitions.map(({ id }) => [
     id,
-    Object.fromEntries(permissionActions.map((action) => [action, false]))
+    Object.fromEntries(permissionActionsFor(id).map((action) => [action, false]))
   ]));
 }
 
@@ -2566,7 +3939,7 @@ function createModulePermissions(enabled = {}) {
   Object.entries(enabled).forEach(([moduleId, actions]) => {
     if (permissions[moduleId]) {
       actions.forEach((action) => {
-        if (permissionActions.includes(action)) {
+        if (permissionActionsFor(moduleId).includes(action)) {
           permissions[moduleId][action] = true;
         }
       });
@@ -2584,7 +3957,7 @@ function normalizePermissions(value) {
     return normalized;
   }
   moduleDefinitions.forEach(({ id }) => {
-    permissionActions.forEach((action) => {
+    permissionActionsFor(id).forEach((action) => {
       normalized[id][action] = value[id]?.[action] === true;
     });
   });
@@ -2592,10 +3965,24 @@ function normalizePermissions(value) {
 }
 
 function hasModuleRight(user, moduleId, action) {
-  if (user?.role === 'Superadmin') {
+  if (['Admin', 'Superadmin'].includes(user?.role)) {
     return true;
   }
-  return normalizePermissions(user?.permissions)[moduleId]?.[action] === true;
+  const permissions = normalizePermissions(user?.permissions);
+  if (permissions[moduleId]?.[action] === true) {
+    return true;
+  }
+  return moduleId === 'reports' && action === 'view' &&
+    reportPermissionActions.some((reportAction) =>
+      permissions.reports[reportAction] === true &&
+      (reportAction !== 'view_employee_job_history' || permissions.hr.view_job_history === true)
+    );
+}
+
+function permissionActionsFor(moduleId) {
+  if (moduleId === 'hr') return hrPermissionActions;
+  if (moduleId === 'reports') return [...permissionActions, ...reportPermissionActions];
+  return permissionActions;
 }
 
 function buildRightsMatrix() {
@@ -2614,13 +4001,30 @@ function buildRightsMatrix() {
     label.append(moduleToggle, document.createTextNode(title));
     moduleCell.append(label);
     row.append(moduleCell);
-    permissionActions.forEach((action) => {
+    permissionActionColumns.forEach((action) => {
       const cell = document.createElement('td');
+      if (!permissionActionsFor(id).includes(action)) {
+        cell.textContent = '—';
+        row.append(cell);
+        return;
+      }
       const checkbox = document.createElement('input');
       checkbox.type = 'checkbox';
       checkbox.dataset.module = id;
       checkbox.dataset.moduleAction = action;
-      checkbox.setAttribute('aria-label', `${title}: ${action}`);
+      const actionLabel = {
+        view_job_history: 'View Job History',
+        view_product_master_list: 'Product Master List',
+        view_active_employees: 'Active Employees',
+        view_all_employees: 'All Employees',
+        view_employee_job_history: 'Employee Job History',
+        view_top_customers: 'Top Customers',
+        view_top_products: 'Top Products',
+        view_top_sales: 'Top Sales',
+        view_balance_per_transaction: 'Balance per Transaction',
+        view_balance_per_customer: 'Balance per Customer'
+      }[action] || action;
+      checkbox.setAttribute('aria-label', `${title}: ${actionLabel}`);
       cell.append(checkbox);
       row.append(cell);
     });
@@ -2638,7 +4042,7 @@ function setAllRights(checked) {
 function readRightsMatrix() {
   const permissions = createEmptyPermissions();
   moduleDefinitions.forEach(({ id }) => {
-    permissionActions.forEach((action) => {
+    permissionActionsFor(id).forEach((action) => {
       permissions[id][action] = document.querySelector(
         `#rights-table-body [data-module="${id}"][data-module-action="${action}"]`
       ).checked;
@@ -2647,20 +4051,44 @@ function readRightsMatrix() {
   return permissions;
 }
 
+function hasAccessibleReportRight(permissions) {
+  return reportPermissionActions.some((action) =>
+    permissions.reports[action] === true &&
+    (action !== 'view_employee_job_history' || permissions.hr.view_job_history === true)
+  );
+}
+
+function syncReportsModuleView() {
+  const permissions = readRightsMatrix();
+  document.querySelector('[data-module="reports"][data-module-action="view"]').checked =
+    hasAccessibleReportRight(permissions);
+}
+
+function updateModuleToggle(moduleId) {
+  const moduleToggle = document.querySelector(`[data-module-toggle="${moduleId}"]`);
+  const moduleActions = [...document.querySelectorAll(`[data-module="${moduleId}"]`)];
+  moduleToggle.checked = moduleActions.some((action) => action.checked);
+  moduleToggle.indeterminate = moduleActions.some((action) => action.checked) &&
+    moduleActions.some((action) => !action.checked);
+}
+
 function openRightsDialog(user) {
   clearMessage(rightsMessage);
   rightsForm.dataset.userId = user.id;
   document.querySelector('#rights-user-label').textContent =
     `${user.fullName || user.email} · ${user.role}`;
   const permissions = normalizePermissions(user.permissions);
+  if (hasAccessibleReportRight(permissions)) {
+    permissions.reports.view = true;
+  }
   moduleDefinitions.forEach(({ id }) => {
-    permissionActions.forEach((action) => {
+    permissionActionsFor(id).forEach((action) => {
       document.querySelector(
         `#rights-table-body [data-module="${id}"][data-module-action="${action}"]`
       ).checked = permissions[id][action];
     });
     const moduleToggle = document.querySelector(`[data-module-toggle="${id}"]`);
-    const actions = permissionActions.map((action) => permissions[id][action]);
+    const actions = permissionActionsFor(id).map((action) => permissions[id][action]);
     moduleToggle.checked = actions.every(Boolean);
     moduleToggle.indeterminate = actions.some(Boolean) && actions.some((enabled) => !enabled);
   });
@@ -2676,6 +4104,11 @@ function appendTextCell(row, value) {
 function formatUnitPrice(value) {
   const price = Number(value);
   return Number.isFinite(price) && price > 0 ? `PHP ${price.toFixed(2)}` : 'Not set';
+}
+
+function formatCurrency(value) {
+  const amount = Number(value);
+  return Number.isFinite(amount) ? `PHP ${amount.toFixed(2)}` : '—';
 }
 
 function createUserAction(label, action, user, disabled = false) {
@@ -2702,6 +4135,7 @@ function openUserEditor(user = null) {
   document.querySelector('#user-full-name').value = user?.fullName || '';
   document.querySelector('#user-email').value = user?.email || '';
   document.querySelector('#user-role').value = user?.role === 'Admin' ? 'Admin' : 'User';
+  userForm.dataset.originalRole = user?.role || 'User';
   const canChangeRole = currentUser?.role === 'Superadmin' && user?.id !== currentUser?.id;
   document.querySelector('#user-role-field').hidden = !canChangeRole;
   document.querySelector('#user-password-field').hidden = isEditing;
