@@ -2,6 +2,7 @@
 .env.*
 !.env.example
 node_modules/
+/public/
 /database/backups/
 node_modules/
 node_modules/
