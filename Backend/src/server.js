@@ -1794,7 +1794,12 @@ app.get('/api/customers', async (req, res) => {
                 email: customer.email,
                 phone: customer.phone,
                 status: customer.status,
-                createdAt: customer.created_at
+                createdAt: customer.created_at,
+                stamp: {
+                    action: customer.stamp_action || 'CREATED',
+                    actor: customer.stamp_actor || 'system',
+                    at: customer.stamp_at || customer.created_at
+                }
             })),
             total: Number(rows[0]?.total_count || 0),
             page,
@@ -2456,6 +2461,9 @@ function requireCustomerPermission(action) {
                     message: `You do not have permission to ${action} customers.`
                 });
             }
+            const fullName = data.user.user_metadata?.full_name;
+            req.customerActor = (typeof fullName === 'string' ? fullName.trim() : '') ||
+                data.user.email || data.user.id;
             return next();
         } catch (error) {
             console.error('CUSTOMER AUTHORIZATION ERROR:', error.message);
@@ -2503,7 +2511,12 @@ function customerResponse(customer) {
         email: customer.email,
         phone: customer.phone,
         status: customer.status,
-        createdAt: customer.created_at
+        createdAt: customer.created_at,
+        stamp: {
+            action: customer.stamp_action || 'CREATED',
+            actor: customer.stamp_actor || 'system',
+            at: customer.stamp_at || customer.created_at
+        }
     };
 }
 
@@ -2518,10 +2531,16 @@ app.post('/api/customers', requireCustomerPermission('create'), async (req, res)
 
     try {
         const adminClient = createSupabaseAdminClient();
+        const stampAt = new Date().toISOString();
         const { data, error } = await adminClient
             .from('customers')
-            .insert(customer)
-            .select('id, full_name, email, phone, status, created_at')
+            .insert({
+                ...customer,
+                stamp_action: 'CREATED',
+                stamp_actor: req.customerActor,
+                stamp_at: stampAt
+            })
+            .select('id, full_name, email, phone, status, created_at, stamp_action, stamp_actor, stamp_at')
             .single();
         if (error) {
             console.error('CUSTOMER CREATE ERROR:', error.message);
@@ -2550,12 +2569,18 @@ app.patch('/api/customers/:id', requireCustomerPermission('edit'), async (req, r
 
     try {
         const adminClient = createSupabaseAdminClient();
+        const stampAt = new Date().toISOString();
         const { data, error } = await adminClient
             .from('customers')
-            .update(customer)
+            .update({
+                ...customer,
+                stamp_action: 'EDITED',
+                stamp_actor: req.customerActor,
+                stamp_at: stampAt
+            })
             .eq('id', customerId)
             .is('deleted_at', null)
-            .select('id, full_name, email, phone, status, created_at')
+            .select('id, full_name, email, phone, status, created_at, stamp_action, stamp_actor, stamp_at')
             .maybeSingle();
         if (error) {
             console.error('CUSTOMER UPDATE ERROR:', error.message);
@@ -2579,9 +2604,15 @@ app.delete('/api/customers/:id', requireCustomerPermission('delete'), async (req
 
     try {
         const adminClient = createSupabaseAdminClient();
+        const stampAt = new Date().toISOString();
         const { data, error } = await adminClient
             .from('customers')
-            .update({ deleted_at: new Date().toISOString() })
+            .update({
+                deleted_at: stampAt,
+                stamp_action: 'DELETED',
+                stamp_actor: req.customerActor,
+                stamp_at: stampAt
+            })
             .eq('id', customerId)
             .is('deleted_at', null)
             .select('id')
@@ -2608,9 +2639,15 @@ app.post('/api/customers/:id/restore', requireCustomerPermission('delete'), asyn
 
     try {
         const adminClient = createSupabaseAdminClient();
+        const stampAt = new Date().toISOString();
         const { data, error } = await adminClient
             .from('customers')
-            .update({ deleted_at: null })
+            .update({
+                deleted_at: null,
+                stamp_action: 'RESTORED',
+                stamp_actor: req.customerActor,
+                stamp_at: stampAt
+            })
             .eq('id', customerId)
             .not('deleted_at', 'is', null)
             .select('id')
@@ -4950,3 +4987,4 @@ if (require.main === module) {
 }
 
 module.exports = app;
+module.exports.app = app;

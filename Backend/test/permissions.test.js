@@ -1325,7 +1325,9 @@ test('exports the Express app and serves the local frontend', async () => {
     assert.equal(typeof app, 'function');
     const response = await fetch(`${baseUrl}/index.html`);
     assert.equal(response.status, 200);
-    assert.match(await response.text(), /<title>Account access \| HOPE Community<\/title>/);
+    const frontend = await response.text();
+    assert.match(frontend, /<title>Account access \| HOPE Community<\/title>/);
+    assert.match(frontend, /<th scope="col">Stamp<\/th>/);
 });
 
 async function request(pathname, token, options = {}) {
@@ -1874,6 +1876,11 @@ test('customer list requires view permission and supports search, status filters
     assert.equal(searchResult.status, 200);
     assert.equal(searchResult.body.total, 1);
     assert.equal(searchResult.body.customers[0].fullName, 'Grace Hopper');
+    assert.deepEqual(searchResult.body.customers[0].stamp, {
+        action: 'CREATED',
+        actor: 'system',
+        at: customerRecords[1].created_at
+    });
 
     const pageResult = await request('/api/customers?page=2', 'user');
     assert.equal(pageResult.status, 200);
@@ -3068,6 +3075,9 @@ test('customer create and edit enforce permissions, validate input, and persist 
     assert.equal(created.status, 201);
     assert.equal(created.body.customer.fullName, 'Katherine Johnson');
     assert.equal(created.body.customer.email, body.email);
+    assert.equal(created.body.customer.stamp.action, 'CREATED');
+    assert.equal(created.body.customer.stamp.actor, users.get('user').user_metadata.full_name);
+    assert.ok(Number.isFinite(Date.parse(created.body.customer.stamp.at)));
 
     const updatedBody = { ...body, fullName: 'Katherine G. Johnson', status: 'inactive' };
     assert.equal((await request(`/api/customers/${created.body.customer.id}`, 'user', {
@@ -3083,6 +3093,9 @@ test('customer create and edit enforce permissions, validate input, and persist 
     assert.equal(updated.status, 200);
     assert.equal(updated.body.customer.fullName, 'Katherine G. Johnson');
     assert.equal(updated.body.customer.status, 'inactive');
+    assert.equal(updated.body.customer.stamp.action, 'EDITED');
+    assert.equal(updated.body.customer.stamp.actor, users.get('user').user_metadata.full_name);
+    assert.ok(Number.isFinite(Date.parse(updated.body.customer.stamp.at)));
 
     assert.equal((await request('/api/customers/invalid-id', 'user', {
         method: 'PATCH',
@@ -3116,6 +3129,9 @@ test('customer archive and restore enforce permissions without deleting the reco
         const archived = await request(`/api/customers/${customer.id}`, 'user', { method: 'DELETE' });
         assert.equal(archived.status, 200);
         assert.ok(customer.deleted_at);
+        assert.equal(customer.stamp_action, 'DELETED');
+        assert.equal(customer.stamp_actor, users.get('user').user_metadata.full_name);
+        assert.ok(Number.isFinite(Date.parse(customer.stamp_at)));
         assert.ok(customerRecords.includes(customer));
 
         const activeList = await request('/api/customers', 'user');
@@ -3125,11 +3141,15 @@ test('customer archive and restore enforce permissions without deleting the reco
         const archivedList = await request('/api/customers?deleted=true', 'user');
         assert.equal(archivedList.status, 200);
         assert.equal(archivedList.body.customers[0].id, customer.id);
+        assert.equal(archivedList.body.customers[0].stamp.action, 'DELETED');
         assert.equal((await request(`/api/customers/${customer.id}`, 'user', { method: 'DELETE' })).status, 404);
 
         const restored = await request(`/api/customers/${customer.id}/restore`, 'user', { method: 'POST' });
         assert.equal(restored.status, 200);
         assert.equal(customer.deleted_at, null);
+        assert.equal(customer.stamp_action, 'RESTORED');
+        assert.equal(customer.stamp_actor, users.get('user').user_metadata.full_name);
+        assert.ok(Number.isFinite(Date.parse(customer.stamp_at)));
         assert.equal((await request(`/api/customers/${customer.id}/restore`, 'user', { method: 'POST' })).status, 404);
 
         const restoredList = await request('/api/customers', 'user');

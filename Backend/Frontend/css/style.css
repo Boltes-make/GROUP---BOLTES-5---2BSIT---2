@@ -754,6 +754,14 @@ input {
   color: #555762;
 }
 
+.activity-stamp {
+  display: inline-block;
+  max-width: 245px;
+  color: var(--caption);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
 .row-actions {
   display: flex;
   flex-wrap: wrap;
