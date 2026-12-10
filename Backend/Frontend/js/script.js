@@ -121,7 +121,8 @@ const reportDefinitions = [
       ['Unit', 'unit'],
       ['Current price', 'currentPrice'],
       ['Price effective date', 'currentPriceEffectiveDate'],
-      ['Status', 'status']
+      ['Status', 'status'],
+      ['Stamp', 'stamp']
     ]
   },
   {
@@ -133,7 +134,8 @@ const reportDefinitions = [
       ['Employee no.', 'employeeNo'],
       ['Employee name', 'fullName'],
       ['Hire date', 'hireDate'],
-      ['Status', 'status']
+      ['Status', 'status'],
+      ['Stamp', 'stamp']
     ]
   },
   {
@@ -146,7 +148,8 @@ const reportDefinitions = [
       ['Employee name', 'fullName'],
       ['Hire date', 'hireDate'],
       ['Separation date', 'separationDate'],
-      ['Status', 'status']
+      ['Status', 'status'],
+      ['Stamp', 'stamp']
     ]
   },
   {
@@ -160,7 +163,8 @@ const reportDefinitions = [
       ['Effective date', 'effectiveDate'],
       ['Job', 'jobDescription'],
       ['Department', 'departmentName'],
-      ['Salary', 'salary']
+      ['Salary', 'salary'],
+      ['Stamp', 'stamp']
     ]
   },
   {
@@ -174,7 +178,8 @@ const reportDefinitions = [
       ['Customer no.', 'customerNo'],
       ['Customer name', 'customerName'],
       ['Transactions', 'transactionCount'],
-      ['Sales revenue', 'salesTotal']
+      ['Sales revenue', 'salesTotal'],
+      ['Stamp', 'stamp']
     ]
   },
   {
@@ -188,7 +193,8 @@ const reportDefinitions = [
       ['Product code', 'productCode'],
       ['Product', 'description'],
       ['Quantity sold', 'quantitySold'],
-      ['Sales revenue', 'salesTotal']
+      ['Sales revenue', 'salesTotal'],
+      ['Stamp', 'stamp']
     ]
   },
   {
@@ -203,7 +209,8 @@ const reportDefinitions = [
       ['Sale date', 'saleDate'],
       ['Customer', 'customerName'],
       ['Salesperson', 'salespersonName'],
-      ['Sales total', 'salesTotal']
+      ['Sales total', 'salesTotal'],
+      ['Stamp', 'stamp']
     ]
   },
   {
@@ -218,7 +225,8 @@ const reportDefinitions = [
       ['Sale total', 'saleTotal'],
       ['Paid', 'totalPaid'],
       ['Balance', 'balance'],
-      ['Overpaid', 'overpaid']
+      ['Overpaid', 'overpaid'],
+      ['Stamp', 'stamp']
     ]
   },
   {
@@ -233,7 +241,8 @@ const reportDefinitions = [
       ['Sales total', 'salesTotal'],
       ['Paid', 'totalPaid'],
       ['Balance', 'balance'],
-      ['Overpaid', 'overpaid']
+      ['Overpaid', 'overpaid'],
+      ['Stamp', 'stamp']
     ]
   }
 ];
@@ -2233,6 +2242,7 @@ function renderProducts(total) {
     status.textContent = statusText;
     statusCell.append(status);
     row.append(statusCell);
+    appendStampCell(row, product.stamp);
 
     const actionsCell = document.createElement('td');
     const actionGroup = document.createElement('div');
@@ -2307,6 +2317,7 @@ function renderSales(total) {
     appendTextCell(row, `${sale.salespersonName} (${sale.salespersonNo})`);
     appendTextCell(row, showingDeleted ? 'Archived' : 'Active');
     appendTextCell(row, sale.deletedAt ? new Date(sale.deletedAt).toLocaleString() : '—');
+    appendStampCell(row, sale.stamp);
     const actionsCell = document.createElement('td');
     const actions = document.createElement('div');
     actions.className = 'row-actions';
@@ -2477,6 +2488,7 @@ function renderSalePayments() {
     appendTextCell(row, payment.receiptNo);
     appendTextCell(row, payment.paymentDate);
     appendTextCell(row, formatCurrency(payment.amount));
+    appendStampCell(row, payment.stamp);
     tableBody.append(row);
   });
   document.querySelector('#empty-sale-payments').hidden = !summary || summary.payments.length !== 0;
@@ -2588,6 +2600,7 @@ function renderSaleDetails() {
     appendTextCell(row, Number(item.quantity).toLocaleString(undefined, { maximumFractionDigits: 2 }));
     appendTextCell(row, formatUnitPrice(item.unitPrice));
     appendTextCell(row, item.lineTotal === null ? 'Not set' : formatUnitPrice(item.lineTotal));
+    appendStampCell(row, item.stamp);
 
     const actionsCell = document.createElement('td');
     const actions = document.createElement('div');
@@ -2709,6 +2722,7 @@ function renderDepartments(total) {
     const row = document.createElement('tr');
     appendTextCell(row, department.code);
     appendTextCell(row, department.name);
+    appendStampCell(row, department.stamp);
     const actionsCell = document.createElement('td');
     const actionGroup = document.createElement('div');
     actionGroup.className = 'row-actions';
@@ -2773,6 +2787,7 @@ function renderJobs(total) {
     const row = document.createElement('tr');
     appendTextCell(row, job.code);
     appendTextCell(row, job.description || '—');
+    appendStampCell(row, job.stamp);
     const actionsCell = document.createElement('td');
     const actionGroup = document.createElement('div');
     actionGroup.className = 'row-actions';
@@ -2843,6 +2858,7 @@ function renderEmployees(total) {
     status.textContent = employee.status;
     statusCell.append(status);
     row.append(statusCell);
+    appendStampCell(row, employee.stamp);
 
     const actionsCell = document.createElement('td');
     const actionGroup = document.createElement('div');
@@ -2937,33 +2953,7 @@ function renderCustomers(total) {
     statusCell.append(status);
     row.append(statusCell);
 
-    const stampCell = document.createElement('td');
-    const stamp = document.createElement('span');
-    stamp.className = 'activity-stamp';
-    const stampAt = customer.stamp?.at ? new Date(customer.stamp.at) : null;
-    const dateParts = stampAt && Number.isFinite(stampAt.getTime())
-      ? new Intl.DateTimeFormat('en-US', {
-          timeZone: 'Asia/Manila',
-          year: 'numeric',
-          month: '2-digit',
-          day: '2-digit',
-          hour: 'numeric',
-          minute: '2-digit',
-          hour12: true
-        }).formatToParts(stampAt).reduce((parts, part) => {
-          parts[part.type] = part.value;
-          return parts;
-        }, {})
-      : null;
-    const formattedStampDate = dateParts?.dayPeriod
-      ? `${dateParts.year}-${dateParts.month}-${dateParts.day} ${dateParts.hour}:${dateParts.minute} ${dateParts.dayPeriod}`
-      : '';
-    stamp.textContent = customer.stamp?.action && customer.stamp?.actor && formattedStampDate
-      ? `${customer.stamp.action} ${customer.stamp.actor} ${formattedStampDate}`
-      : '—';
-    stamp.title = stamp.textContent;
-    stampCell.append(stamp);
-    row.append(stampCell);
+    appendStampCell(row, customer.stamp);
 
     const actionsCell = document.createElement('td');
     const actionGroup = document.createElement('div');
@@ -3138,6 +3128,10 @@ function renderReport(report, rows, generatedAt, filters = null) {
   rows.forEach((reportRow) => {
     const row = document.createElement('tr');
     report.columns.forEach(([, key]) => {
+      if (key === 'stamp') {
+        appendStampCell(row, reportRow[key]);
+        return;
+      }
       const cell = document.createElement('td');
       const value = reportRow[key];
       if ([
@@ -3403,6 +3397,7 @@ function renderEmployeeJobHistory() {
       ? department ? `${department.name} (${record.departmentCode})` : record.departmentCode
       : '—');
     appendTextCell(row, record.salary === null ? '—' : `PHP ${Number(record.salary).toFixed(2)}`);
+    appendStampCell(row, record.stamp);
 
     const actionsCell = document.createElement('td');
     const actionGroup = document.createElement('div');
@@ -3528,6 +3523,7 @@ function renderPriceHistory() {
     const row = document.createElement('tr');
     appendTextCell(row, price.effectiveDate);
     appendTextCell(row, `PHP ${Number(price.unitPrice).toFixed(2)}`);
+    appendStampCell(row, price.stamp);
     const actionsCell = document.createElement('td');
     const actionGroup = document.createElement('div');
     actionGroup.className = 'row-actions';
@@ -3911,6 +3907,7 @@ function renderUsers() {
     status.textContent = user.status || 'pending';
     statusCell.append(status);
     row.append(statusCell);
+    appendStampCell(row, user.stamp);
 
     const actions = document.createElement('td');
     const actionGroup = document.createElement('div');
@@ -4126,6 +4123,47 @@ function openRightsDialog(user) {
 function appendTextCell(row, value) {
   const cell = document.createElement('td');
   cell.textContent = value;
+  row.append(cell);
+}
+
+function appendStampCell(row, value) {
+  const cell = document.createElement('td');
+  const stamp = document.createElement('span');
+  stamp.className = 'activity-stamp';
+
+  if (typeof value === 'string') {
+    stamp.textContent = value.trim() || '—';
+  } else if (value && typeof value === 'object' &&
+    typeof value.action === 'string' &&
+    typeof value.actor === 'string' &&
+    typeof value.at === 'string') {
+    const stampAt = new Date(value.at);
+    const dateParts = Number.isFinite(stampAt.getTime())
+      ? new Intl.DateTimeFormat('en-US', {
+          timeZone: 'Asia/Manila',
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit',
+          hour: 'numeric',
+          minute: '2-digit',
+          hour12: true
+        }).formatToParts(stampAt).reduce((parts, part) => {
+          parts[part.type] = part.value;
+          return parts;
+        }, {})
+      : null;
+    const formattedStampDate = dateParts?.dayPeriod
+      ? `${dateParts.year}-${dateParts.month}-${dateParts.day} ${dateParts.hour}:${dateParts.minute} ${dateParts.dayPeriod}`
+      : '';
+    stamp.textContent = formattedStampDate
+      ? `${value.action} ${value.actor} ${formattedStampDate}`
+      : '—';
+  } else {
+    stamp.textContent = '—';
+  }
+
+  stamp.title = stamp.textContent;
+  cell.append(stamp);
   row.append(cell);
 }
 

@@ -167,6 +167,36 @@ function isSuperAdmin(user) {
     return bootstrapSuperAdmin.includes((user.email || '').toLowerCase());
 }
 
+function activityActor(user) {
+    const fullName = typeof user?.user_metadata?.full_name === 'string'
+        ? user.user_metadata.full_name.trim()
+        : '';
+    const email = typeof user?.email === 'string' ? user.email.trim() : '';
+    const candidate = fullName || email || user?.id || 'system';
+    return String(candidate).replace(/\s+/g, ' ').trim().slice(0, 50) || 'system';
+}
+
+function activityStamp(action, user) {
+    return {
+        action,
+        actor: activityActor(user),
+        at: new Date().toISOString()
+    };
+}
+
+function publicActivityStamp(user) {
+    const stamp = user.app_metadata?.activity_stamp;
+    if (stamp && typeof stamp.action === 'string' &&
+        typeof stamp.actor === 'string' && typeof stamp.at === 'string') {
+        return stamp;
+    }
+    return {
+        action: 'CREATED',
+        actor: 'system',
+        at: typeof user.created_at === 'string' ? user.created_at : null
+    };
+}
+
 function publicUser(user) {
     const email = (user.email || '').toLowerCase();
     const role = isSuperAdmin(user)
@@ -188,7 +218,8 @@ function publicUser(user) {
             ])),
         status: user.app_metadata?.blocked === true
             ? 'blocked'
-            : isPending(user) ? 'pending' : 'active'
+            : isPending(user) ? 'pending' : 'active',
+        stamp: publicActivityStamp(user)
     };
 }
 
@@ -332,6 +363,9 @@ app.post('/api/register', async (req, res) => {
             email,
             password,
             email_confirm: false,
+            app_metadata: {
+                activity_stamp: activityStamp('CREATED', { email, user_metadata: { full_name: fullName } })
+            },
             user_metadata: {
                 full_name: fullName,
                 registration_request_status: 'pending'
@@ -589,7 +623,8 @@ function departmentResponse(department) {
     return {
         code: department.deptcode,
         name: department.deptname,
-        isDeleted: department.is_deleted === true
+        isDeleted: department.is_deleted === true,
+        stamp: department.stamp
     };
 }
 
@@ -615,7 +650,7 @@ function parseJobDescription(value) {
 }
 
 function jobResponse(job) {
-    return { code: job.jobcode, description: job.jobdesc || '' };
+    return { code: job.jobcode, description: job.jobdesc || '', stamp: job.stamp };
 }
 
 function employeeResponse(employee) {
@@ -628,7 +663,8 @@ function employeeResponse(employee) {
         fullName,
         hireDate: employee.hiredate,
         separationDate: employee.sepdate,
-        status: employee.sepdate === null ? 'Active' : 'Separated'
+        status: employee.sepdate === null ? 'Active' : 'Separated',
+        stamp: employee.stamp
     };
 }
 
@@ -794,7 +830,8 @@ function jobHistoryResponse(record) {
         jobCode: record.jobcode,
         effectiveDate: record.effdate,
         salary: record.salary === null ? null : Number(record.salary),
-        departmentCode: record.deptcode
+        departmentCode: record.deptcode,
+        stamp: record.stamp
     };
 }
 
@@ -848,7 +885,7 @@ app.get('/api/departments', requireHRPermission('view'), async (req, res) => {
         for (let offset = 0; ; offset += productFetchPageSize) {
             const { data, error } = await adminClient
                 .from('department')
-                .select('deptcode,deptname,is_deleted')
+                .select('deptcode,deptname,is_deleted,stamp')
                 .eq('is_deleted', false)
                 .order('deptcode', { ascending: true })
                 .range(offset, offset + productFetchPageSize - 1);
@@ -895,11 +932,11 @@ app.post('/api/departments', requireHRPermission('create'), async (req, res) => 
     }
 
     try {
-        const adminClient = createSupabaseAdminClient();
+        const adminClient = createSupabaseAdminClient(activityActor(req.hrUser));
         const { data, error } = await adminClient
             .from('department')
             .insert(department)
-            .select('deptcode,deptname')
+            .select('deptcode,deptname,stamp')
             .single();
         if (error) {
             if (error.code === '23505') {
@@ -927,12 +964,12 @@ app.patch('/api/departments/:code', requireHRPermission('edit'), async (req, res
     }
 
     try {
-        const adminClient = createSupabaseAdminClient();
+        const adminClient = createSupabaseAdminClient(activityActor(req.hrUser));
         const { data, error } = await adminClient
             .from('department')
             .update({ deptname: name })
             .eq('deptcode', code)
-            .select('deptcode,deptname')
+            .select('deptcode,deptname,stamp')
             .maybeSingle();
         if (error) {
             console.error('DEPARTMENT UPDATE ERROR:', error.message);
@@ -955,7 +992,7 @@ app.delete('/api/departments/:code', requireHRPermission('delete'), async (req, 
     }
 
     try {
-        const adminClient = createSupabaseAdminClient();
+        const adminClient = createSupabaseAdminClient(activityActor(req.hrUser));
         const { data, error } = await adminClient
             .from('department')
             .update({ is_deleted: true })
@@ -990,7 +1027,7 @@ app.post('/api/departments/:code/restore', requireHRPermission('delete'), async 
     }
 
     try {
-        const adminClient = createSupabaseAdminClient();
+        const adminClient = createSupabaseAdminClient(activityActor(req.hrUser));
         const { data, error } = await adminClient
             .from('department')
             .update({ is_deleted: false })
@@ -1042,7 +1079,7 @@ app.get('/api/jobs', requireHRPermission('view', 'jobs'), async (req, res) => {
         for (let offset = 0; ; offset += productFetchPageSize) {
             const { data, error } = await adminClient
                 .from('job')
-                .select('jobcode,jobdesc,is_deleted')
+                .select('jobcode,jobdesc,is_deleted,stamp')
                 .eq('is_deleted', deletedOnly)
                 .order('jobcode', { ascending: true })
                 .range(offset, offset + productFetchPageSize - 1);
@@ -1089,11 +1126,11 @@ app.post('/api/jobs', requireHRPermission('create', 'jobs'), async (req, res) =>
     }
 
     try {
-        const adminClient = createSupabaseAdminClient();
+        const adminClient = createSupabaseAdminClient(activityActor(req.hrUser));
         const { data, error } = await adminClient
             .from('job')
             .insert(job)
-            .select('jobcode,jobdesc')
+            .select('jobcode,jobdesc,stamp')
             .single();
         if (error) {
             if (error.code === '23505') {
@@ -1121,13 +1158,13 @@ app.patch('/api/jobs/:code', requireHRPermission('edit', 'jobs'), async (req, re
     }
 
     try {
-        const adminClient = createSupabaseAdminClient();
+        const adminClient = createSupabaseAdminClient(activityActor(req.hrUser));
         const { data, error } = await adminClient
             .from('job')
             .update({ jobdesc: description })
             .eq('jobcode', code)
             .eq('is_deleted', false)
-            .select('jobcode,jobdesc')
+            .select('jobcode,jobdesc,stamp')
             .maybeSingle();
         if (error) {
             console.error('JOB UPDATE ERROR:', error.message);
@@ -1150,7 +1187,7 @@ app.delete('/api/jobs/:code', requireHRPermission('delete', 'jobs'), async (req,
     }
 
     try {
-        const adminClient = createSupabaseAdminClient();
+        const adminClient = createSupabaseAdminClient(activityActor(req.hrUser));
         const { data, error } = await adminClient
             .from('job')
             .update({ is_deleted: true })
@@ -1185,7 +1222,7 @@ app.post('/api/jobs/:code/restore', requireHRPermission('delete', 'jobs'), async
     }
 
     try {
-        const adminClient = createSupabaseAdminClient();
+        const adminClient = createSupabaseAdminClient(activityActor(req.hrUser));
         const { data, error } = await adminClient
             .from('job')
             .update({ is_deleted: false })
@@ -1241,7 +1278,7 @@ app.get('/api/employees', requireHRPermission('view', 'employees'), async (req, 
         for (let offset = 0; ; offset += productFetchPageSize) {
             const { data, error } = await adminClient
                 .from('employee')
-                .select('empno,firstname,lastname,hiredate,sepdate,is_deleted')
+                .select('empno,firstname,lastname,hiredate,sepdate,is_deleted,stamp')
                 .eq('is_deleted', deletedOnly)
                 .order('lastname', { ascending: true })
                 .order('firstname', { ascending: true })
@@ -1325,7 +1362,7 @@ app.post('/api/employees', requireHRPermission('create', 'employees'), async (re
     }
 
     try {
-        const adminClient = createSupabaseAdminClient();
+        const adminClient = createSupabaseAdminClient(activityActor(req.hrUser));
         const { data, error } = await adminClient
             .from('employee')
             .insert(employee)
@@ -1360,7 +1397,7 @@ app.patch('/api/employees/:employeeNo', requireHRPermission('edit', 'employees')
     }
 
     try {
-        const adminClient = createSupabaseAdminClient();
+        const adminClient = createSupabaseAdminClient(activityActor(req.hrUser));
         const { data, error } = await adminClient
             .from('employee')
             .update(employee)
@@ -1389,7 +1426,7 @@ app.delete('/api/employees/:employeeNo', requireHRPermission('delete', 'employee
     }
 
     try {
-        const adminClient = createSupabaseAdminClient();
+        const adminClient = createSupabaseAdminClient(activityActor(req.hrUser));
         const { data, error } = await adminClient
             .from('employee')
             .update({ is_deleted: true })
@@ -1418,7 +1455,7 @@ app.post('/api/employees/:employeeNo/restore', requireHRPermission('delete', 'em
     }
 
     try {
-        const adminClient = createSupabaseAdminClient();
+        const adminClient = createSupabaseAdminClient(activityActor(req.hrUser));
         const { data, error } = await adminClient
             .from('employee')
             .update({ is_deleted: false })
@@ -1518,7 +1555,7 @@ app.get('/api/employees/:employeeNo/job-history', requireHRPermission('view_job_
         for (let offset = 0; ; offset += priceHistoryFetchPageSize) {
             const { data, error } = await adminClient
                 .from('jobhistory')
-                .select('empno,jobcode,effdate,salary,deptcode,is_deleted')
+                .select('empno,jobcode,effdate,salary,deptcode,is_deleted,stamp')
                 .eq('empno', employeeNo)
                 .eq('is_deleted', false)
                 .order('effdate', { ascending: false })
@@ -1592,7 +1629,7 @@ app.post('/api/employees/:employeeNo/job-history',
     }
 
     try {
-        const adminClient = createSupabaseAdminClient();
+        const adminClient = createSupabaseAdminClient(activityActor(req.hrUser));
         const validation = await validateJobHistoryReferences(adminClient, employeeNo, record, 'add');
         if (validation.failure) {
             return res.status(validation.failure.status).json({ success: false, message: validation.failure.message });
@@ -1601,7 +1638,7 @@ app.post('/api/employees/:employeeNo/job-history',
         const { data, error } = await adminClient
             .from('jobhistory')
             .insert({ empno: employeeNo, ...record })
-            .select('empno,jobcode,effdate,salary,deptcode')
+            .select('empno,jobcode,effdate,salary,deptcode,stamp')
             .single();
         if (error) {
             if (error.code === '23505') {
@@ -1635,7 +1672,7 @@ app.patch('/api/employees/:employeeNo/job-history/:jobCode/:effectiveDate',
     }
 
     try {
-        const adminClient = createSupabaseAdminClient();
+        const adminClient = createSupabaseAdminClient(activityActor(req.hrUser));
         const validation = await validateJobHistoryReferences(adminClient, employeeNo, record, 'update');
         if (validation.failure) {
             return res.status(validation.failure.status).json({ success: false, message: validation.failure.message });
@@ -1648,7 +1685,7 @@ app.patch('/api/employees/:employeeNo/job-history/:jobCode/:effectiveDate',
             .eq('jobcode', jobCode)
             .eq('effdate', effectiveDate)
             .eq('is_deleted', false)
-            .select('empno,jobcode,effdate,salary,deptcode')
+            .select('empno,jobcode,effdate,salary,deptcode,stamp')
             .maybeSingle();
         if (error) {
             if (error.code === '23505') {
@@ -1680,7 +1717,7 @@ app.delete('/api/employees/:employeeNo/job-history/:jobCode/:effectiveDate',
     }
 
     try {
-        const adminClient = createSupabaseAdminClient();
+        const adminClient = createSupabaseAdminClient(activityActor(req.hrUser));
         const { data: employee, error: employeeError } = await adminClient
             .from('employee')
             .select('empno')
@@ -1870,7 +1907,7 @@ app.get('/api/products', async (req, res) => {
         for (let offset = 0; ; offset += productFetchPageSize) {
             const { data, error } = await adminClient
                 .from('product')
-                .select('prodcode,description,unit,status,is_deleted')
+                .select('prodcode,description,unit,status,is_deleted,stamp')
                 .eq('is_deleted', deletedOnly)
                 .order('prodcode', { ascending: true })
                 .range(offset, offset + productFetchPageSize - 1);
@@ -1959,7 +1996,8 @@ app.get('/api/products', async (req, res) => {
                 unit: product.unit,
                 status: product.status,
                 currentPrice: currentPriceByCode.get(product.prodcode)?.unitPrice ?? null,
-                currentPriceEffectiveDate: currentPriceByCode.get(product.prodcode)?.effectiveDate ?? null
+                currentPriceEffectiveDate: currentPriceByCode.get(product.prodcode)?.effectiveDate ?? null,
+                stamp: product.stamp
             })),
             units,
             statuses,
@@ -2002,6 +2040,7 @@ function requireSalesPermission(action) {
                 });
             }
 
+            req.salesUser = data.user;
             return next();
         } catch (error) {
             console.error('SALES AUTHORIZATION ERROR:', error.message);
@@ -2044,6 +2083,7 @@ function requireProductPermission(action) {
                 return res.status(403).json({ success: false, message: `You do not have permission to ${action} products.` });
             }
 
+            req.productUser = data.user;
             return next();
         } catch (error) {
             console.error('PRODUCT AUTHORIZATION ERROR:', error.message);
@@ -2085,11 +2125,11 @@ app.post('/api/products', requireProductPermission('create'), async (req, res) =
     }
 
     try {
-        const adminClient = createSupabaseAdminClient();
+        const adminClient = createSupabaseAdminClient(activityActor(req.productUser));
         const { data, error } = await adminClient
             .from('product')
             .insert({ prodcode: code, ...details })
-            .select('prodcode,description,unit,status')
+            .select('prodcode,description,unit,status,stamp')
             .single();
         if (error) {
             if (error.code === '23505') {
@@ -2104,7 +2144,13 @@ app.post('/api/products', requireProductPermission('create'), async (req, res) =
         }
         return res.status(201).json({
             success: true,
-            product: { code: data.prodcode, description: data.description, unit: data.unit, status: data.status }
+            product: {
+                code: data.prodcode,
+                description: data.description,
+                unit: data.unit,
+                status: data.status,
+                stamp: data.stamp
+            }
         });
     } catch (error) {
         console.error('PRODUCT CREATE ERROR:', error.message);
@@ -2129,13 +2175,13 @@ app.patch('/api/products/:code', requireProductPermission('edit'), async (req, r
     }
 
     try {
-        const adminClient = createSupabaseAdminClient();
+        const adminClient = createSupabaseAdminClient(activityActor(req.productUser));
         const { data, error } = await adminClient
             .from('product')
             .update(details)
             .eq('prodcode', code)
             .eq('is_deleted', false)
-            .select('prodcode,description,unit,status')
+            .select('prodcode,description,unit,status,stamp')
             .maybeSingle();
         if (error) {
             console.error('PRODUCT UPDATE ERROR:', error.message);
@@ -2150,7 +2196,13 @@ app.patch('/api/products/:code', requireProductPermission('edit'), async (req, r
         }
         return res.json({
             success: true,
-            product: { code: data.prodcode, description: data.description, unit: data.unit, status: data.status }
+            product: {
+                code: data.prodcode,
+                description: data.description,
+                unit: data.unit,
+                status: data.status,
+                stamp: data.stamp
+            }
         });
     } catch (error) {
         console.error('PRODUCT UPDATE ERROR:', error.message);
@@ -2165,7 +2217,7 @@ app.delete('/api/products/:code', requireProductPermission('delete'), async (req
     }
 
     try {
-        const adminClient = createSupabaseAdminClient();
+        const adminClient = createSupabaseAdminClient(activityActor(req.productUser));
         const { data, error } = await adminClient
             .from('product')
             .update({ is_deleted: true })
@@ -2200,7 +2252,7 @@ app.post('/api/products/:code/restore', requireProductPermission('delete'), asyn
     }
 
     try {
-        const adminClient = createSupabaseAdminClient();
+        const adminClient = createSupabaseAdminClient(activityActor(req.productUser));
         const { data, error } = await adminClient
             .from('product')
             .update({ is_deleted: false })
@@ -2263,7 +2315,8 @@ async function findActiveProduct(adminClient, code) {
 function publicPriceHistoryEntry(price) {
     return {
         effectiveDate: price.effdate,
-        unitPrice: Number(price.unitprice)
+        unitPrice: Number(price.unitprice),
+        stamp: price.stamp
     };
 }
 
@@ -2288,7 +2341,7 @@ app.get('/api/products/:code/prices', requireProductPermission('view'), async (r
         for (let offset = 0; ; offset += priceHistoryFetchPageSize) {
             const { data, error } = await adminClient
                 .from('pricehist')
-                .select('prodcode,effdate,unitprice,is_deleted')
+                .select('prodcode,effdate,unitprice,is_deleted,stamp')
                 .eq('prodcode', code)
                 .eq('is_deleted', false)
                 .order('effdate', { ascending: false })
@@ -2325,7 +2378,7 @@ app.post('/api/products/:code/prices', requireProductPermission('create'), async
     }
 
     try {
-        const adminClient = createSupabaseAdminClient();
+        const adminClient = createSupabaseAdminClient(activityActor(req.productUser));
         const { data: product, error: productError } = await findActiveProduct(adminClient, code);
         if (productError) {
             console.error('PRICE HISTORY PRODUCT LOOKUP ERROR:', productError.message);
@@ -2338,7 +2391,7 @@ app.post('/api/products/:code/prices', requireProductPermission('create'), async
         const { data, error } = await adminClient
             .from('pricehist')
             .insert({ prodcode: code, ...price })
-            .select('prodcode,effdate,unitprice')
+            .select('prodcode,effdate,unitprice,stamp')
             .single();
         if (error) {
             if (error.code === '23505') {
@@ -2373,14 +2426,14 @@ app.patch('/api/products/:code/prices/:effectiveDate', requireProductPermission(
     }
 
     try {
-        const adminClient = createSupabaseAdminClient();
+        const adminClient = createSupabaseAdminClient(activityActor(req.productUser));
         const { data, error } = await adminClient
             .from('pricehist')
             .update(price)
             .eq('prodcode', code)
             .eq('effdate', effectiveDate)
             .eq('is_deleted', false)
-            .select('prodcode,effdate,unitprice')
+            .select('prodcode,effdate,unitprice,stamp')
             .maybeSingle();
         if (error) {
             if (error.code === '23505') {
@@ -2410,7 +2463,7 @@ app.delete('/api/products/:code/prices/:effectiveDate', requireProductPermission
     }
 
     try {
-        const adminClient = createSupabaseAdminClient();
+        const adminClient = createSupabaseAdminClient(activityActor(req.productUser));
         const { data, error } = await adminClient
             .from('pricehist')
             .update({ is_deleted: true })
@@ -2705,6 +2758,7 @@ app.get('/api/sales', requireSalesListPermission, async (req, res) => {
             typeof sale.salesperson_no !== 'string' ||
             typeof sale.salesperson_name !== 'string' ||
             (sale.deleted_at !== null && typeof sale.deleted_at !== 'string') ||
+            (sale.stamp !== null && sale.stamp !== undefined && typeof sale.stamp !== 'string') ||
             !Number.isSafeInteger(Number(sale.total_count)))) {
             console.error('SALES LIST ERROR: Search function returned an invalid response.');
             return res.status(503).json({ success: false, message: 'Could not load sales. Please try again.' });
@@ -2724,7 +2778,8 @@ app.get('/api/sales', requireSalesListPermission, async (req, res) => {
                 customerName: sale.customer_name,
                 salespersonNo: sale.salesperson_no,
                 salespersonName: sale.salesperson_name,
-                deletedAt: sale.deleted_at
+                deletedAt: sale.deleted_at,
+                stamp: sale.stamp
             })),
             total,
             page,
@@ -2745,7 +2800,7 @@ app.delete('/api/sales/:transactionNo', requireSalesPermission('delete'), async 
     }
 
     try {
-        const adminClient = createSupabaseAdminClient();
+        const adminClient = createSupabaseAdminClient(activityActor(req.salesUser));
         const { data, error } = await adminClient.rpc('set_sale_deleted', {
             p_transno: transactionNo,
             p_is_deleted: true
@@ -2789,7 +2844,7 @@ app.post('/api/sales/:transactionNo/restore', requireSalesPermission('delete'), 
     }
 
     try {
-        const adminClient = createSupabaseAdminClient();
+        const adminClient = createSupabaseAdminClient(activityActor(req.salesUser));
         const { data, error } = await adminClient.rpc('set_sale_deleted', {
             p_transno: transactionNo,
             p_is_deleted: false
@@ -2853,7 +2908,7 @@ app.post('/api/sales', requireSalesPermission('create'), async (req, res) => {
     }
 
     try {
-        const adminClient = createSupabaseAdminClient();
+        const adminClient = createSupabaseAdminClient(activityActor(req.salesUser));
         const { data, error } = await adminClient.rpc('create_sale_header', {
             p_sales_date: sale.saleDate,
             p_customer_no: sale.customerNo,
@@ -3019,7 +3074,8 @@ function saleDetailResponse(item, product, effectivePrice) {
         unit: product?.unit || '',
         quantity: Number(item.quantity),
         unitPrice,
-        lineTotal: unitPrice === null ? null : Number(item.quantity) * unitPrice
+        lineTotal: unitPrice === null ? null : Number(item.quantity) * unitPrice,
+        stamp: item.stamp
     };
 }
 
@@ -3040,7 +3096,8 @@ function salePaymentSummaryResponse(value, transactionNo) {
     const payments = value.payments.map((payment) => ({
         receiptNo: payment?.receiptNo,
         paymentDate: payment?.paymentDate,
-        amount: Number(payment?.amount)
+        amount: Number(payment?.amount),
+        stamp: payment?.stamp
     }));
     if (payments.some((payment) =>
         typeof payment.receiptNo !== 'string' ||
@@ -3057,6 +3114,47 @@ function salePaymentSummaryResponse(value, transactionNo) {
         saleDate: value.saleDate,
         ...totals,
         payments
+    };
+}
+
+async function loadSalePaymentStamps(adminClient, transactionNo) {
+    const payments = [];
+    for (let offset = 0; ; offset += productFetchPageSize) {
+        const { data, error } = await adminClient
+            .from('payment')
+            .select('orno,paydate,amount,stamp')
+            .eq('transno', transactionNo)
+            .eq('is_deleted', false)
+            .order('paydate', { ascending: false })
+            .order('orno', { ascending: false })
+            .range(offset, offset + productFetchPageSize - 1);
+        if (error) {
+            return { payments: null, error };
+        }
+        if (!Array.isArray(data) || data.some((payment) =>
+            !payment ||
+            typeof payment.orno !== 'string' ||
+            typeof payment.paydate !== 'string' ||
+            !Number.isFinite(Number(payment.amount)))) {
+            return {
+                payments: null,
+                error: new Error('Payment query returned an invalid response.')
+            };
+        }
+        payments.push(...data);
+        if (data.length < productFetchPageSize) {
+            break;
+        }
+    }
+
+    return {
+        payments: payments.map((payment) => ({
+            receiptNo: payment.orno,
+            paymentDate: payment.paydate,
+            amount: payment.amount,
+            stamp: payment.stamp
+        })),
+        error: null
     };
 }
 
@@ -3083,7 +3181,7 @@ app.get('/api/sales/:transactionNo/details', requireSalesPermission('view'), asy
         for (let offset = 0; ; offset += productFetchPageSize) {
             const { data, error } = await adminClient
                 .from('salesdetail')
-                .select('transno,prodcode,quantity,unitprice,is_deleted')
+                .select('transno,prodcode,quantity,unitprice,is_deleted,stamp')
                 .eq('transno', transactionNo)
                 .eq('is_deleted', false)
                 .order('prodcode', { ascending: true })
@@ -3143,7 +3241,7 @@ app.post('/api/sales/:transactionNo/details', requireSalesPermission('create'), 
     }
 
     try {
-        const adminClient = createSupabaseAdminClient();
+        const adminClient = createSupabaseAdminClient(activityActor(req.salesUser));
         const { data: sale, error: saleError } = await findActiveSale(adminClient, transactionNo);
         if (saleError) {
             console.error('SALE DETAIL CREATE HEADER LOOKUP ERROR:', saleError.message);
@@ -3194,7 +3292,7 @@ app.post('/api/sales/:transactionNo/details', requireSalesPermission('create'), 
                 .eq('transno', transactionNo)
                 .eq('prodcode', input.productCode)
                 .eq('is_deleted', true)
-                .select('transno,prodcode,quantity,unitprice,is_deleted')
+                .select('transno,prodcode,quantity,unitprice,is_deleted,stamp')
                 .maybeSingle());
         } else {
             ({ data, error } = await adminClient
@@ -3207,7 +3305,7 @@ app.post('/api/sales/:transactionNo/details', requireSalesPermission('create'), 
                     is_deleted: false,
                     deleted_at: null
                 })
-                .select('transno,prodcode,quantity,unitprice,is_deleted')
+                .select('transno,prodcode,quantity,unitprice,is_deleted,stamp')
                 .single());
         }
         if (error) {
@@ -3248,7 +3346,7 @@ app.patch('/api/sales/:transactionNo/details/:productCode', requireSalesPermissi
     }
 
     try {
-        const adminClient = createSupabaseAdminClient();
+        const adminClient = createSupabaseAdminClient(activityActor(req.salesUser));
         const { data: sale, error: saleError } = await findActiveSale(adminClient, transactionNo);
         if (saleError) {
             console.error('SALE DETAIL UPDATE HEADER LOOKUP ERROR:', saleError.message);
@@ -3260,7 +3358,7 @@ app.patch('/api/sales/:transactionNo/details/:productCode', requireSalesPermissi
 
         const { data: existing, error: existingError } = await adminClient
             .from('salesdetail')
-            .select('transno,prodcode,quantity,unitprice,is_deleted')
+            .select('transno,prodcode,quantity,unitprice,is_deleted,stamp')
             .eq('transno', transactionNo)
             .eq('prodcode', productCode)
             .eq('is_deleted', false)
@@ -3346,7 +3444,7 @@ app.delete('/api/sales/:transactionNo/details/:productCode', requireSalesPermiss
     }
 
     try {
-        const adminClient = createSupabaseAdminClient();
+        const adminClient = createSupabaseAdminClient(activityActor(req.salesUser));
         const { data: sale, error: saleError } = await findActiveSale(adminClient, transactionNo);
         if (saleError) {
             console.error('SALE DETAIL DELETE HEADER LOOKUP ERROR:', saleError.message);
@@ -3406,7 +3504,15 @@ app.get('/api/sales/:transactionNo/payments', requireSalesPermission('view'), as
             return res.status(503).json({ success: false, message: 'Could not load sale payments. Please try again.' });
         }
 
-        const summary = salePaymentSummaryResponse(data, transactionNo);
+        const paymentStamps = await loadSalePaymentStamps(adminClient, transactionNo);
+        if (paymentStamps.error) {
+            console.error('SALE PAYMENT STAMPS ERROR:', paymentStamps.error.message);
+            return res.status(503).json({ success: false, message: 'Could not load sale payments. Please try again.' });
+        }
+        const summary = salePaymentSummaryResponse({
+            ...data,
+            payments: paymentStamps.payments
+        }, transactionNo);
         if (!summary) {
             console.error('SALE PAYMENT SUMMARY ERROR: Payment summary returned an invalid response.');
             return res.status(503).json({ success: false, message: 'Could not load sale payments. Please try again.' });
@@ -3428,7 +3534,7 @@ app.post('/api/sales/:transactionNo/payments', requireSalesPermission('create'),
     }
 
     try {
-        const adminClient = createSupabaseAdminClient();
+        const adminClient = createSupabaseAdminClient(activityActor(req.salesUser));
         const { data, error } = await adminClient.rpc('record_sale_payment', {
             p_transno: transactionNo,
             p_pay_date: input.paymentDate,
@@ -3449,7 +3555,15 @@ app.post('/api/sales/:transactionNo/payments', requireSalesPermission('create'),
         }
 
         const payment = data && typeof data === 'object' && !Array.isArray(data) ? data : null;
-        const summary = salePaymentSummaryResponse(payment?.summary, transactionNo);
+        const paymentStamps = await loadSalePaymentStamps(adminClient, transactionNo);
+        if (paymentStamps.error) {
+            console.error('SALE PAYMENT STAMPS ERROR:', paymentStamps.error.message);
+            return res.status(503).json({ success: false, message: 'Could not confirm the payment was recorded.' });
+        }
+        const summary = salePaymentSummaryResponse(payment?.summary && {
+            ...payment.summary,
+            payments: paymentStamps.payments
+        }, transactionNo);
         const amount = Number(payment?.amount);
         if (!payment || typeof payment.receiptNo !== 'string' ||
             !/^OR\d{6}$/.test(payment.receiptNo) ||
@@ -3641,7 +3755,8 @@ function calculateTopSalesReport(reportId, sales, details, customers, products, 
                         customerNo,
                         customerName: customer.custname || customerNo,
                         transactionCount: total.transactionCount,
-                        salesTotal: total.totalCents / 100
+                        salesTotal: total.totalCents / 100,
+                        stamp: customer.stamp
                     };
                 })
                 .sort((left, right) =>
@@ -3662,7 +3777,8 @@ function calculateTopSalesReport(reportId, sales, details, customers, products, 
                         productCode,
                         description: product.description || productCode,
                         quantitySold: Math.round(total.quantity * 100) / 100,
-                        salesTotal: total.totalCents / 100
+                        salesTotal: total.totalCents / 100,
+                        stamp: product.stamp
                     };
                 })
                 .sort((left, right) =>
@@ -3684,7 +3800,8 @@ function calculateTopSalesReport(reportId, sales, details, customers, products, 
                     saleDate: sale.salesdate,
                     customerName: customer.custname || sale.custno,
                     salespersonName: [employee.firstname, employee.lastname].filter(Boolean).join(' ') || sale.empno,
-                    salesTotal: totalCents / 100
+                    salesTotal: totalCents / 100,
+                    stamp: sale.stamp
                 };
             })
             .sort((left, right) =>
@@ -3772,7 +3889,8 @@ function calculateSalesBalanceReports(sales, details, payments, customers) {
             saleTotal: totalCents / 100,
             totalPaid: paidCents / 100,
             balance: balanceCents / 100,
-            overpaid: overpaidCents / 100
+            overpaid: overpaidCents / 100,
+            stamp: sale.stamp
         });
 
         const customerTotal = customerTotals.get(sale.custno) || {
@@ -3802,7 +3920,8 @@ function calculateSalesBalanceReports(sales, details, payments, customers) {
                 salesTotal: total.salesCents / 100,
                 totalPaid: total.paidCents / 100,
                 balance: Math.max(total.salesCents - total.paidCents, 0) / 100,
-                overpaid: Math.max(total.paidCents - total.salesCents, 0) / 100
+                overpaid: Math.max(total.paidCents - total.salesCents, 0) / 100,
+                stamp: customer.stamp
             };
         })
         .sort((left, right) => left.customerNo.localeCompare(right.customerNo));
@@ -3917,7 +4036,7 @@ app.get('/api/reports/:reportId', async (req, res) => {
             const productsResult = await fetchReportRows(
                 adminClient,
                 'product',
-                'prodcode,description,unit,status',
+                'prodcode,description,unit,status,stamp',
                 ['prodcode'],
                 [{ field: 'is_deleted', value: false }]
             );
@@ -3950,14 +4069,15 @@ app.get('/api/reports/:reportId', async (req, res) => {
                     unit: product.unit || '',
                     status: product.status || '',
                     currentPrice: price?.unitPrice ?? null,
-                    currentPriceEffectiveDate: price?.effectiveDate ?? null
+                    currentPriceEffectiveDate: price?.effectiveDate ?? null,
+                    stamp: product.stamp
                 };
             });
         } else if (reportId === 'active_employees' || reportId === 'all_employees') {
             const employeesResult = await fetchReportRows(
                 adminClient,
                 'employee',
-                'empno,firstname,lastname,hiredate,sepdate',
+                'empno,firstname,lastname,hiredate,sepdate,stamp',
                 ['lastname', 'firstname', 'empno'],
                 [{ field: 'is_deleted', value: false }]
             );
@@ -3977,7 +4097,7 @@ app.get('/api/reports/:reportId', async (req, res) => {
             const salesResult = await fetchReportRows(
                 adminClient,
                 'sales',
-                'transno,salesdate,custno,empno',
+                'transno,salesdate,custno,empno,stamp',
                 ['salesdate', 'transno'],
                 [{ field: 'is_deleted', value: false }]
             );
@@ -4016,7 +4136,7 @@ app.get('/api/reports/:reportId', async (req, res) => {
                     fetchReportRowsByValues(
                         adminClient,
                         'customer',
-                        'custno,custname',
+                        'custno,custname,stamp',
                         ['custno'],
                         [],
                         'custno',
@@ -4069,7 +4189,7 @@ app.get('/api/reports/:reportId', async (req, res) => {
             const salesResult = await fetchReportRows(
                 adminClient,
                 'sales',
-                'transno,salesdate,custno,empno',
+                'transno,salesdate,custno,empno,stamp',
                 ['salesdate', 'transno'],
                 [
                     { field: 'is_deleted', value: false },
@@ -4103,7 +4223,7 @@ app.get('/api/reports/:reportId', async (req, res) => {
                     fetchReportRowsByValues(
                         adminClient,
                         'customer',
-                        'custno,custname',
+                        'custno,custname,stamp',
                         ['custno'],
                         [],
                         'custno',
@@ -4147,7 +4267,7 @@ app.get('/api/reports/:reportId', async (req, res) => {
                 const productsResult = await fetchReportRowsByValues(
                     adminClient,
                     'product',
-                    'prodcode,description',
+                    'prodcode,description,stamp',
                     ['prodcode'],
                     [],
                     'prodcode',
@@ -4198,7 +4318,7 @@ app.get('/api/reports/:reportId', async (req, res) => {
                 fetchReportRows(
                     adminClient,
                     'jobhistory',
-                    'empno,jobcode,effdate,salary,deptcode',
+                    'empno,jobcode,effdate,salary,deptcode,stamp',
                     ['empno', 'effdate'],
                     [{ field: 'is_deleted', value: false }]
                 ),
@@ -4252,7 +4372,8 @@ app.get('/api/reports/:reportId', async (req, res) => {
                     departmentName: record.deptcode
                         ? departmentByCode.get(record.deptcode) || record.deptcode
                         : '',
-                    salary: record.salary === null ? null : Number(record.salary)
+                    salary: record.salary === null ? null : Number(record.salary),
+                    stamp: record.stamp
                 }));
         }
 
@@ -4287,7 +4408,11 @@ app.patch('/api/admin/users/:id/approve', requireSuperAdmin, async (req, res) =>
 
         const { data, error } = await adminClient.auth.admin.updateUserById(req.params.id, {
             email_confirm: true,
-            app_metadata: { ...existing.user.app_metadata, status: 'approved' },
+            app_metadata: {
+                ...existing.user.app_metadata,
+                status: 'approved',
+                activity_stamp: activityStamp('APPROVED', req.adminUser)
+            },
             user_metadata: {
                 ...existing.user.user_metadata,
                 registration_request_status: 'approved'
@@ -4362,7 +4487,13 @@ app.post('/api/admin/users', requireAdmin, async (req, res) => {
             password,
             email_confirm: true,
             user_metadata: { full_name: fullName },
-            app_metadata: { status: 'approved', role: 'User', blocked: false, permissions: emptyPermissions() }
+            app_metadata: {
+                status: 'approved',
+                role: 'User',
+                blocked: false,
+                permissions: emptyPermissions(),
+                activity_stamp: activityStamp('CREATED', req.adminUser)
+            }
         });
 
         if (error) {
@@ -4386,7 +4517,11 @@ app.post('/api/admin/users', requireAdmin, async (req, res) => {
             }
 
             const { data: updated, error: roleError } = await adminClient.auth.admin.updateUserById(target.id, {
-                app_metadata: { ...target.app_metadata, role: 'Admin' }
+                app_metadata: {
+                    ...target.app_metadata,
+                    role: 'Admin',
+                    activity_stamp: activityStamp('EDITED', req.adminUser)
+                }
             });
             if (roleError || !updated.user) {
                 await updateAuditStatus(adminClient, audit.id, 'failed');
@@ -4447,6 +4582,10 @@ app.patch('/api/admin/users/:id', requireAdmin, async (req, res) => {
             user_metadata: {
                 ...existing.user.user_metadata,
                 full_name: fullName
+            },
+            app_metadata: {
+                ...existing.user.app_metadata,
+                activity_stamp: activityStamp('EDITED', req.adminUser)
             }
         });
         if (error) {
@@ -4497,7 +4636,11 @@ app.patch('/api/admin/users/:id/rights', requireAdmin, async (req, res) => {
         }
 
         const { data, error } = await adminClient.auth.admin.updateUserById(req.params.id, {
-            app_metadata: { ...existing.user.app_metadata, permissions: afterState }
+            app_metadata: {
+                ...existing.user.app_metadata,
+                permissions: afterState,
+                activity_stamp: activityStamp('EDITED', req.adminUser)
+            }
         });
         if (error || !data.user) {
             await updateAuditStatus(adminClient, audit.id, 'failed');
@@ -4567,7 +4710,11 @@ app.patch('/api/admin/users/:id/role', requireSuperAdmin, async (req, res) => {
         }
 
         const { data, error } = await adminClient.auth.admin.updateUserById(req.params.id, {
-            app_metadata: { ...existing.user.app_metadata, role }
+            app_metadata: {
+                ...existing.user.app_metadata,
+                role,
+                activity_stamp: activityStamp('EDITED', req.adminUser)
+            }
         });
         if (error || !data.user) {
             await updateAuditStatus(adminClient, audit.id, 'failed');
@@ -4620,7 +4767,11 @@ app.patch('/api/admin/users/:id/block', requireAdmin, async (req, res) => {
         }
 
         const { data, error } = await adminClient.auth.admin.updateUserById(req.params.id, {
-            app_metadata: { ...existing.user.app_metadata, blocked }
+            app_metadata: {
+                ...existing.user.app_metadata,
+                blocked,
+                activity_stamp: activityStamp(blocked ? 'BLOCKED' : 'UNBLOCKED', req.adminUser)
+            }
         });
         if (error) {
             console.error('BLOCK USER ERROR:', { message: error.message, status: error.status, code: error.code });

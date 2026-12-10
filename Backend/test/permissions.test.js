@@ -432,6 +432,7 @@ require.cache[require.resolve('../src/config/supabaseAdmin')] = {
                                 ? `${employee.firstname} ${employee.lastname}`.trim()
                                 : sale.empno,
                             deleted_at: sale.deleted_at,
+                            stamp: sale.stamp,
                             total_count: matches.length
                         };
                     });
@@ -1911,6 +1912,91 @@ test('sales list requires view permission, searches sale headers, and validates 
     assert.equal((await request('/api/sales', 'admin')).status, 200);
 });
 
+test('CRUD table APIs return legacy activity stamps for main and nested records', async () => {
+    const records = [
+        departmentRecords.find((record) => record.deptcode === 'HRD'),
+        jobRecords.find((record) => record.jobcode === 'HRS'),
+        employeeRecords.find((record) => record.empno === '00001'),
+        jobHistoryRecords.find((record) => record.empno === '00001' && !record.is_deleted),
+        productRecords.find((record) => record.prodcode === 'AD0001'),
+        priceHistoryRecords.find((record) => record.prodcode === 'AD0001' && record.effdate === '2021-01-01'),
+        saleRecords.find((record) => record.transno === 'TR000001'),
+        salesDetailRecords.find((record) => record.transno === 'TR000001' && !record.is_deleted),
+        legacyCustomerRecords.find((record) => record.custno === 'C0001')
+    ];
+    const originalStamps = records.map((record) => record.stamp);
+    const payment = {
+        orno: 'OR999998',
+        paydate: '2026-12-09',
+        amount: 10,
+        transno: 'TR000001',
+        is_deleted: false,
+        stamp: 'ADD Admin 2026-12-09 10:00 AM'
+    };
+    const stamp = 'EDIT User 2026-12-09 09:00 AM';
+    records.forEach((record) => { record.stamp = stamp; });
+    paymentRecords.push(payment);
+
+    try {
+        users.get('user').app_metadata.permissions = rights({
+            product: ['view'],
+            hr: ['view'],
+            sales: ['view'],
+            reports: [
+                'view_product_master_list',
+                'view_active_employees',
+                'view_all_employees',
+                'view_employee_job_history',
+                'view_top_customers',
+                'view_top_products',
+                'view_top_sales',
+                'view_balance_per_transaction',
+                'view_balance_per_customer'
+            ],
+            viewJobHistory: true
+        });
+
+        assert.equal((await request('/api/departments', 'user')).body.departments
+            .find((record) => record.code === 'HRD').stamp, stamp);
+        assert.equal((await request('/api/jobs', 'user')).body.jobs
+            .find((record) => record.code === 'HRS').stamp, stamp);
+        assert.equal((await request('/api/employees?search=00001', 'user')).body.employees[0].stamp, stamp);
+        assert.equal((await request('/api/employees/00001/job-history', 'user')).body.records[0].stamp, stamp);
+        assert.equal((await request('/api/products?search=AD0001', 'user')).body.products[0].stamp, stamp);
+        assert.equal((await request('/api/products/AD0001/prices', 'user')).body.prices
+            .find((record) => record.effectiveDate === '2021-01-01').stamp, stamp);
+        assert.equal((await request('/api/sales?search=TR000001', 'user')).body.sales[0].stamp, stamp);
+        assert.equal((await request('/api/sales/TR000001/details', 'user')).body.items[0].stamp, stamp);
+        assert.equal((await request('/api/sales/TR000001/payments', 'user')).body.summary.payments[0].stamp,
+            payment.stamp);
+
+        assert.equal((await request('/api/reports/product_master_list', 'user')).body.rows
+            .find((record) => record.code === 'AD0001').stamp, stamp);
+        assert.equal((await request('/api/reports/active_employees', 'user')).body.rows
+            .find((record) => record.employeeNo === '00001').stamp, stamp);
+        assert.equal((await request('/api/reports/employee_job_history', 'user')).body.rows[0].stamp, stamp);
+
+        const topFilters = '?startDate=2026-01-01&endDate=2026-01-02&topN=10';
+        assert.equal((await request(`/api/reports/top_customers${topFilters}`, 'user')).body.rows
+            .find((record) => record.customerNo === 'C0001').stamp, stamp);
+        assert.equal((await request(`/api/reports/top_products${topFilters}`, 'user')).body.rows
+            .find((record) => record.productCode === 'AD0001').stamp, stamp);
+        assert.equal((await request(`/api/reports/top_sales${topFilters}`, 'user')).body.rows
+            .find((record) => record.transactionNo === 'TR000001').stamp, stamp);
+        assert.equal((await request('/api/reports/balance_per_transaction', 'user')).body.rows
+            .find((record) => record.transactionNo === 'TR000001').stamp, stamp);
+        assert.equal((await request('/api/reports/balance_per_customer', 'user')).body.rows
+            .find((record) => record.customerNo === 'C0001').stamp, stamp);
+    } finally {
+        records.forEach((record, index) => {
+            if (originalStamps[index] === undefined) delete record.stamp;
+            else record.stamp = originalStamps[index];
+        });
+        paymentRecords.splice(paymentRecords.indexOf(payment), 1);
+        users.get('user').app_metadata.permissions = rights();
+    }
+});
+
 test('sales archive and restore require delete rights, preserve details, and block recorded payments', async () => {
     const originalSales = structuredClone(saleRecords);
     const originalDetails = structuredClone(salesDetailRecords);
@@ -2823,6 +2909,8 @@ test('registration creates a pending Supabase user without email; approval confi
     const user = [...users.values()].find((candidate) => candidate.email === 'new-member@example.test');
     assert.equal(user.user_metadata.registration_request_status, 'pending');
     assert.equal(user.email_confirmed_at, null);
+    assert.equal(user.app_metadata.activity_stamp.action, 'CREATED');
+    assert.equal(user.app_metadata.activity_stamp.actor, 'New Member');
 
     const pendingLogin = await request('/api/auth/login', undefined, {
         method: 'POST',
@@ -2836,6 +2924,8 @@ test('registration creates a pending Supabase user without email; approval confi
     });
     assert.equal(approval.status, 200);
     assert.equal(approval.body.user.status, 'active');
+    assert.equal(approval.body.user.stamp.action, 'APPROVED');
+    assert.equal(approval.body.user.stamp.actor, 'Super');
     assert.equal(approval.body.emailNotificationSent, true);
     assert.ok(user.email_confirmed_at);
     assert.equal(user.user_metadata.registration_request_status, 'approved');
