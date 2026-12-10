@@ -1175,11 +1175,7 @@ require.cache[require.resolve('../src/config/supabaseAdmin')] = {
                                         error: Object.assign(new Error('duplicate price history key'), { code: '23505' })
                                     };
                                 }
-                                const price = {
-                                    ...structuredClone(entry),
-                                    is_deleted: false,
-                                    stamp: 'ADD Admin 2026-12-10 10:00 AM'
-                                };
+                                const price = { ...structuredClone(entry), is_deleted: false };
                                 priceHistoryRecords.push(price);
                                 return { data: structuredClone(price), error: null };
                             }
@@ -1208,7 +1204,6 @@ require.cache[require.resolve('../src/config/supabaseAdmin')] = {
                                     };
                                 }
                                 Object.assign(price, structuredClone(changes));
-                                price.stamp = 'EDIT Admin 2026-12-10 10:01 AM';
                                 return { data: structuredClone(price), error: null };
                             }
                         };
@@ -1968,9 +1963,8 @@ test('CRUD table APIs return legacy activity stamps for main and nested records'
         assert.equal((await request('/api/employees?search=00001', 'user')).body.employees[0].stamp, stamp);
         assert.equal((await request('/api/employees/00001/job-history', 'user')).body.records[0].stamp, stamp);
         assert.equal((await request('/api/products?search=AD0001', 'user')).body.products[0].stamp, stamp);
-        const userPrices = (await request('/api/products/AD0001/prices', 'user')).body.prices;
-        const userPrice = userPrices.find((record) => record.effectiveDate === '2021-01-01');
-        assert.equal(Object.prototype.hasOwnProperty.call(userPrice, 'stamp'), false);
+        assert.equal((await request('/api/products/AD0001/prices', 'user')).body.prices
+            .find((record) => record.effectiveDate === '2021-01-01').stamp, stamp);
         assert.equal((await request('/api/sales?search=TR000001', 'user')).body.sales[0].stamp, stamp);
         assert.equal((await request('/api/sales/TR000001/details', 'user')).body.items[0].stamp, stamp);
         assert.equal((await request('/api/sales/TR000001/payments', 'user')).body.summary.payments[0].stamp,
@@ -2795,34 +2789,6 @@ test('price history listing requires view permission and excludes deleted prices
     assert.equal((await request('/api/products/ZZ0001/prices', 'user')).status, 404);
     assert.equal((await request('/api/products/INVALID!/prices', 'user')).status, 400);
     users.get('user').app_metadata.permissions = rights();
-});
-
-test('price history stamps are visible only to Admin and Superadmin', async () => {
-    const price = priceHistoryRecords.find((record) =>
-        record.prodcode === 'AD0001' && record.effdate === '2021-01-01'
-    );
-    const originalStamp = price.stamp;
-    price.stamp = 'EDIT Admin 2026-12-10 10:00 AM';
-    try {
-        users.get('user').app_metadata.permissions = rights({ product: ['view'] });
-        const regularUser = await request('/api/products/AD0001/prices', 'user');
-        const regularPrice = regularUser.body.prices.find((record) =>
-            record.effectiveDate === '2021-01-01'
-        );
-        assert.equal(Object.prototype.hasOwnProperty.call(regularPrice, 'stamp'), false);
-
-        for (const role of ['admin', 'super']) {
-            const administrator = await request('/api/products/AD0001/prices', role);
-            const administratorPrice = administrator.body.prices.find((record) =>
-                record.effectiveDate === '2021-01-01'
-            );
-            assert.equal(administratorPrice.stamp, price.stamp);
-        }
-    } finally {
-        if (originalStamp === undefined) delete price.stamp;
-        else price.stamp = originalStamp;
-        users.get('user').app_metadata.permissions = rights();
-    }
 });
 
 test('price history create, edit, and delete validate inputs and enforce product permissions', async () => {

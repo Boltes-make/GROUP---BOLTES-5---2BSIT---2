@@ -2312,15 +2312,12 @@ async function findActiveProduct(adminClient, code) {
         .maybeSingle();
 }
 
-function publicPriceHistoryEntry(price, user) {
-    const entry = {
+function publicPriceHistoryEntry(price) {
+    return {
         effectiveDate: price.effdate,
-        unitPrice: Number(price.unitprice)
+        unitPrice: Number(price.unitprice),
+        stamp: price.stamp
     };
-    if (isAdmin(user)) {
-        entry.stamp = price.stamp;
-    }
-    return entry;
 }
 
 app.get('/api/products/:code/prices', requireProductPermission('view'), async (req, res) => {
@@ -2341,13 +2338,10 @@ app.get('/api/products/:code/prices', requireProductPermission('view'), async (r
         }
 
         const prices = [];
-        const includeStamp = isAdmin(req.productUser);
         for (let offset = 0; ; offset += priceHistoryFetchPageSize) {
             const { data, error } = await adminClient
                 .from('pricehist')
-                .select(includeStamp
-                    ? 'prodcode,effdate,unitprice,is_deleted,stamp'
-                    : 'prodcode,effdate,unitprice,is_deleted')
+                .select('prodcode,effdate,unitprice,is_deleted,stamp')
                 .eq('prodcode', code)
                 .eq('is_deleted', false)
                 .order('effdate', { ascending: false })
@@ -2366,10 +2360,7 @@ app.get('/api/products/:code/prices', requireProductPermission('view'), async (r
                 break;
             }
         }
-        return res.json({
-            success: true,
-            prices: prices.map((price) => publicPriceHistoryEntry(price, req.productUser))
-        });
+        return res.json({ success: true, prices: prices.map(publicPriceHistoryEntry) });
     } catch (error) {
         console.error('PRICE HISTORY LIST ERROR:', error.message);
         return res.status(503).json({ success: false, message: 'Could not load price history. Please try again.' });
@@ -2397,13 +2388,10 @@ app.post('/api/products/:code/prices', requireProductPermission('create'), async
             return res.status(404).json({ success: false, message: 'Active product not found.' });
         }
 
-        const includeStamp = isAdmin(req.productUser);
         const { data, error } = await adminClient
             .from('pricehist')
             .insert({ prodcode: code, ...price })
-            .select(includeStamp
-                ? 'prodcode,effdate,unitprice,stamp'
-                : 'prodcode,effdate,unitprice')
+            .select('prodcode,effdate,unitprice,stamp')
             .single();
         if (error) {
             if (error.code === '23505') {
@@ -2419,10 +2407,7 @@ app.post('/api/products/:code/prices', requireProductPermission('create'), async
             console.error('PRICE HISTORY CREATE ERROR: Insert returned an invalid response.');
             return res.status(503).json({ success: false, message: 'Could not confirm the price was added. Please try again.' });
         }
-        return res.status(201).json({
-            success: true,
-            price: publicPriceHistoryEntry(data, req.productUser)
-        });
+        return res.status(201).json({ success: true, price: publicPriceHistoryEntry(data) });
     } catch (error) {
         console.error('PRICE HISTORY CREATE ERROR:', error.message);
         return res.status(503).json({ success: false, message: 'Could not add the price. Please try again.' });
@@ -2442,16 +2427,13 @@ app.patch('/api/products/:code/prices/:effectiveDate', requireProductPermission(
 
     try {
         const adminClient = createSupabaseAdminClient(activityActor(req.productUser));
-        const includeStamp = isAdmin(req.productUser);
         const { data, error } = await adminClient
             .from('pricehist')
             .update(price)
             .eq('prodcode', code)
             .eq('effdate', effectiveDate)
             .eq('is_deleted', false)
-            .select(includeStamp
-                ? 'prodcode,effdate,unitprice,stamp'
-                : 'prodcode,effdate,unitprice')
+            .select('prodcode,effdate,unitprice,stamp')
             .maybeSingle();
         if (error) {
             if (error.code === '23505') {
@@ -2466,10 +2448,7 @@ app.patch('/api/products/:code/prices/:effectiveDate', requireProductPermission(
         if (!data?.effdate) {
             return res.status(404).json({ success: false, message: 'Price history record not found.' });
         }
-        return res.json({
-            success: true,
-            price: publicPriceHistoryEntry(data, req.productUser)
-        });
+        return res.json({ success: true, price: publicPriceHistoryEntry(data) });
     } catch (error) {
         console.error('PRICE HISTORY UPDATE ERROR:', error.message);
         return res.status(503).json({ success: false, message: 'Could not update the price. Please try again.' });
