@@ -3466,6 +3466,7 @@ function closeJobHistoryEditor() {
 function openPriceHistory(product) {
   selectedPriceProduct = product;
   priceHistory = [];
+  document.querySelector('#price-history-stamp-header').hidden = !canViewPriceHistoryStamp();
   document.querySelector('#price-history-product-label').textContent =
     `${product.code} - ${product.description}`;
   document.querySelector('#price-history-count').textContent = 'Loading...';
@@ -3523,7 +3524,9 @@ function renderPriceHistory() {
     const row = document.createElement('tr');
     appendTextCell(row, price.effectiveDate);
     appendTextCell(row, `PHP ${Number(price.unitPrice).toFixed(2)}`);
-    appendStampCell(row, price.stamp);
+    if (canViewPriceHistoryStamp()) {
+      appendStampCell(row, price.stamp);
+    }
     const actionsCell = document.createElement('td');
     const actionGroup = document.createElement('div');
     actionGroup.className = 'row-actions';
@@ -3555,6 +3558,10 @@ function renderPriceHistory() {
 
   document.querySelector('#add-price-button').hidden = !canManageProduct('create');
   document.querySelector('#empty-price-history').hidden = priceHistory.length !== 0;
+}
+
+function canViewPriceHistoryStamp() {
+  return ['Admin', 'Superadmin'].includes(currentUser?.role);
 }
 
 function openPriceEditor(price = null) {
