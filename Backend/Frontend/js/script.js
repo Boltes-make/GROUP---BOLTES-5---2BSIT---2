@@ -2937,6 +2937,34 @@ function renderCustomers(total) {
     statusCell.append(status);
     row.append(statusCell);
 
+    const stampCell = document.createElement('td');
+    const stamp = document.createElement('span');
+    stamp.className = 'activity-stamp';
+    const stampAt = customer.stamp?.at ? new Date(customer.stamp.at) : null;
+    const dateParts = stampAt && Number.isFinite(stampAt.getTime())
+      ? new Intl.DateTimeFormat('en-US', {
+          timeZone: 'Asia/Manila',
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit',
+          hour: 'numeric',
+          minute: '2-digit',
+          hour12: true
+        }).formatToParts(stampAt).reduce((parts, part) => {
+          parts[part.type] = part.value;
+          return parts;
+        }, {})
+      : null;
+    const formattedStampDate = dateParts?.dayPeriod
+      ? `${dateParts.year}-${dateParts.month}-${dateParts.day} ${dateParts.hour}:${dateParts.minute} ${dateParts.dayPeriod}`
+      : '';
+    stamp.textContent = customer.stamp?.action && customer.stamp?.actor && formattedStampDate
+      ? `${customer.stamp.action} ${customer.stamp.actor} ${formattedStampDate}`
+      : '—';
+    stamp.title = stamp.textContent;
+    stampCell.append(stamp);
+    row.append(stampCell);
+
     const actionsCell = document.createElement('td');
     const actionGroup = document.createElement('div');
     actionGroup.className = 'row-actions';
